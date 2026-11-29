@@ -434,6 +434,57 @@ TEST7_HANDS = {'wrist': .36, 'wrist_blend': .01, 'knuckle': .43, 'middle': .457,
                'thumb_y': -.05, 'thumb_slope': 0, 'thumb_u': (.392, .44), 'thumb_joint': .415, 'pinky_y': 1, 'pinky_u': .43,
                'centre': {'Left': .03, 'Right': .03}, 'top': .70, 'bottom': .575}
 
+# cecily_001: a cleric in a long dress under a red cape, long blonde hair with two braids over the chest.
+# Height 1.0 in metres, symmetric, facing -Y. Tall and slender: the neck narrows to |x| 0.08 at z 0.85
+# inside a high collar, the cape covers the shoulders (|x| to 0.195 below z 0.80). The arms stand out
+# level (z 0.775 at the shoulder, 0.765 at the hand) just in front of the centre line (y -0.01): a puffed
+# sleeve to the elbow (0.235), a bracer 0.24-0.33, the wrist at 0.345, the palm to the knuckles at 0.40
+# and the fingers in one block to 0.435; the thumb lies in front of the palm (y < -0.035, x 0.355-0.395).
+# The dress hangs from the belt (z 0.62) to z 0.175, flaring to |x| 0.30, with a front panel; the cape
+# hangs behind and beside it to z 0.20. Only the boots show below the hem: ankle 0.07, feet at |x| 0.06.
+CECILY_BONES = dict(TEST_BONES)
+CECILY_BONES.update({
+    'Root': ((0, 0, 0), (0, 0, .15), None, None),
+    'Hips': ((0, 0, .50), (0, 0, .58), 'Root', .07),
+    'Spine': ((0, 0, .58), (0, 0, .66), 'Hips', .07),
+    'Chest': ((0, 0, .66), (0, 0, .73), 'Spine', .08),
+    'UpperChest': ((0, 0, .73), (0, 0, .80), 'Chest', .08),
+    'Neck': ((0, 0, .80), (0, 0, .845), 'UpperChest', .03),
+    'Head': ((0, 0, .845), (0, 0, 1.0), 'Neck', .08),
+})
+for _side, _s in (('Left', 1), ('Right', -1)):
+    CECILY_BONES.update({
+        _side + 'Shoulder': ((_s * .03, -.005, .785), (_s * .11, -.008, .777), 'UpperChest', .03),
+        _side + 'Arm': ((_s * .11, -.008, .777), (_s * .235, -.008, .773), _side + 'Shoulder', .035),
+        _side + 'ForeArm': ((_s * .235, -.008, .773), (_s * .345, -.012, .768), _side + 'Arm', .03),
+        _side + 'ForeArmTwist1': ((_s * .2717, -.0093, .7713), (_s * .3083, -.0107, .7697), _side + 'ForeArm', .03),
+        _side + 'ForeArmTwist2': ((_s * .3083, -.0107, .7697), (_s * .345, -.012, .768), _side + 'ForeArm', .03),
+        _side + 'Hand': ((_s * .345, -.012, .768), (_s * .40, -.015, .766), _side + 'ForeArm', .025),
+        _side + 'Fingers1': ((_s * .40, -.015, .766), (_s * .418, -.015, .766), _side + 'Hand', .01),
+        _side + 'Fingers2': ((_s * .418, -.015, .766), (_s * .436, -.015, .766), _side + 'Fingers1', .01),
+        _side + 'Thumb1': ((_s * .355, -.032, .764), (_s * .375, -.042, .762), _side + 'Hand', .008),
+        _side + 'Thumb2': ((_s * .375, -.042, .762), (_s * .395, -.045, .762), _side + 'Thumb1', .008),
+        _side + 'Pinky': ((_s * .40, .02, .766), (_s * .43, .02, .766), _side + 'Hand', .008),
+        _side + 'UpLeg': ((_s * .075, 0, .48), (_s * .07, 0, .27), 'Hips', .05),
+        _side + 'Leg': ((_s * .07, 0, .27), (_s * .062, -.005, .075), _side + 'UpLeg', .04),
+        _side + 'Foot': ((_s * .062, -.005, .075), (_s * .062, -.055, .02), _side + 'Leg', .03),
+        _side + 'Toe': ((_s * .062, -.055, .02), (_s * .062, -.11, .01), _side + 'Foot', .02),
+    })
+CECILY_BONES.update({
+    # The cape and the back of the dress hang from the hips; so does the front panel.
+    'Cape1': ((0, .08, .58), (0, .10, .42), 'Hips', None),
+    'Cape2': ((0, .10, .42), (0, .12, .29), 'Cape1', None),
+    'Cape3': ((0, .12, .29), (0, .13, .17), 'Cape2', None),
+    'Tabard1': ((0, -.10, .58), (0, -.115, .40), 'Hips', None),
+    'Tabard2': ((0, -.115, .40), (0, -.125, .18), 'Tabard1', None),
+})
+CECILY_SKIN_SEGMENTS = {'LeftForeArm': ((.235, -.008, .773), (.2717, -.0093, .7713)),
+                        'RightForeArm': ((-.235, -.008, .773), (-.2717, -.0093, .7713))}
+# The four fingers are one block, so there is no little-finger region.
+CECILY_HANDS = {'wrist': .345, 'wrist_blend': .01, 'knuckle': .40, 'middle': .418, 'blend': .004,
+                'thumb_y': -.022, 'thumb_slope': 0, 'thumb_u': (.352, .398), 'thumb_joint': .375, 'pinky_y': 1, 'pinky_u': .40,
+                'centre': {'Left': -.015, 'Right': -.015}, 'top': .80, 'bottom': .73}
+
 # The fists baked into the bind pose, so a held weapon sits in a closed hand (SwordCombat runs its grip
 # through the centre of the fist mesh) and empty hands hang as fists. Radians in armature axes: fingers
 # and the little finger curl down toward the palm (the T-pose palms face down), the thumb curls down and
@@ -528,6 +579,18 @@ CHARACTERS = {
         'pauldron': {'x': (.08, .20, .225), 'z': (.655, .685, .76)},
         'beard': {'boxes': [(.10, -.07, (.48, .80)), (.045, -.125, (.34, .48))],
                   'upper': 'Head', 'lower': 'Chest', 'blend': (.64, .72)},
+        'clean': {'min_extent': .004},
+        'preview': {'scale': 1.25, 'target': (0, 0, .5)},
+    },
+    'cecily_001': {
+        'bones': CECILY_BONES, 'hands': CECILY_HANDS, 'skin_segments': CECILY_SKIN_SEGMENTS,
+        # The hair and braids fall beside the neck inside |x| 0.10; the cape's shoulders stay below 0.81.
+        'head_blend': .815, 'head_full': .85, 'head_reach': .10,
+        # Below the belt the cape and the back of the dress (behind back_y, and the flare beyond side_x
+        # away from the legs) ease onto the cape chain; the front panel is in front of front_y within
+        # tabard_x. The boots below the hem (floor) stay on the legs.
+        'cloth': {'top': .58, 'blend': .08, 'floor': .165, 'leg_radius': .08, 'back_y': .03, 'front_y': -.06,
+                  'tabard_x': .07, 'side_x': .16, 'cape': ['Cape1', 'Cape2', 'Cape3'], 'tabard': ['Tabard1', 'Tabard2']},
         'clean': {'min_extent': .004},
         'preview': {'scale': 1.25, 'target': (0, 0, .5)},
     },
