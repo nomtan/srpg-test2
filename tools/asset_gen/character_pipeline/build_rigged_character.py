@@ -107,46 +107,68 @@ TEST_HANDS = {'wrist': .388, 'wrist_blend': .01, 'knuckle': .443, 'middle': .465
          'thumb_y': -.022, 'thumb_slope': .4, 'thumb_u': (.398, .452), 'thumb_joint': .422, 'pinky_y': .028, 'pinky_u': .409,
          'centre': {'Left': .054, 'Right': .01}, 'top': .72, 'bottom': .63}
 
-# test2: a knight with a cape and no tabard. Measured against test's mesh: the arms run about 2.5 cm
-# higher (wrist z 0.70) and nearly on the body's centre line (y -0.01 left, -0.02 right); the fingers
-# are shorter (knuckles 0.448, tips 0.483), the thumb lies along the front of the palm and is free only
-# near its tip, and the short little finger sits behind. The cape lies on the back down to the hips and
-# hangs free below them, so its chain starts lower than test's.
+# test2 (replaced 2026-12-03): a crusader in white plate with a blue cape and hood: round crossed
+# pauldron badges, a belt (z 0.565-0.61) with pouches on the hips, a front panel with a blue cross hanging
+# from the belt to z 0.27 (|x| < 0.05, y -0.155 to -0.12), tassets out to |x| 0.15, and a cape that lies
+# on the back down to the belt and hangs free below it (inner face y 0.06 at the waist, 0.11 lower down),
+# wrapping around the sides out to |x| 0.31 above its hem (z 0.14). The T-pose is symmetric and the arms
+# run level just behind the centre line (y -0.013, z 0.738 to 0.733): elbow 0.245 (the ring between the
+# upper and lower arm plates), wrist 0.385 (the end of the gauntlet's cuff). The fingers part at 0.425 and
+# end at 0.465; the thumb lies in front of the palm (y < -0.04, x 0.39-0.43), slightly low (z 0.71-0.72),
+# and the short little finger behind (y > 0.015). Knee 0.30, ankle 0.08.
 TEST2_BONES = dict(TEST_BONES)
-for _name in ('Tabard1', 'Tabard2'):
-    del TEST2_BONES[_name]
 TEST2_BONES.update({
-    'LeftShoulder': ((.03, -.02, .73), (.12, -.022, .735), 'UpperChest', .03),
-    'LeftArm': ((.12, -.022, .735), (.26, -.02, .717), 'LeftShoulder', .035),
-    'LeftForeArm': ((.26, -.02, .717), (.395, -.012, .703), 'LeftArm', .03),
-    'LeftForeArmTwist1': ((.305, -.0173, .7123), (.35, -.0147, .7077), 'LeftForeArm', .03),
-    'LeftForeArmTwist2': ((.35, -.0147, .7077), (.395, -.012, .703), 'LeftForeArm', .03),
-    'LeftHand': ((.395, -.012, .703), (.448, -.01, .70), 'LeftForeArm', .025),
-    'LeftFingers1': ((.448, -.01, .70), (.466, -.01, .70), 'LeftHand', .01),
-    'LeftFingers2': ((.466, -.01, .70), (.484, -.01, .70), 'LeftFingers1', .01),
-    'LeftThumb1': ((.405, -.042, .693), (.425, -.048, .692), 'LeftHand', .008),
-    'LeftThumb2': ((.425, -.048, .692), (.44, -.05, .692), 'LeftThumb1', .008),
-    'LeftPinky': ((.412, .018, .698), (.446, .021, .698), 'LeftHand', .008),
-    'RightShoulder': ((-.03, -.025, .73), (-.12, -.027, .735), 'UpperChest', .03),
-    'RightArm': ((-.12, -.027, .735), (-.26, -.025, .717), 'RightShoulder', .035),
-    'RightForeArm': ((-.26, -.025, .717), (-.395, -.02, .703), 'RightArm', .03),
-    'RightForeArmTwist1': ((-.305, -.0233, .7123), (-.35, -.0217, .7077), 'RightForeArm', .03),
-    'RightForeArmTwist2': ((-.35, -.0217, .7077), (-.395, -.02, .703), 'RightForeArm', .03),
-    'RightHand': ((-.395, -.02, .703), (-.448, -.02, .70), 'RightForeArm', .025),
-    'RightFingers1': ((-.448, -.02, .70), (-.466, -.02, .70), 'RightHand', .01),
-    'RightFingers2': ((-.466, -.02, .70), (-.484, -.02, .70), 'RightFingers1', .01),
-    'RightThumb1': ((-.405, -.052, .693), (-.425, -.058, .692), 'RightHand', .008),
-    'RightThumb2': ((-.425, -.058, .692), (-.44, -.06, .692), 'RightThumb1', .008),
-    'RightPinky': ((-.412, .008, .698), (-.446, .011, .698), 'RightHand', .008),
-    'Cape1': ((0, .06, .50), (0, .09, .34), 'Chest', None),
-    'Cape2': ((0, .09, .34), (0, .12, .18), 'Cape1', None),
-    'Cape3': ((0, .12, .18), (0, .15, .02), 'Cape2', None),
+    'Hips': ((0, -.035, .48), (0, -.035, .56), 'Root', .07),
+    'Spine': ((0, -.035, .56), (0, -.035, .63), 'Hips', .07),
+    'Chest': ((0, -.035, .63), (0, -.03, .69), 'Spine', .08),
+    'UpperChest': ((0, -.03, .69), (0, -.025, .75), 'Chest', .08),
+    'Neck': ((0, -.025, .75), (0, -.025, .805), 'UpperChest', .03),
+    'Head': ((0, -.025, .805), (0, -.03, .99), 'Neck', .08),
+    'LeftShoulder': ((.03, -.025, .735), (.12, -.015, .74), 'UpperChest', .03),
+    'LeftArm': ((.12, -.015, .74), (.245, -.013, .738), 'LeftShoulder', .035),
+    'LeftForeArm': ((.245, -.013, .738), (.385, -.012, .733), 'LeftArm', .03),
+    'LeftForeArmTwist1': ((.2917, -.0127, .7363), (.3383, -.0123, .7347), 'LeftForeArm', .03),
+    'LeftForeArmTwist2': ((.3383, -.0123, .7347), (.385, -.012, .733), 'LeftForeArm', .03),
+    'LeftHand': ((.385, -.012, .733), (.425, -.008, .729), 'LeftForeArm', .025),
+    'LeftFingers1': ((.425, -.008, .729), (.445, -.008, .728), 'LeftHand', .01),
+    'LeftFingers2': ((.445, -.008, .728), (.465, -.008, .727), 'LeftFingers1', .01),
+    'LeftThumb1': ((.39, -.042, .722), (.41, -.05, .718), 'LeftHand', .008),
+    'LeftThumb2': ((.41, -.05, .718), (.43, -.053, .716), 'LeftThumb1', .008),
+    'LeftPinky': ((.41, .022, .728), (.44, .025, .728), 'LeftHand', .008),
+    'RightShoulder': ((-.03, -.025, .735), (-.12, -.015, .74), 'UpperChest', .03),
+    'RightArm': ((-.12, -.015, .74), (-.245, -.013, .738), 'RightShoulder', .035),
+    'RightForeArm': ((-.245, -.013, .738), (-.385, -.012, .733), 'RightArm', .03),
+    'RightForeArmTwist1': ((-.2917, -.0127, .7363), (-.3383, -.0123, .7347), 'RightForeArm', .03),
+    'RightForeArmTwist2': ((-.3383, -.0123, .7347), (-.385, -.012, .733), 'RightForeArm', .03),
+    'RightHand': ((-.385, -.012, .733), (-.425, -.008, .729), 'RightForeArm', .025),
+    'RightFingers1': ((-.425, -.008, .729), (-.445, -.008, .728), 'RightHand', .01),
+    'RightFingers2': ((-.445, -.008, .728), (-.465, -.008, .727), 'RightFingers1', .01),
+    'RightThumb1': ((-.39, -.042, .722), (-.41, -.05, .718), 'RightHand', .008),
+    'RightThumb2': ((-.41, -.05, .718), (-.43, -.053, .716), 'RightThumb1', .008),
+    'RightPinky': ((-.41, .022, .728), (-.44, .025, .728), 'RightHand', .008),
+    'LeftUpLeg': ((.095, -.03, .47), (.10, -.04, .30), 'Hips', .05),
+    'LeftLeg': ((.10, -.04, .30), (.105, -.025, .08), 'LeftUpLeg', .04),
+    'LeftFoot': ((.105, -.025, .08), (.105, -.08, .025), 'LeftLeg', .03),
+    'LeftToe': ((.105, -.08, .025), (.105, -.14, .01), 'LeftFoot', .02),
+    'RightUpLeg': ((-.095, -.03, .47), (-.10, -.04, .30), 'Hips', .05),
+    'RightLeg': ((-.10, -.04, .30), (-.105, -.025, .08), 'RightUpLeg', .04),
+    'RightFoot': ((-.105, -.025, .08), (-.105, -.08, .025), 'RightLeg', .03),
+    'RightToe': ((-.105, -.08, .025), (-.105, -.14, .01), 'RightFoot', .02),
+    # The cape lies on the back down to the belt and hangs free below it; the front panel hangs from
+    # the belt.
+    'Cape1': ((0, .07, .58), (0, .09, .40), 'Hips', None),
+    'Cape2': ((0, .09, .40), (0, .12, .24), 'Cape1', None),
+    'Cape3': ((0, .12, .24), (0, .15, .12), 'Cape2', None),
+    'Tabard1': ((0, -.135, .54), (0, -.14, .42), 'Hips', None),
+    'Tabard2': ((0, -.14, .42), (0, -.145, .27), 'Tabard1', None),
 })
-TEST2_SKIN_SEGMENTS = {'LeftForeArm': ((.26, -.02, .717), (.305, -.0173, .7123)),
-                       'RightForeArm': ((-.26, -.025, .717), (-.305, -.0233, .7123))}
-TEST2_HANDS = {'wrist': .395, 'wrist_blend': .01, 'knuckle': .448, 'middle': .466, 'blend': .004,
-               'thumb_y': -.028, 'thumb_slope': .1, 'thumb_u': (.40, .445), 'thumb_joint': .425, 'pinky_y': .023, 'pinky_u': .412,
-               'centre': {'Left': -.01, 'Right': -.02}, 'top': .745, 'bottom': .655}
+TEST2_SKIN_SEGMENTS = {'LeftForeArm': ((.245, -.013, .738), (.2917, -.0127, .7363)),
+                       'RightForeArm': ((-.245, -.013, .738), (-.2917, -.0127, .7363))}
+# Centre y -0.008: the fingers lie within y -0.04 to 0.03 (the little finger behind 0.015); the thumb is
+# in front of y -0.04, beside the index finger (y -0.022 to -0.038).
+TEST2_HANDS = {'wrist': .385, 'wrist_blend': .01, 'knuckle': .425, 'middle': .445, 'blend': .004,
+               'thumb_y': -.032, 'thumb_slope': .1, 'thumb_u': (.39, .435), 'thumb_joint': .41, 'pinky_y': .023, 'pinky_u': .41,
+               'centre': {'Left': -.008, 'Right': -.008}, 'top': .765, 'bottom': .695}
 
 # test3 (replaced 2026-11-15): a bearded knight in dark plate with spiked pauldrons (up to z 0.862,
 # |x| 0.07-0.205) and a high collar (to z 0.85, |x| < 0.07), two belts (z ~0.56-0.59) with pouches on
@@ -506,12 +528,15 @@ CHARACTERS = {
     },
     'test2': {
         'bones': TEST2_BONES, 'hands': TEST2_HANDS, 'skin_segments': TEST2_SKIN_SEGMENTS,
-        # Hair instead of a hood; the narrower reach keeps the pauldrons (|x| > 0.11 at z 0.78) on the arms.
-        'head_blend': .76, 'head_full': .81, 'head_reach': .11,
-        # No tabard. The cape eases onto its chain below the hips (it lies on the back above them); its
-        # sides wrap beyond the tassets (|x| <= 0.2) near the ground.
-        'cloth': {'top': .50, 'blend': .08, 'floor': .065, 'leg_radius': .085, 'back_y': .03, 'front_y': -.03,
-                  'tabard_x': 0, 'side_x': .205, 'cape': ['Cape1', 'Cape2', 'Cape3'], 'tabard': []},
+        # The chin is at z 0.825 inside the hood (|x| up to 0.126 at z 0.76-0.85); the pauldron badges
+        # reach z 0.79, so the head takes everything only above them and the hood's sides stay below.
+        'head_blend': .80, 'head_full': .855, 'head_reach': .07,
+        # The cape (behind back_y, clear of the body's back at y 0.015, and its sides beyond side_x away
+        # from the legs, outside the tassets) eases onto its chain below the belt; the front panel is in
+        # front of front_y within tabard_x.
+        'cloth': {'top': .58, 'blend': .08, 'floor': .065, 'leg_radius': .085, 'back_y': .04, 'front_y': -.10,
+                  'tabard_x': .055, 'side_x': .16, 'cape': ['Cape1', 'Cape2', 'Cape3'], 'tabard': ['Tabard1', 'Tabard2']},
+        'clean': {'min_extent': .004},
         'preview': {'scale': 1.25, 'target': (0, 0, .5)},
     },
     'test3': {
