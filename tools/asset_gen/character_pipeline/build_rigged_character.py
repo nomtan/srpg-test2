@@ -507,6 +507,70 @@ CECILY_HANDS = {'wrist': .345, 'wrist_blend': .01, 'knuckle': .40, 'middle': .41
                 'thumb_y': -.022, 'thumb_slope': 0, 'thumb_u': (.352, .398), 'thumb_joint': .375, 'pinky_y': 1, 'pinky_u': .40,
                 'centre': {'Left': -.015, 'Right': -.015}, 'top': .80, 'bottom': .73}
 
+# noa_001: a black-haired swordsman in a long dark coat with a high collar, a scarf across the chest and
+# a plate on the left shoulder and upper arm, a clawed bracer on the left forearm, brown gloves, two belts
+# (z 0.53-0.61) with a pouch on the right hip, trousers and boots below the coat's hem (z 0.27). Height
+# 1.0 in metres, symmetric apart from the armour. The source (replaced 2026-12-04) stands in an A-pose
+# (arms about 51 degrees down and a little forward), so `repose` first turns the arms about the shoulders
+# to nearly level and out to the side; the bones below are measured on that T-pose: arms at z 0.755 and
+# a little behind the midline (y 0.03), elbow 0.245 (below the shoulder plate), the glove's cuff and
+# wrist 0.375, knuckles 0.442, fingertips 0.49 (four spread fingers from one line), the thumb in front of
+# the palm and lower (x 0.39-0.45, z 0.72-0.745). The left hand reaches 0.006 farther than these and the
+# right 0.006 less (`_HAND_SHIFT`, NOA_HANDS['shift']). The coat is a hollow tube (front wall y -0.11 to
+# -0.05, back wall 0.05 to 0.12) split at the front and the sides; the legs show only below it: knee 0.27,
+# ankle 0.075, feet at |x| 0.085.
+NOA_BONES = dict(TEST_BONES)
+NOA_BONES.update({
+    'Root': ((0, 0, 0), (0, 0, .15), None, None),
+    'Hips': ((0, -.01, .47), (0, -.01, .56), 'Root', .07),
+    'Spine': ((0, -.01, .56), (0, -.01, .64), 'Hips', .07),
+    'Chest': ((0, -.01, .64), (0, -.005, .71), 'Spine', .08),
+    'UpperChest': ((0, -.005, .71), (0, 0, .79), 'Chest', .08),
+    'Neck': ((0, 0, .79), (0, 0, .83), 'UpperChest', .03),
+    'Head': ((0, 0, .83), (0, 0, 1.0), 'Neck', .08),
+})
+# The left hand sits 0.006 farther out and a little farther back than the right: (out, back) per side.
+_HAND_SHIFT = {'Left': (.006, .0075), 'Right': (-.006, -.0075)}
+for _side, _s in (('Left', 1), ('Right', -1)):
+    _dx, _dy = _HAND_SHIFT[_side]
+
+    def _h(x, y, z, _s=_s, _dx=_dx, _dy=_dy):
+        return (_s * (x + _dx), y + _dy, z)
+
+    NOA_BONES.update({
+        _side + 'Shoulder': ((_s * .03, .01, .765), (_s * .11, .03, .755), 'UpperChest', .03),
+        _side + 'Arm': ((_s * .11, .03, .755), (_s * .245, .03, .753), _side + 'Shoulder', .035),
+        _side + 'ForeArm': ((_s * .245, .03, .753), _h(.375, .0225, .757), _side + 'Arm', .03),
+        _side + 'ForeArmTwist1': ((_s * .29, .028, .754), (_s * .332, .026, .755), _side + 'ForeArm', .03),
+        _side + 'ForeArmTwist2': ((_s * .332, .026, .755), _h(.375, .0225, .757), _side + 'ForeArm', .03),
+        _side + 'Hand': (_h(.375, .0225, .757), _h(.442, .022, .765), _side + 'ForeArm', .025),
+        _side + 'Fingers1': (_h(.442, .022, .765), _h(.466, .022, .765), _side + 'Hand', .01),
+        _side + 'Fingers2': (_h(.466, .022, .765), _h(.49, .022, .765), _side + 'Fingers1', .01),
+        _side + 'Thumb1': (_h(.395, -.005, .74), _h(.42, -.025, .732), _side + 'Hand', .008),
+        _side + 'Thumb2': (_h(.42, -.025, .732), _h(.45, -.04, .728), _side + 'Thumb1', .008),
+        _side + 'Pinky': (_h(.44, .045, .765), _h(.466, .048, .765), _side + 'Hand', .008),
+        _side + 'UpLeg': ((_s * .08, 0, .46), (_s * .08, .02, .27), 'Hips', .05),
+        _side + 'Leg': ((_s * .08, .02, .27), (_s * .085, .02, .075), _side + 'UpLeg', .04),
+        _side + 'Foot': ((_s * .085, .02, .075), (_s * .09, -.035, .02), _side + 'Leg', .03),
+        _side + 'Toe': ((_s * .09, -.035, .02), (_s * .09, -.095, .01), _side + 'Foot', .02),
+    })
+NOA_BONES.update({
+    # The back and sides of the coat hang from the hips, and so do its two front flaps.
+    'Cape1': ((0, .09, .50), (0, .10, .42), 'Hips', None),
+    'Cape2': ((0, .10, .42), (0, .11, .32), 'Cape1', None),
+    'Cape3': ((0, .11, .32), (0, .12, .22), 'Cape2', None),
+    'Tabard1': ((0, -.11, .50), (0, -.115, .37), 'Hips', None),
+    'Tabard2': ((0, -.115, .37), (0, -.12, .23), 'Tabard1', None),
+})
+NOA_SKIN_SEGMENTS = {'LeftForeArm': ((.245, .03, .753), (.29, .028, .754)),
+                     'RightForeArm': ((-.245, .03, .753), (-.29, .028, .754))}
+# The four fingers spread from one knuckle line, so there is no little-finger region. `shift` moves
+# each side's hand along the arm (the left hand reaches farther than the right).
+NOA_HANDS = {'wrist': .375, 'wrist_blend': .01, 'knuckle': .442, 'middle': .466, 'blend': .004,
+             'thumb_y': -.03, 'thumb_slope': .3, 'thumb_u': (.39, .455), 'thumb_joint': .42, 'pinky_y': 1, 'pinky_u': .442,
+             'shift': {'Left': .006, 'Right': -.006},
+             'centre': {'Left': .03, 'Right': .015}, 'top': .80, 'bottom': .70}
+
 # The fists baked into the bind pose, so a held weapon sits in a closed hand (SwordCombat runs its grip
 # through the centre of the fist mesh) and empty hands hang as fists. Radians in armature axes: fingers
 # and the little finger curl down toward the palm (the T-pose palms face down), the thumb curls down and
@@ -619,6 +683,25 @@ CHARACTERS = {
         'clean': {'min_extent': .004},
         'preview': {'scale': 1.25, 'target': (0, 0, .5)},
     },
+    'noa_001': {
+        'bones': NOA_BONES, 'hands': NOA_HANDS, 'skin_segments': NOA_SKIN_SEGMENTS,
+        # A-pose source (replaced 2026-12-04): the arm's axis (about 51 degrees down, leaning a little
+        # forward) turns about the shoulder onto `target`, nearly level and out to the side, like the
+        # other T-poses.
+        'repose': {'pivot': (.11, .05, .76), 'direction': (.6, -.1, -.74), 'target': (1, 0, -.035),
+                   'length': .40, 'arm_radius': .045, 'body': ((0, 0, .45), (0, 0, .80), .11), 'far': (.09, .12)},
+        # The chin is at z 0.82 in the high collar; the shoulder plate and the hair beside the ears reach
+        # z 0.83 out to |x| 0.09, so the head takes everything only above them.
+        'head_blend': .83, 'head_full': .865, 'head_reach': .07,
+        # Below the belts the coat's back (behind back_y) and sides (beyond side_x, away from the legs)
+        # ease onto the cape chain and its front flaps onto the tabard; the trousers and boots below the
+        # hem (floor) stay on the legs, behind back_y too (back_floor).
+        'cloth': {'top': .50, 'blend': .08, 'floor': .26, 'leg_radius': .06, 'back_y': .03, 'front_y': -.04,
+                  'tabard_x': .12, 'side_x': .12, 'back_floor': True,
+                  'cape': ['Cape1', 'Cape2', 'Cape3'], 'tabard': ['Tabard1', 'Tabard2']},
+        'clean': {'min_extent': .004},
+        'preview': {'scale': 1.25, 'target': (0, 0, .5)},
+    },
 }
 
 
@@ -638,7 +721,91 @@ def import_source(character_id):
     mesh.name = mesh.data.name = character_id
     if 'clean' in CHARACTERS[character_id]:
         clean_mesh(mesh, CHARACTERS[character_id]['clean'])
+    if 'repose' in CHARACTERS[character_id]:
+        repose_arms(mesh, CHARACTERS[character_id]['repose'])
     return mesh
+
+
+def smoothstep(value, low, high):
+    t = np.clip((value - low) / (high - low), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def repose_arms(mesh, repose):
+    """Raises the arms of an A-pose source into the T-pose the bones, hand regions and clips expect.
+
+    Each arm turns about the front-back axis through its shoulder `pivot` by up to `angle`. How much a
+    vertex follows comes from its distance to the arm (the segment from the pivot along `direction`, of
+    `length` and `arm_radius`) against its distance to the torso (`body`: a vertical segment and its
+    radius), as a two-bone skin would; whatever lies beyond `far` (start, end) of the arm's line stays
+    on the torso. The weights are smoothed like the skin's, and each vertex turns by its share of the
+    angle (a bend, not a blend of two positions), so the shoulder stretches without collapsing."""
+    co = np.array([v.co[:] for v in mesh.data.vertices])
+    body_a, body_b, body_radius = repose['body']
+    weight = np.zeros(len(co))
+    for sign in (1, -1):
+        mirror = np.array((sign, 1, 1))
+        pivot = np.array(repose['pivot']) * mirror
+        direction = np.array(repose['direction']) * mirror
+        direction = direction / np.linalg.norm(direction)
+        rel = co - pivot
+        u = rel @ direction
+        line = np.linalg.norm(rel - np.outer(u, direction), axis=1)
+        d_arm = np.maximum(be.segment_distance(co, pivot, pivot + direction * repose['length']) - repose['arm_radius'], .005)
+        d_body = np.maximum(be.segment_distance(co, np.array(body_a), np.array(body_b)) - body_radius, .005)
+        w = d_body ** 4 / (d_body ** 4 + d_arm ** 4)
+        w *= 1 - smoothstep(line, *repose['far'])
+        weight = np.where(co[:, 0] * sign > 0, w, weight)
+    kd = KDTree(len(co))
+    for i, p in enumerate(co):
+        kd.insert(p, i)
+    kd.balance()
+    near = [[j for _, j, _ in kd.find_range(p, .02)] for p in co]
+    for _ in range(3):
+        weight = np.array([weight[n].mean() for n in near])
+    # The left arm (+X) turns by `angle` about `axis`; the default, -Y, lifts it straight up toward
+    # level. With `target`, the arm's `direction` turns onto that direction instead (axis and angle
+    # follow), which also swings an arm that leans forward back to the side. The right arm mirrors it
+    # (an axis mirrors across X as (x, -y, -z)).
+    direction = np.array(repose['direction'], float)
+    direction /= np.linalg.norm(direction)
+    if 'target' in repose:
+        target = np.array(repose['target'], float)
+        target /= np.linalg.norm(target)
+        axis = np.cross(direction, target)
+        full = math.atan2(np.linalg.norm(axis), direction @ target)
+    else:
+        axis = np.array(repose.get('axis', (0, -1, 0)), float)
+        full = repose['angle']
+    axis /= np.linalg.norm(axis)
+    side = np.where(co[:, 0] >= 0, 1.0, -1.0)
+    k = np.where(side[:, None] > 0, axis[None, :], (axis * (1, -1, -1))[None, :])
+    angle = full * weight
+    c, s = np.cos(angle), np.sin(angle)
+
+    def turn(vectors):
+        # Rodrigues, a vertex's own axis and angle per row.
+        dot = (k * vectors).sum(1, keepdims=True)
+        return vectors * c[:, None] + np.cross(k, vectors) * s[:, None] + k * dot * (1 - c[:, None])
+
+    pivot = np.array(repose['pivot'])[None, :] * np.stack([side, np.ones(len(co)), np.ones(len(co))], 1)
+    out = pivot + turn(co - pivot)
+    data = mesh.data
+    # The imported custom normals are absolute, so they turn with their vertices.
+    custom = data.has_custom_normals
+    if custom:
+        loops = np.empty(len(data.loops), int)
+        data.loops.foreach_get('vertex_index', loops)
+        normals = np.array([n.vector[:] for n in data.corner_normals])
+        dot = (k[loops] * normals).sum(1, keepdims=True)
+        normals = (normals * c[loops, None] + np.cross(k[loops], normals) * s[loops, None]
+                   + k[loops] * dot * (1 - c[loops, None]))
+    data.vertices.foreach_set('co', out.ravel())
+    data.update()
+    if custom:
+        data.normals_split_custom_set([tuple(n) for n in normals])
+    print(f'Reposed: arms turned by {math.degrees(full):.1f} degrees about {np.round(axis, 3)}, '
+          f'{int((weight > .5).sum())} of {len(co)} vertices on the arms')
 
 
 def clean_mesh(mesh, clean):
@@ -697,7 +864,7 @@ def hand_weights(co, names, w, h):
     """Overwrites the hand regions of w in place (see TEST_HANDS); returns which vertices it set."""
     touched = np.zeros(len(co), bool)
     for side, sign in (('Left', 1), ('Right', -1)):
-        u = co[:, 0] * sign
+        u = co[:, 0] * sign - h.get('shift', {}).get(side, 0)
         across = co[:, 1] - h['centre'][side]
         region = (u > h['wrist'] - h['wrist_blend']) & (co[:, 2] > h['bottom']) & (co[:, 2] < h['top']) & (np.abs(across) < .08)
         if not region.any():
@@ -795,6 +962,9 @@ def skin(mesh, rig, spec):
         front = loose & (co[:, 1] < cloth['front_y']) & (np.abs(co[:, 0]) < cloth['tabard_x']) & (z < bones[cloth['tabard'][0]][0][2] + .02)
     # The cape hangs behind the body and wraps around its sides.
     back = (z < cloth['top']) & ((co[:, 1] > cloth['back_y']) | (loose & (np.abs(co[:, 0]) > cloth['side_x']) & (co[:, 1] > cloth['front_y'])))
+    if cloth.get('back_floor'):
+        # A coat with legs showing below its hem: the trousers and heels behind back_y stay on the legs.
+        back &= z > cloth['floor']
     # The cloth eases onto its chain below `top`, so it stays attached to the torso above.
     ease = np.clip((cloth['top'] - z) / cloth['blend'], 0, 1)
     ease = (ease * ease * (3 - 2 * ease))[:, None]
