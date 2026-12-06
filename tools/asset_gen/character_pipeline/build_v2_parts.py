@@ -1,0 +1,896 @@
+"""Character v2 Step 1: the `standard` skeleton, the body / head split and swappable heads.
+
+Sources (never overwritten):
+  assets/characters/tripo/base/standard_male/001/model_whole.glb   base body (bald, T-pose, height 1.0)
+  assets/characters/tripo/characters/<id>/model.glb                 heads of test2 / test4 / noa_001
+Outputs (assets/characters/v2/):
+  profiles/standard.json                 the profile (neck cut, head reference, bone names)
+  rigs/standard_v1.glb                   the standard skeleton (rest pose fixed) + the whole base mesh, skinned
+  body/base_standard_male_001/model.glb  the base body below the neck cut, skinned, idle / walk / run
+  head/<id>/model.glb                    a head above the neck cut, skinned to Neck / Head only
+
+    blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_v2_parts.py -- [--only base test2 ...]
+
+The bone names, the hand / fist handling, the skin and the clips come from build_rigged_character.py
+(imported, not copied), so the standard skeleton drives the same shared clips and SwordCombat. Only the
+bone placement is new: one symmetric rest pose measured on the base body, used by every part.
+
+Blender axes as in build_rigged_character.py: the character faces -Y, its left is +X, up is +Z. glTF
+(and Godot) turn that into x = x, y = z, z = -y.
+
+The neck: every part is cut at the profile's height and the cut's boundary loop is moved onto one circle
+(centre, radius, `loop_vertices` points at fixed angles) on both sides, so any head meets any body vertex
+for vertex. The cut stays open. The body's loop and the head's loop are skinned to the Neck bone only; the
+head blends from Neck to Head above it, so scaling the Head bone (Godot: head_scale_modifier.gd) never
+moves the seam.
+"""
+import argparse
+import hashlib
+import json
+import math
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.kdtree import KDTree
+
+sys.dont_write_bytecode = True  # leave the tracked __pycache__ alone
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_enemy as be  # noqa: E402
+import build_rigged_character as brc  # noqa: E402
+
+ROOT = be.ROOT
+OUT = ROOT / 'assets/characters/v2'
+BASE_ID = 'base_standard_male_001'
+BASE_SOURCE = ROOT / 'assets/characters/tripo/base/standard_male/001/model_whole.glb'
+PROFILE_ID = 'standard'
+PROFILE_VERSION = 1
+STANDARD = 'character_v2'
+
+# --- The standard skeleton ----------------------------------------------------------------------
+# Measured on the base body (height 1.0): crotch 0.475, the waist narrowest at z 0.63, the shoulder
+# joint at |x| 0.125, the arms level just behind the midline (y 0.022, z 0.778 at the shoulder to 0.74 at
+# the fingers): elbow 0.25, wrist 0.35, knuckles 0.442, fingertips 0.488. The thumb hangs low in front of
+# the palm (y < -0.005, z 0.72-0.733, x 0.37-0.443), the little finger spreads behind (y 0.045-0.075,
+# x 0.41-0.44). Knee 0.29, ankle 0.075, the feet splay out to |x| 0.135. The neck (centre y 0.023, radius
+# 0.035) runs from the collarbones (z 0.835) to the chin (0.865); the head is 0.135 tall (7.4 heads).
+# Head's head sits at the chin so scaling the head keeps the chin's height (the sheet's formula).
+STANDARD_BONES = {
+    'Root': ((0, 0, 0), (0, 0, .15), None, None),
+    'Hips': ((0, 0, .49), (0, -.005, .57), 'Root', .07),
+    'Spine': ((0, -.005, .57), (0, -.005, .65), 'Hips', .07),
+    'Chest': ((0, -.005, .65), (0, 0, .73), 'Spine', .08),
+    'UpperChest': ((0, 0, .73), (0, .015, .82), 'Chest', .08),
+    'Neck': ((0, .015, .82), (0, .02, .865), 'UpperChest', .03),
+    'Head': ((0, .02, .865), (0, .02, 1.0), 'Neck', .08),
+}
+_LEFT = {
+    'Shoulder': ((.025, .015, .79), (.125, .022, .778), 'UpperChest', .03),
+    'Arm': ((.125, .022, .778), (.25, .025, .757), 'Shoulder', .035),
+    'ForeArm': ((.25, .025, .757), (.35, .022, .748), 'Arm', .03),
+    'ForeArmTwist1': ((.2833, .024, .754), (.3167, .023, .751), 'ForeArm', .03),
+    'ForeArmTwist2': ((.3167, .023, .751), (.35, .022, .748), 'ForeArm', .03),
+    'Hand': ((.35, .022, .748), (.442, .02, .738), 'ForeArm', .025),
+    'Fingers1': ((.442, .02, .738), (.465, .02, .739), 'Hand', .01),
+    'Fingers2': ((.465, .02, .739), (.488, .02, .739), 'Fingers1', .01),
+    'Thumb1': ((.375, -.005, .733), (.41, -.028, .727), 'Hand', .008),
+    'Thumb2': ((.41, -.028, .727), (.443, -.045, .725), 'Thumb1', .008),
+    'Pinky': ((.41, .05, .738), (.44, .068, .738), 'Hand', .008),
+    'UpLeg': ((.085, 0, .47), (.09, .005, .29), 'Hips', .05),
+    'Leg': ((.09, .005, .29), (.118, .02, .075), 'UpLeg', .04),
+    'Foot': ((.118, .02, .075), (.13, -.04, .02), 'Leg', .03),
+    'Toe': ((.13, -.04, .02), (.135, -.085, .01), 'Foot', .02),
+}
+# Symmetric by construction: the right side mirrors the left across x = 0.
+for _side, _s in (('Left', 1), ('Right', -1)):
+    for _part, (_head, _tail, _parent, _radius) in _LEFT.items():
+        STANDARD_BONES[_side + _part] = ((_s * _head[0], _head[1], _head[2]), (_s * _tail[0], _tail[1], _tail[2]),
+                                         _parent if _parent == 'UpperChest' or _parent == 'Hips' else _side + _parent, _radius)
+STANDARD_BONES.update({
+    # The cloth chains stay for the shared clips; the base body has no cloth, so they hold no vertices.
+    'Cape1': ((0, .07, .58), (0, .08, .42), 'Hips', None),
+    'Cape2': ((0, .08, .42), (0, .09, .27), 'Cape1', None),
+    'Cape3': ((0, .09, .27), (0, .10, .14), 'Cape2', None),
+    'Tabard1': ((0, -.08, .56), (0, -.085, .40), 'Hips', None),
+    'Tabard2': ((0, -.085, .40), (0, -.09, .25), 'Tabard1', None),
+    # Attachment bones for race parts (tail, wings, horns). No weights.
+    'Tail1': ((0, .06, .50), (0, .10, .44), 'Hips', None),
+    'Tail2': ((0, .10, .44), (0, .14, .38), 'Tail1', None),
+    'Tail3': ((0, .14, .38), (0, .17, .32), 'Tail2', None),
+    'WingL': ((.04, .07, .74), (.12, .12, .80), 'UpperChest', None),
+    'WingR': ((-.04, .07, .74), (-.12, .12, .80), 'UpperChest', None),
+    'HornSocket': ((0, -.01, .975), (0, -.02, 1.02), 'Head', None),
+})
+ATTACHMENT_BONES = ['Tail1', 'Tail2', 'Tail3', 'WingL', 'WingR', 'HornSocket']
+
+STANDARD_SKIN_SEGMENTS = {'LeftForeArm': ((.25, .025, .757), (.2833, .024, .754)),
+                          'RightForeArm': ((-.25, .025, .757), (-.2833, .024, .754))}
+# The hand's centre line is y 0.02; the three middle fingers lie within y -0.004 to 0.042, the thumb in
+# front of y -0.01 (across < -0.03), the little finger behind y 0.048 (across > 0.028).
+STANDARD_HANDS = {'wrist': .35, 'wrist_blend': .01, 'knuckle': .442, 'middle': .465, 'blend': .004,
+                  'thumb_y': -.03, 'thumb_slope': 0, 'thumb_u': (.372, .452), 'thumb_joint': .41, 'pinky_y': .028, 'pinky_u': .405,
+                  'centre': {'Left': .02, 'Right': .02}, 'top': .78, 'bottom': .70}
+
+STANDARD_SPEC = {
+    'bones': STANDARD_BONES, 'hands': STANDARD_HANDS, 'skin_segments': STANDARD_SKIN_SEGMENTS,
+    # The whole-body skin (rig file): the head above the chin. The parts replace this at the neck.
+    'head_blend': .85, 'head_full': .875, 'head_reach': .06,
+    # No cloth: back_y and side_x out of reach, no tabard.
+    'cloth': {'top': .40, 'blend': .06, 'floor': .09, 'leg_radius': .085, 'back_y': 1, 'front_y': -1,
+              'tabard_x': 0, 'side_x': 1, 'cape': ['Cape1', 'Cape2', 'Cape3'], 'tabard': []},
+}
+
+# --- The fist ---------------------------------------------------------------------------------------
+# The fingers curl as brc.FIST (the curled middle phalanges end up under the palm: x 0.424-0.45, z
+# 0.703-0.721). On this body brc.FIST's thumb sticks straight out of the palm and its little finger,
+# curled less than the others, hangs apart behind the fist; both are set here instead.
+# The thumb is aimed (left side, T-pose armature coordinates; the right mirrors): Thumb1 down toward the
+# curled index finger, Thumb2 in across it. The mesh's thumb is shorter than its bones, so the targets lie
+# past where the skin ends up (the thumb's skin then lies against the front of the index finger).
+THUMB_AIM = {'Thumb1': (.414, -.002, .702), 'Thumb2': (.452, .036, .684)}
+# The little finger: swung in toward the ring finger (about Z, before the curl), then curled as far as
+# the other fingers' two joints together.
+PINKY = {'swing': .25, 'curl': 1.15}
+
+
+def fist_turns():
+    """The thumb and little finger bones' turns (armature axes, relative to the parent like apply_pose)."""
+    turns = {}
+    for side, sign in (('Left', 1), ('Right', -1)):
+        def point(p):
+            return Vector((sign * p[0], p[1], p[2]))
+        head1, tail1 = point(STANDARD_BONES['LeftThumb1'][0]), point(STANDARD_BONES['LeftThumb1'][1])
+        tail2 = point(STANDARD_BONES['LeftThumb2'][1])
+        joint, tip = point(THUMB_AIM['Thumb1']), point(THUMB_AIM['Thumb2'])
+        q1 = (tail1 - head1).rotation_difference(joint - head1)
+        # Thumb2 turns after Thumb1 (its turn is relative to the parent's).
+        q2 = (tail2 - tail1).rotation_difference(q1.inverted() @ (tip - joint))
+        turns[side + 'Thumb1'], turns[side + 'Thumb2'] = q1, q2
+        # -Z on the left turns the finger (pointing out +X and back +Y) forward toward the ring finger.
+        turns[side + 'Pinky'] = brc.rot(brc.Y, sign * PINKY['curl']) @ brc.rot(brc.Z, -sign * PINKY['swing'])
+    return turns
+
+
+def bake_fists(rig, mesh):
+    """brc.bake_fists with the thumb and little finger of fist_turns."""
+    fingers = {k: v for k, v in brc.FIST.items() if k in ('Fingers1', 'Fingers2')}
+    brc.bake_fists(rig, mesh, fingers, fist_turns())
+
+
+# --- The clips --------------------------------------------------------------------------------------
+# Walk and run from gait-cycle curves (sagittal joint angles in degrees against % of the stride from the
+# heel strike, after the usual clinical gait data; the run is a jog with ~38% stance and a short flight),
+# instead of brc's sine gait, whose stiff thigh swing, late knee and wide track read as mechanical.
+# hip: flexion +, knee: flexion +, ankle: dorsiflexion + (toes up), toe: the toes bending up at push-off.
+WALK_CURVES = {
+    'hip': [(0, 26), (10, 24), (25, 12), (40, 0), (52, -10), (60, -6), (70, 8), (82, 26), (92, 29)],
+    'knee': [(0, 4), (12, 16), (25, 10), (40, 5), (50, 9), (60, 34), (70, 58), (78, 54), (88, 22), (96, 6)],
+    'ankle': [(0, 0), (7, -6), (20, 3), (40, 9), (50, 5), (58, -10), (64, -16), (72, -4), (82, 2), (94, 1)],
+    'toe': [(0, 0), (42, 2), (52, 18), (60, 28), (66, 12), (72, 0), (90, 0)],
+}
+RUN_CURVES = {
+    'hip': [(0, 32), (12, 24), (26, 8), (38, -8), (46, -9), (56, 4), (68, 26), (80, 42), (90, 40)],
+    'knee': [(0, 20), (12, 38), (24, 28), (36, 18), (46, 42), (58, 85), (68, 100), (78, 82), (88, 42), (96, 24)],
+    'ankle': [(0, 4), (10, 14), (24, 10), (36, -14), (44, -22), (54, -10), (68, 4), (84, 6), (94, 4)],
+    'toe': [(0, 0), (28, 4), (36, 20), (42, 14), (50, 0), (90, 0)],
+}
+# lean: torso pitch (rad). adduct: each thigh turned in so the feet land near the centre line (the rest
+# pose stands wide). yaw / roll: pelvis turn and side tilt, the chest countering both. arm: shoulder swing
+# about `arm_bias` (+ back). down: arms lowered from the T-pose. elbow: (bend, extra on the forward swing).
+# forward: the forward-swung hand drifting in toward the centre. hop: flight height (run).
+NATURAL_WALK = {'curves': WALK_CURVES, 'lean': .04, 'adduct': .1, 'yaw': .08, 'roll': .035, 'arm': .3,
+                'arm_bias': .04, 'down': 1.32, 'elbow': (.22, .3), 'forward': .1, 'head': -.02, 'hop': 0.0}
+NATURAL_RUN = {'curves': RUN_CURVES, 'lean': .16, 'adduct': .08, 'yaw': .12, 'roll': .03, 'arm': .62,
+               'arm_bias': .12, 'down': 1.32, 'elbow': (1.4, .3), 'forward': .3, 'head': -.12, 'hop': .03}
+
+
+def curve_at(keys, u):
+    """A looping Catmull-Rom curve through (percent, value) keys, at u in [0, 1). Returns radians."""
+    x = u * 100
+    n = len(keys)
+    i = max(k for k in range(n) if keys[k][0] <= x) if x >= keys[0][0] else n - 1
+
+    def key(k):
+        # Keys past either end wrap round by a whole stride.
+        return keys[k % n][0] + 100 * (k // n), keys[k % n][1]
+    (x0, p0), (x1, p1), (x2, p2), (x3, p3) = key(i - 1), key(i), key(i + 1), key(i + 2)
+    if x < x1:
+        x += 100
+    t = (x - x1) / (x2 - x1)
+    # Tangents scaled to the uneven key spacing.
+    m1 = (p2 - p0) / (x2 - x0) * (x2 - x1)
+    m2 = (p3 - p1) / (x3 - x1) * (x2 - x1)
+    t2, t3 = t * t, t * t * t
+    value = (2 * t3 - 3 * t2 + 1) * p1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * p2 + (t3 - t2) * m2
+    return math.radians(value)
+
+
+def natural_gait(style):
+    """A stride starting at the left heel strike (as brc.gait), the legs from the gait curves."""
+    curves = style['curves']
+
+    def pose_at(frame, frames):
+        u = frame / frames
+        phase = 2 * math.pi * u
+        c, s = math.cos(phase), math.sin(phase)
+        lean, yaw = style['lean'], style['yaw'] * c
+        # The swing side's hip drops a little (-roll at the left mid-stance); the spine keeps the head level.
+        pitch, roll = lean * .25, -style['roll'] * s
+        pose = {'Hips': (pitch, roll, -yaw), 'Spine': (lean * .4, -roll * .6, yaw * .9),
+                'Chest': (lean * .35, -roll * .5, yaw * 1.1), 'Neck': (style['head'] * .4, 0, -yaw * .4),
+                'Head': (style['head'] * .6, 0, -yaw * .6)}
+        for side, offset, sign in (('Left', 0.0, 1), ('Right', .5, -1)):
+            at = (u + offset) % 1
+            hip, knee = curve_at(curves['hip'], at), curve_at(curves['knee'], at)
+            ankle, toe = curve_at(curves['ankle'], at), curve_at(curves['toe'], at)
+            # The thigh is counted from the vertical (the pelvis' pitch and tilt taken back out); +Y turns
+            # the left leg's foot in toward the centre.
+            adduct = sign * style['adduct']
+            pose[side + 'UpLeg'] = (-hip - pitch, adduct - roll, 0)
+            pose[side + 'Leg'] = (knee, 0, 0)
+            pose[side + 'Foot'] = (-ankle, -adduct, 0)
+            pose[side + 'Toe'] = (-toe, 0, 0)
+        # Each arm swings with the opposite leg, bending more on the forward swing.
+        swing = style['arm'] * c
+        elbow, extra = style['elbow']
+        forward = style['forward']
+        brc.arms(pose, style['arm_bias'] + swing, style['arm_bias'] - swing, style['down'],
+                 elbow + extra * max(0.0, -c), elbow + extra * max(0.0, c))
+        # The forward-swung arm comes in across the body (brc.arms takes one shared value).
+        pose['LeftArm'] = brc.rot(brc.Z, -forward * max(0.0, -c) - .04) @ pose['LeftArm']
+        pose['RightArm'] = brc.rot(brc.Z, forward * max(0.0, c) + .04) @ pose['RightArm']
+        return pose
+    return pose_at
+
+
+# (name, frames, pose function, flight function), as brc.CLIPS. Idle stays brc's.
+CLIPS = [
+    brc.CLIPS[0],
+    ('walk', 32, natural_gait(NATURAL_WALK), None),
+    ('run', 21, natural_gait(NATURAL_RUN), brc.flight(NATURAL_RUN)),
+]
+
+
+# --- The neck connection --------------------------------------------------------------------------
+# The cut: 1 cm under the chin (0.865) and 2 cm above the collarbones, where the neck is one round loop
+# (|x| 0.035, y -0.013 to 0.056). Centre and radius are measured there on the base body (see measure_loop)
+# and rounded; the centre's x is 0 (symmetric).
+NECK_CUT_Z = .855
+LOOP_VERTICES = 32
+# How far from the loop the parts are bent onto the circle: the base matches it within a few mm, the
+# other heads (other necks, rescaled) need a longer adapter.
+BASE_ADAPT = .01
+HEAD_ADAPT = .025
+# The body's weights ease onto the Neck bone over this depth under the cut.
+BODY_NECK_EASE = .02
+# The head's weights: Neck at the loop, Head from `blend` above it (0.7 of the Neck bone's length) and
+# for anything further than `radial` (start, end) beyond the neck's radius (the chin, the jaw, hair).
+NECK_LENGTH = STANDARD_BONES['Neck'][1][2] - STANDARD_BONES['Neck'][0][2]
+HEAD_BLEND = round(.7 * NECK_LENGTH, 4)
+HEAD_RADIAL = (.004, .015)
+
+# Heads cut from the whole characters (1D). `cut`: the source's cut height, under the chin and where the
+# neck is one loop; `chin`: the source's chin height (the head's size runs from it to the top);
+# `neck`: the cut loop that is the neck (nearest its centroid, x y). `drop`: loose pieces to leave out
+# (each a box (min, max) the whole piece lies in).
+HEADS = {
+    # Inside the hood: the neck is a short stub (radius 0.028 at z 0.815, closing at 0.805); the hood
+    # around it (radius ~0.075) is cut open at the same height and goes with the head.
+    'test2': {'cut': .815, 'chin': .825, 'neck': (.005, .018)},
+    # A bare neck (radius 0.035 at z 0.79); hair locks hang beside and behind it.
+    'test4': {'cut': .79, 'chin': .808, 'neck': (.002, .007)},
+    # The high collar is the neck here (radius 0.052 at z 0.81, the chin sits inside it at 0.822); the
+    # top of the left shoulder plate reaches above the cut and is left out.
+    'noa_001': {'cut': .81, 'chin': .822, 'neck': (-.007, -.022),
+                'drop': [((.04, -.1, .80), (.2, .1, .86))]},
+}
+
+
+# --- Helpers ----------------------------------------------------------------------------------
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def rel(path):
+    return Path(path).resolve().relative_to(ROOT).as_posix()
+
+
+def deform_names():
+    return [n for n, b in STANDARD_BONES.items() if b[2] is not None]
+
+
+def import_base():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(BASE_SOURCE))
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    assert len(meshes) == 1, f'expected one mesh, got {[o.name for o in meshes]}'
+    mesh = meshes[0]
+    mesh.data.transform(mesh.matrix_world)
+    mesh.matrix_world = Matrix.Identity(4)
+    mesh.name = mesh.data.name = BASE_ID
+    # Weld the UV-seam duplicates so the skin cannot open seams (no shards to drop on this body).
+    brc.clean_mesh(mesh, {'min_extent': .004})
+    return mesh
+
+
+def standard_rig():
+    """The standard skeleton in its rest pose: the bones above with the fists baked in, exactly as
+    build_rigged_character bakes them, so every part's file carries the same rest."""
+    rig = be.build_armature(STANDARD_BONES, Vector((0, 0, 0)))
+    return rig
+
+
+def bake_rest_without_mesh(rig):
+    """bake_fists for a part that has no hands: a one-vertex stand-in carries the modifier."""
+    data = bpy.data.meshes.new('_fist_standin')
+    data.from_pydata([(0, 0, 0)], [], [])
+    standin = bpy.data.objects.new('_fist_standin', data)
+    bpy.context.scene.collection.objects.link(standin)
+    standin.modifiers.new('Armature', 'ARMATURE').object = rig
+    bake_fists(rig, standin)
+    bpy.data.objects.remove(standin)
+    bpy.data.meshes.remove(data)
+
+
+def boundary_loops(bm, z):
+    """The cut's boundary loops at height z: lists of BMVerts (unordered), with their edges."""
+    edges = [e for e in bm.edges if e.is_boundary and all(abs(v.co.z - z) < 1e-5 for v in e.verts)]
+    adjacent = {}
+    for e in edges:
+        a, b = e.verts
+        adjacent.setdefault(a, []).append(b)
+        adjacent.setdefault(b, []).append(a)
+    seen, loops = set(), []
+    for start in adjacent:
+        if start in seen:
+            continue
+        seen.add(start)
+        stack, part = [start], []
+        while stack:
+            v = stack.pop()
+            part.append(v)
+            for w in adjacent[v]:
+                if w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+        loops.append(part)
+    return loops
+
+
+def loop_stats(verts):
+    co = np.array([v.co[:] for v in verts])
+    centre = co[:, :2].mean(0)
+    radius = np.linalg.norm(co[:, :2] - centre, axis=1)
+    return centre, radius.mean(), radius.min(), radius.max()
+
+
+def cut_part(source, z, keep, name):
+    """A copy of `source` (data and modifiers) cut at height z, keeping 'below' or 'above'."""
+    obj = source.copy()
+    obj.data = source.data.copy()
+    obj.name = obj.data.name = name
+    bpy.context.scene.collection.objects.link(obj)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, z),
+                           plane_no=(0, 0, 1), clear_outer=keep == 'below', clear_inner=keep == 'above')
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
+def drop_pieces(obj, boxes):
+    """Removes the loose pieces lying wholly inside any of the boxes (mirrored across x)."""
+    if not boxes:
+        return
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    seen, doomed = set(), []
+    for start in bm.verts:
+        if start in seen:
+            continue
+        seen.add(start)
+        stack, part = [start], []
+        while stack:
+            v = stack.pop()
+            part.append(v)
+            for e in v.link_edges:
+                w = e.other_vert(v)
+                if w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+        co = np.array([v.co[:] for v in part])
+        for low, high in boxes:
+            for sign in (1, -1):
+                lo = np.array(low) * (sign, 1, 1)
+                hi = np.array(high) * (sign, 1, 1)
+                lo, hi = np.minimum(lo, hi), np.maximum(lo, hi)
+                if (co >= lo).all() and (co <= hi).all():
+                    doomed.extend(part)
+                    break
+    bmesh.ops.delete(bm, geom=list(set(doomed)), context='VERTS')
+    bm.to_mesh(obj.data)
+    bm.free()
+    print(f'Dropped {len(set(doomed))} vertices of loose pieces from {obj.name}')
+
+
+def circle_point(neck, k):
+    theta = 2 * math.pi * k / neck['loop_vertices']
+    cx, cy = neck['centre']
+    return Vector((cx + neck['radius'] * math.cos(theta), cy + neck['radius'] * math.sin(theta), neck['z']))
+
+
+def snap_neck(obj, cut_z, neck, hint, adapt):
+    """Moves the part's neck loop (the cut loop at cut_z nearest `hint`) onto the profile's circle.
+
+    1. Every vertex within `adapt` of the loop is bent by the loop's own correction (nearest loop
+       vertices, inverse-distance), fading out with distance, so the neck eases onto the circle.
+    2. The loop is resampled to exactly `loop_vertices` points at fixed angles: an edge is split where
+       a target angle has no vertex, and the leftover loop vertices are welded into their neighbours.
+    Returns the mesh vertex indices of the loop, in target order."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    loops = boundary_loops(bm, cut_z)
+    assert loops, f'{obj.name}: no cut loop at {cut_z}'
+    loop = min(loops, key=lambda part: np.linalg.norm(loop_stats(part)[0] - np.array(hint)))
+    centre, radius, rmin, rmax = loop_stats(loop)
+    print(f'{obj.name}: {len(loops)} cut loops; neck loop {len(loop)} vertices, centre {np.round(centre, 4)}, '
+          f'radius {radius:.4f} ({rmin:.4f}-{rmax:.4f})')
+    others = [(len(p), np.round(loop_stats(p)[0], 3), round(loop_stats(p)[1], 3)) for p in loops if p is not loop]
+    if others:
+        print(f'  open loops left as they are (vertices, centre, radius): {others}')
+
+    # 1. The correction of each loop vertex: onto the circle at its own angle (about the circle's centre).
+    cx, cy = neck['centre']
+    loop_co = np.array([v.co[:] for v in loop])
+    angle = np.arctan2(loop_co[:, 1] - cy, loop_co[:, 0] - cx)
+    target = np.stack([cx + neck['radius'] * np.cos(angle), cy + neck['radius'] * np.sin(angle),
+                       np.full(len(loop), neck['z'])], 1)
+    correction = target - loop_co
+    kd = KDTree(len(loop))
+    for i, p in enumerate(loop_co):
+        kd.insert(p, i)
+    kd.balance()
+    moved = 0
+    for v in bm.verts:
+        found = kd.find_n(v.co, 4)
+        d = found[0][2]
+        if d > adapt:
+            continue
+        fade = 1 - brc.smoothstep(np.array(d), 0, adapt)
+        weights = np.array([1 / max(dist, 1e-6) ** 2 for _, _, dist in found])
+        if d < 1e-7:
+            shift = correction[found[0][1]]
+        else:
+            shift = sum(w * correction[i] for w, (_, i, _) in zip(weights, found)) / weights.sum()
+        v.co += Vector(shift * fade)
+        moved += 1
+    print(f'  adapter moved {moved} vertices (largest loop correction {np.linalg.norm(correction, axis=1).max() * 1000:.1f} mm)')
+
+    # 2. Resample the loop to the fixed angles.
+    n = neck['loop_vertices']
+    step = 2 * math.pi / n
+    loop_set = set(loop)
+    loop_edges = {e for v in loop for e in v.link_edges if e.is_boundary and all(w in loop_set for w in e.verts)}
+
+    def ang(v):
+        return math.atan2(v.co.y - cy, v.co.x - cx) % (2 * math.pi)
+
+    def diff(a, b):
+        return (b - a + math.pi) % (2 * math.pi) - math.pi
+
+    assigned = {}
+    for k in range(n):
+        theta = k * step
+        free = [v for v in loop_set if v not in assigned.values()]
+        best = min(free, key=lambda v: abs(diff(ang(v), theta)))
+        if abs(diff(ang(best), theta)) < step * .25:
+            assigned[k] = best
+            continue
+        for e in list(loop_edges):
+            a, b = e.verts
+            da, db = diff(ang(a), theta), diff(ang(b), theta)
+            if da * db <= 0 and abs(da - db) < math.pi:
+                fac = abs(da) / max(abs(da - db), 1e-9)
+                new_edge, new_vert = bmesh.utils.edge_split(e, a, fac)
+                loop_edges.add(new_edge)
+                loop_set.add(new_vert)
+                assigned[k] = new_vert
+                break
+        else:
+            raise RuntimeError(f'{obj.name}: no loop edge spans angle {math.degrees(theta):.1f}')
+    for k, v in assigned.items():
+        v.co = circle_point(neck, k)
+    targets = list(assigned.values())
+    targetmap = {}
+    for v in loop_set:
+        if v in targets:
+            continue
+        targetmap[v] = min(targets, key=lambda t: abs(diff(ang(v), ang(t))))
+    bmesh.ops.weld_verts(bm, targetmap=targetmap)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+    # The loop's vertices by position (welding renumbers the mesh).
+    co = np.empty(len(obj.data.vertices) * 3)
+    obj.data.vertices.foreach_get('co', co)
+    co = co.reshape(-1, 3)
+    indices = []
+    for k in range(n):
+        p = np.array(circle_point(neck, k))
+        i = int(np.argmin(np.linalg.norm(co - p, axis=1)))
+        assert np.linalg.norm(co[i] - p) < 1e-6, f'{obj.name}: loop point {k} missing'
+        indices.append(i)
+    boundary = sum(1 for v in obj.data.vertices if abs(v.co.z - neck['z']) < 1e-6)
+    print(f'  loop resampled to {n} points, welded {len(targetmap)} leftover loop vertices; '
+          f'{boundary} vertices on the cut plane')
+    return indices
+
+
+def read_weights(obj, names):
+    w = np.zeros((len(obj.data.vertices), len(names)))
+    column = {g.index: names.index(g.name) for g in obj.vertex_groups if g.name in names}
+    for v in obj.data.vertices:
+        for g in v.groups:
+            if g.group in column:
+                w[v.index, column[g.group]] = g.weight
+    return w
+
+
+def write_weights(obj, names, w):
+    w = w.copy()
+    w[w < .01] = 0
+    w[w < np.sort(w, axis=1)[:, -4:-3]] = 0
+    w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
+    obj.vertex_groups.clear()
+    for k, name in enumerate(names):
+        group = obj.vertex_groups.new(name=name)
+        for i in np.nonzero(w[:, k])[0]:
+            group.add([int(i)], float(w[i, k]), 'REPLACE')
+
+
+def vertex_co(obj):
+    co = np.empty(len(obj.data.vertices) * 3)
+    obj.data.vertices.foreach_get('co', co)
+    return co.reshape(-1, 3)
+
+
+def body_weights(obj, neck, loop):
+    """The body keeps the whole-body skin, without Head, easing onto Neck alone at the cut."""
+    names = deform_names()
+    w = read_weights(obj, names)
+    neck_col, head_col = names.index('Neck'), names.index('Head')
+    w[:, neck_col] += w[:, head_col]
+    w[:, head_col] = 0
+    co = vertex_co(obj)
+    depth = neck['z'] - co[:, 2]
+    near = np.linalg.norm(co[:, :2] - np.array(neck['centre']), axis=1) < neck['radius'] + .03
+    ease = brc.smoothstep(1 - depth / BODY_NECK_EASE, 0, 1) * near
+    row = np.zeros(len(names))
+    row[neck_col] = 1
+    w = w * (1 - ease[:, None]) + row * ease[:, None]
+    w[loop] = row
+    write_weights(obj, names, w)
+    print(f'{obj.name}: {int((ease > 0).sum())} vertices ease onto Neck under the cut')
+
+
+def head_weights(obj, neck, loop):
+    """Neck at the loop, Head above HEAD_BLEND and beyond the neck's radius (chin, jaw, hair)."""
+    names = deform_names()
+    co = vertex_co(obj)
+    above = co[:, 2] - neck['z']
+    out = np.linalg.norm(co[:, :2] - np.array(neck['centre']), axis=1) - neck['radius']
+    t = np.maximum(brc.smoothstep(above, 0, HEAD_BLEND), brc.smoothstep(out, *HEAD_RADIAL))
+    t[loop] = 0
+    w = np.zeros((len(co), len(names)))
+    w[:, names.index('Neck')] = 1 - t
+    w[:, names.index('Head')] = t
+    write_weights(obj, names, w)
+    print(f'{obj.name}: Head {int((t > .99).sum())}, blend {int(((t > .01) & (t <= .99)).sum())}, '
+          f'Neck {int((t <= .01).sum())} of {len(co)}')
+
+
+def seam_normals(obj, neck, loop):
+    """Smooth normals, the loop's set to the circle's outward direction on every part, so the two sides
+    shade the same across the seam."""
+    data = obj.data
+    data.shade_smooth()
+    normals = np.array([n.vector[:] for n in data.vertex_normals])
+    cx, cy = neck['centre']
+    for i in loop:
+        p = data.vertices[i].co
+        d = np.array((p.x - cx, p.y - cy, 0))
+        normals[i] = d / np.linalg.norm(d)
+    data.normals_split_custom_set_from_vertices([tuple(n) for n in normals])
+
+
+# Body shape keys (character-creator-design-v1.md 6): each vertex moves along its normal by the
+# skin-weighted sum of its bones' amounts (height-1.0 units; Left/Right parts share one entry), so the
+# torso, arms and legs each thicken by their own amount and the joints blend. The hands, feet and the neck
+# do not move; the neck fades out over BODY_SHAPE_NECK_FADE under the cut and its loop stays exactly in
+# place, so a head never floats off a reshaped body.
+BODY_SHAPES = {
+    'slim': {'Hips': -.012, 'Spine': -.016, 'Chest': -.014, 'UpperChest': -.010, 'Shoulder': -.004,
+             'Arm': -.007, 'ForeArm': -.005, 'ForeArmTwist1': -.005, 'ForeArmTwist2': -.004,
+             'UpLeg': -.012, 'Leg': -.007},
+    'bulky': {'Hips': .028, 'Spine': .032, 'Chest': .026, 'UpperChest': .016, 'Shoulder': .008,
+              'Arm': .012, 'ForeArm': .007, 'ForeArmTwist1': .007, 'ForeArmTwist2': .005,
+              'UpLeg': .020, 'Leg': .009},
+    'muscle': {'Hips': .006, 'Spine': .004, 'Chest': .012, 'UpperChest': .016, 'Shoulder': .016,
+               'Arm': .013, 'ForeArm': .009, 'ForeArmTwist1': .009, 'ForeArmTwist2': .006,
+               'UpLeg': .012, 'Leg': .010},
+}
+# bulky also pushes the belly forward: this much more in front of the torso's axis (Hips / Spine / Chest).
+BULKY_BELLY = .02
+BODY_SHAPE_NECK_FADE = (.005, .04)
+
+
+def body_shape_keys(obj, neck, loop):
+    """The shape keys move each vertex outward from its bones' axis (the skin-weighted closest points on
+    the bone segments), not along its own normal: a hem folded over the skin and the skin under it then
+    move the same way and keep their order (along the normals the sleeve, shirt and shorts hems frayed
+    into spikes and the skin showed through the collar)."""
+    names = deform_names()
+    w = read_weights(obj, names)
+    co = vertex_co(obj)
+    axis = np.zeros_like(co)
+    for k, name in enumerate(names):
+        if not w[:, k].any():
+            continue
+        head, tail = np.array(STANDARD_BONES[name][0]), np.array(STANDARD_BONES[name][1])
+        ab = tail - head
+        t = np.clip(((co - head) @ ab) / (ab @ ab), 0, 1)
+        axis += w[:, k:k + 1] * (head + t[:, None] * ab)
+    kd = KDTree(len(co))
+    for i, p in enumerate(co):
+        kd.insert(p, i)
+    kd.balance()
+    near = [[j for _, j, _ in kd.find_range(p, .015)] for p in co]
+    normals = co - axis
+    for _ in range(3):
+        normals = np.array([normals[n].mean(0) for n in near])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-6)
+    fade = brc.smoothstep(neck['z'] - co[:, 2], *BODY_SHAPE_NECK_FADE)
+    obj.shape_key_add(name='Basis', from_mix=False)
+    for key, amounts in BODY_SHAPES.items():
+        per_bone = np.zeros(len(names))
+        for k, name in enumerate(names):
+            part = name[4:] if name.startswith('Left') else name[5:] if name.startswith('Right') else name
+            per_bone[k] = amounts.get(part, 0.0)
+        amount = w @ per_bone
+        if key == 'bulky':
+            torso = w[:, [names.index(n) for n in ('Hips', 'Spine', 'Chest')]].sum(1)
+            front = np.clip(-co[:, 1] / .06, 0, 1)
+            amount += BULKY_BELLY * torso * front * np.clip(normals[:, 1] * -1, 0, 1)
+        for _ in range(3):
+            amount = np.array([amount[n].mean() for n in near])
+        amount *= fade
+        amount[loop] = 0
+        block = obj.shape_key_add(name=key, from_mix=False)
+        # The default weight (glTF mesh.weights) is 0: the base body, until the editor sets a value.
+        block.value = 0.0
+        block.data.foreach_set('co', (co + normals * amount[:, None]).ravel())
+        print(f'Shape key {key}: {amount.min() * 1000:+.1f} to {amount.max() * 1000:+.1f} mm, '
+              f'neck loop moved {np.abs(amount[loop]).max() * 1000:.3f} mm')
+
+
+def skin_to(obj, rig):
+    obj.parent = rig
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    obj.modifiers.clear()
+    obj.modifiers.new('Armature', 'ARMATURE').object = rig
+
+
+def action_fcurves(action):
+    """Every F-curve of an action (Blender 4.4+ keeps them in the slots' channel bags)."""
+    if hasattr(action, 'layers'):
+        for layer in action.layers:
+            for strip in layer.strips:
+                for bag in strip.channelbags:
+                    yield from bag.fcurves
+    else:
+        yield from action.fcurves
+
+
+def rename_bones(rig):
+    """Renames the bones to the export names, and the channels of every clip with them.
+
+    Blender (5.1) renames the channels only in the action assigned at the time, so the other clips
+    would keep the old names, miss their bones on export and come out as the rest pose (as idle / walk /
+    run do in the standalone files: only idle moves). Every action's channels are renamed here."""
+    for old, new in brc.EXPORT_NAMES.items():
+        if old in rig.data.bones:
+            rig.data.bones[old].name = new
+    fixed = 0
+    for action in bpy.data.actions:
+        for fc in action_fcurves(action):
+            for old, new in brc.EXPORT_NAMES.items():
+                path = f'pose.bones["{old}"]'
+                if fc.data_path.startswith(path):
+                    fc.data_path = f'pose.bones["{new}"]' + fc.data_path[len(path):]
+                    fixed += 1
+                    break
+    print(f'Renamed {len(brc.EXPORT_NAMES)} bones; fixed {fixed} channels in clips other than the assigned one')
+
+
+def export_glb(path, rig, mesh, animations):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.object.select_all(action='DESELECT')
+    rig.select_set(True)
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.export_scene.gltf(
+        filepath=str(path), use_selection=True, export_animations=animations, export_animation_mode='ACTIONS',
+        export_force_sampling=True, export_frame_range=False, export_extras=True, export_yup=True)
+    print('V2_EXPORT', rel(path))
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    print('V2_JSON', rel(path))
+
+
+def exported_bone_names():
+    return [brc.EXPORT_NAMES.get(n, n) for n in STANDARD_BONES]
+
+
+def normalization(part, part_id, source, neck, scale, offset, extra=None):
+    data = {
+        'standard': STANDARD, 'version': PROFILE_VERSION, 'profile': PROFILE_ID, 'part': part, 'id': part_id,
+        'source': rel(source), 'source_sha256': sha256(source),
+        'neck_cut': neck, 'scale': scale, 'offset': offset,
+        'coordinates': 'Blender Z-up, faces -Y, height 1.0; offset applies after scale (source -> part)',
+        'tool': 'tools/asset_gen/character_pipeline/build_v2_parts.py',
+    }
+    data.update(extra or {})
+    return data
+
+
+# --- Base: rig, body, head --------------------------------------------------------------------
+
+def measure_loop(mesh, z):
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, z),
+                           plane_no=(0, 0, 1), clear_inner=True)
+    loops = boundary_loops(bm, z)
+    assert len(loops) == 1, f'the base neck should be one loop at {z}, got {len(loops)}'
+    centre, radius, rmin, rmax = loop_stats(loops[0])
+    bm.free()
+    return centre, radius, rmin, rmax
+
+
+def build_base():
+    mesh = import_base()
+    co = vertex_co(mesh)
+    centre, radius, rmin, rmax = measure_loop(mesh, NECK_CUT_Z)
+    neck = {'z': NECK_CUT_Z, 'centre': [0.0, round(float(centre[1]), 3)], 'radius': round(float(radius), 3),
+            'loop_vertices': LOOP_VERTICES}
+    print(f'Neck at z {NECK_CUT_Z}: centre {np.round(centre, 4)}, radius {radius:.4f} ({rmin:.4f}-{rmax:.4f}) -> {neck}')
+    # The chin: the lowest point in front of the neck above the cut. The top: the skull's crown.
+    front = (co[:, 1] < neck['centre'][1] - neck['radius'] - .01) & (np.abs(co[:, 0]) < .02) & (co[:, 2] > NECK_CUT_Z)
+    chin = round(float(co[front, 2].min()), 3)
+    top = round(float(co[:, 2].max()), 3)
+    head_reference = {'chin_z': chin, 'top_z': top, 'height': round(top - chin, 3)}
+    print('Head reference', head_reference, f'= {top / (top - chin):.2f} heads')
+
+    rig = standard_rig()
+    feet = brc.skin(mesh, rig, STANDARD_SPEC)
+    bake_fists(rig, mesh)
+    brc.create_animations(rig, mesh, feet, CLIPS)
+    rig['looping_clips'] = [name for name, *_ in CLIPS]
+
+    body = cut_part(mesh, NECK_CUT_Z, 'below', 'Body')
+    head = cut_part(mesh, NECK_CUT_Z, 'above', 'Head_' + BASE_ID)
+    body_loop = snap_neck(body, NECK_CUT_Z, neck, neck['centre'], BASE_ADAPT)
+    head_loop = snap_neck(head, NECK_CUT_Z, neck, neck['centre'], BASE_ADAPT)
+    body_weights(body, neck, body_loop)
+    head_weights(head, neck, head_loop)
+    seam_normals(body, neck, body_loop)
+    body_shape_keys(body, neck, body_loop)
+    seam_normals(head, neck, head_loop)
+    for part in (body, head):
+        skin_to(part, rig)
+
+    rename_bones(rig)
+    rig.data.name = 'standard_v1'
+    export_glb(OUT / 'rigs/standard_v1.glb', rig, mesh, True)
+    export_glb(OUT / f'body/{BASE_ID}/model.glb', rig, body, True)
+    export_glb(OUT / f'head/{BASE_ID}/model.glb', rig, head, False)
+
+    profile = {
+        'id': PROFILE_ID, 'version': PROFILE_VERSION, 'standard': STANDARD,
+        'source': rel(BASE_SOURCE), 'source_sha256': sha256(BASE_SOURCE),
+        'rig': rel(OUT / 'rigs/standard_v1.glb'),
+        'bone_names': exported_bone_names(),
+        'bone_names_note': 'build_rigged_character.EXPORT_NAMES (Mixamo style) + Cape1-3 / Tabard1-2 + attachment bones',
+        'attachment_bones': ATTACHMENT_BONES,
+        'neck_cut': neck,
+        'head_reference': head_reference,
+        'body_chin_z': chin,
+        'head_scale_pivot_bone': brc.EXPORT_NAMES['Head'],
+        'neck_bone': brc.EXPORT_NAMES['Neck'],
+        'head_weights': {'blend_height': HEAD_BLEND, 'radial': list(HEAD_RADIAL)},
+        'head_ratio_formula': 'head_scale = body_chin_z / ((head_ratio - 1) * head_reference.height)',
+        'clips': [name for name, *_ in CLIPS],
+        'body_shapes': list(BODY_SHAPES),
+        'coordinates': 'Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)',
+    }
+    write_json(OUT / 'profiles/standard.json', profile)
+    write_json(OUT / f'body/{BASE_ID}/normalization.json',
+               normalization('body', BASE_ID, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0]))
+    write_json(OUT / f'head/{BASE_ID}/normalization.json',
+               normalization('head', BASE_ID, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0],
+                             {'chin_z': chin, 'top_z': top, 'height': round(top - chin, 3)}))
+    return profile
+
+
+# --- Heads of the whole characters (1D) ---------------------------------------------------------
+
+def build_head(head_id, profile):
+    spec = HEADS[head_id]
+    neck = profile['neck_cut']
+    reference = profile['head_reference']
+    mesh = brc.import_source(head_id)
+    source = ROOT / f'assets/characters/tripo/characters/{head_id}/model.glb'
+    head = cut_part(mesh, spec['cut'], 'above', 'Head_' + head_id)
+    bpy.data.objects.remove(mesh)
+    drop_pieces(head, spec.get('drop'))
+
+    # Normalise: scale about the chin so chin-to-top is the reference height, the neck loop's centre onto
+    # the circle's, the chin onto the body's chin.
+    bm = bmesh.new()
+    bm.from_mesh(head.data)
+    loops = boundary_loops(bm, spec['cut'])
+    loop = min(loops, key=lambda part: np.linalg.norm(loop_stats(part)[0] - np.array(spec['neck'])))
+    centre, radius, _, _ = loop_stats(loop)
+    bm.free()
+    top = float(vertex_co(head)[:, 2].max())
+    scale = reference['height'] / (top - spec['chin'])
+    offset = np.array((neck['centre'][0] - scale * centre[0], neck['centre'][1] - scale * centre[1],
+                       profile['body_chin_z'] - scale * spec['chin']))
+    head.data.transform(Matrix.Translation(Vector(offset)) @ Matrix.Scale(scale, 4))
+    cut_z = scale * spec['cut'] + offset[2]
+    print(f'{head_id}: top {top:.3f}, chin {spec["chin"]}, scale {scale:.4f}, neck radius {radius:.4f} -> '
+          f'{radius * scale:.4f} (circle {neck["radius"]}), cut lands at z {cut_z:.4f} (circle {neck["z"]})')
+
+    rig = standard_rig()
+    bake_rest_without_mesh(rig)
+    loop_indices = snap_neck(head, cut_z, neck, neck['centre'], HEAD_ADAPT)
+    head_weights(head, neck, loop_indices)
+    seam_normals(head, neck, loop_indices)
+    skin_to(head, rig)
+    rename_bones(rig)
+    rig.data.name = 'standard_v1'
+    export_glb(OUT / f'head/{head_id}/model.glb', rig, head, False)
+    write_json(OUT / f'head/{head_id}/normalization.json',
+               normalization('head', head_id, source, neck, round(scale, 5), [round(float(v), 5) for v in offset],
+                             {'source_cut_z': spec['cut'], 'source_chin_z': spec['chin'], 'source_top_z': round(top, 4),
+                              'source_neck_centre': [round(float(v), 4) for v in centre],
+                              'source_neck_radius': round(float(radius), 4),
+                              'chin_z': profile['body_chin_z'], 'top_z': round(scale * top + offset[2], 4),
+                              'height': reference['height']}))
+
+
+def main():
+    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--only', nargs='*', choices=['base', *HEADS])
+    args = parser.parse_args(argv)
+    wanted = args.only or ['base', *HEADS]
+    if 'base' in wanted:
+        profile = build_base()
+    else:
+        profile = json.loads((OUT / 'profiles/standard.json').read_text(encoding='utf-8'))
+    for head_id in HEADS:
+        if head_id in wanted:
+            build_head(head_id, profile)
+
+
+if __name__ == '__main__':
+    main()

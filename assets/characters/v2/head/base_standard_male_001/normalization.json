@@ -1,0 +1,29 @@
+{
+  "standard": "character_v2",
+  "version": 1,
+  "profile": "standard",
+  "part": "head",
+  "id": "base_standard_male_001",
+  "source": "assets/characters/tripo/base/standard_male/001/model_whole.glb",
+  "source_sha256": "2648cdec9ee4289342be7ba3f1664f6e1641b400d6ce085940c050b03121395c",
+  "neck_cut": {
+    "z": 0.855,
+    "centre": [
+      0.0,
+      0.023
+    ],
+    "radius": 0.035,
+    "loop_vertices": 32
+  },
+  "scale": 1.0,
+  "offset": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "coordinates": "Blender Z-up, faces -Y, height 1.0; offset applies after scale (source -> part)",
+  "tool": "tools/asset_gen/character_pipeline/build_v2_parts.py",
+  "chin_z": 0.866,
+  "top_z": 1.0,
+  "height": 0.134
+}

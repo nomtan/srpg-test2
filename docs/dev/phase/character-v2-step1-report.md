@@ -1,0 +1,117 @@
+# Character v2 Step 1 — 作業報告
+
+> 指示書: [character-v2-step1.md](character-v2-step1.md)
+> 実施日: 2026-12-06
+
+## 実行方法
+
+```powershell
+$B = 'C:\Program Files\Blender Foundation\Blender 5.1\blender.exe'
+$G = 'C:\Users\nomur\Desktop\godot\Godot_v4.6.1-stable_win64_console.exe'
+& $B -b --factory-startup --python tools/asset_gen/character_pipeline/build_v2_parts.py      # 生成（--only base test2 … で一部だけ）
+& $G --headless --path . --import
+& $B -b --factory-startup --python tools/asset_gen/character_pipeline/verify_v2_parts.py     # 数値検証
+& $G --path . --script res://tools/asset_gen/character_pipeline/capture_character_v2.gd     # 撮影 → artifacts/character_v2/step1/
+```
+
+テストシーン: `scenes/dev/character_v2_head_ratio_test.tscn`
+
+## 作ったもの
+
+| ファイル | 内容 |
+|---|---|
+| `tools/asset_gen/character_pipeline/build_v2_parts.py` | standard 骨格、体と頭の切り分け、1D の頭の切り出し |
+| `tools/asset_gen/character_pipeline/verify_v2_parts.py` | 骨格の対称性・ボーン名、rest の一致、ウェイト、首の継ぎ目の隙間、原本との一致を検証 |
+| `tools/asset_gen/character_pipeline/capture_character_v2.gd` | 撮影（31枚） |
+| `scripts/character/v2/character_assembler_v2.gd` | 体＋頭の組み立て（`rigged_character.gd` を継承：トゥーン材質、前腕ねじれ、クリップ） |
+| `scripts/character/v2/head_scale_modifier.gd` | Head ボーンの等方スケール（SkeletonModifier3D）、頭身⇔拡大率の換算 |
+| `scripts/dev/character_v2_head_ratio_test.gd` / `scenes/dev/character_v2_head_ratio_test.tscn` | 頭身スライダー、拡大率スライダー、プリセット、idle/walk/run、頭の選択、正面/側面/戦闘カメラ |
+| `assets/characters/v2/` | profiles / rigs / body / head（指示書の構成どおり） |
+
+## 1. profiles/standard.json の確定値
+
+| 項目 | 値 | 備考 |
+|---|---|---|
+| `neck_cut.z` | **0.855** | 顎（0.866）の 1 cm 下、鎖骨（0.835）の 2 cm 上。この高さで首は1本のループ |
+| `neck_cut.centre` | **(0, 0.023)** | Blender の x, y。Godot では z = −0.023 |
+| `neck_cut.radius` | **0.035** | 実測 0.0345（0.029〜0.039） |
+| `neck_cut.loop_vertices` | 32 | |
+| `head_reference` | chin_z **0.866** / top_z **1.0** / height **0.134** | 素体は 7.46頭身 |
+| `body_chin_z` | **0.866** | シートの B1 をこの値に |
+| `head_scale_pivot_bone` | `head` | 書き出し名。Head ボーンの根元は顎の高さ（0.865） |
+
+→ シートの B1 = 0.866、B2（頭の基準高さ）= 0.134。
+
+## 2. 人間6頭身の拡大率
+
+**1.293**（予想 約1.25）。素体が 7.46頭身で、予想（7.4）より少し小顔なため。
+
+| 頭身 | 拡大率 | 全身の高さ（素体比） |
+|---|---|---|
+| 7（エルフ） | 1.077 | 1.010 |
+| 6（人間） | 1.293 | 1.039 |
+| 5（ドワーフ） | 1.616 | 1.083 |
+
+## 3. 拡大率と首の見た目
+
+- 継ぎ目（切り口のループ）は Neck 100% なので、**どの拡大率・どのクリップでも隙間は 0**（数値検証: idle/walk/run の全フレーム × 拡大率 0.8/1.0/1.25/1.62 で最大 0.0002 mm）。
+- **0.8〜1.3**: 自然。1.25 で首の上部（耳の下〜うなじ）がやや太くなる程度。
+- **1.45〜**: うなじに段（ふくらみ）が見え始め、首の上部が急に太い「猪首」になる。
+- **1.62（5頭身）**: うなじの段と顎下の伸びがはっきり分かる。→ 5頭身は standard の頭の拡大でなく **dwarf プロファイル（短い体）で作るべき**。
+- 0.8 は問題なし（首の上部が少し細くなるだけ）。
+- 画像: `neck_scale{0.80,1.25,1.45,1.62}_{front,side}_{idle,run}.png`
+
+## 4. 1D の頭（test2 / test4 / noa_001）
+
+3つとも素体の体に載り、テストシーンで差し替えできる。継ぎ目の隙間は 0。問題点:
+
+| 頭 | 問題 |
+|---|---|
+| **test2**（フード） | 首はフードの内側の短い突起（半径 0.028、z 0.805 で閉じている）しかない。フードの下端（半径 約0.056）は首と別の開いたループとして頭側に残り、**肩の上に浮いて見える**（内側から背景が見える）。首の突起は細いので吸着で 26 mm 広げている |
+| **test4**（後ろ髪・髪の房） | 最も素直。首の両脇・後ろの髪の房が切断高さで水平に切れて、**毛先が切り口のまま**（9本の小ループ）。正面・側面では目立たない |
+| **noa_001**（高い襟） | 首が襟と一体（襟の筒が首）。襟の下端を首の円に吸着したため、**襟が首に向かってすぼまる**形になる（最大 32 mm 補正）。左肩当ての上端が切断高さを超えるので除外した |
+| 共通 | **頭の大きさを顎〜頭頂（髪込み）で正規化**しているため、髪のボリュームがある頭ほど顔が小さくなる（test2 0.77倍、test4 0.81倍、noa 0.76倍）。顔の大きさをそろえるなら、顎〜目（または耳の上端）で正規化する方がよい |
+| 共通 | 肌の色が頭と体で違う（Step 2 の肌マスクで対応予定） |
+
+## 5. build_rigged_character.py からの流用と既存9体への影響
+
+- `build_rigged_character.py` は **変更していない**。`import build_rigged_character as brc` で次を呼んでいる:
+  `clean_mesh`、`skin`（`hand_weights`・`chain_weights` を含む）、`bake_fists`、`create_animations`（`CLIPS` / `idle` / `gait`）、`apply_pose`、`smoothstep`、`EXPORT_NAMES`、`import_source`（1D の頭）。`build_enemy.build_armature` / `segment_distance` も同様。
+- 既存9体への影響がないことの確認:
+  - `git diff` で `build_rigged_character.py`・`build_enemy.py`・`assets/characters/standalone/`・`scenes/characters/standalone/`・`rigged_character.gd`・`forearm_twist.gd` に差分なし（`noa_001` の `.jpg.import` は作業前からの変更）。
+  - `verify_characters.gd`: 367 PASS / 0 FAIL。
+
+### 既存9体の不具合（今回は直していない）
+
+**standalone 9体の GLB は walk / run が静止ポーズ（rest）になっている**。Blender 5.1 ではボーン名の変更が「その時割り当て中のアクション」（idle）のチャンネルにしか反映されず、walk / run は旧ボーン名のまま書き出され、glTF 書き出し時に `Animation target pose.bones[...] not found` の警告が出る。Godot で test2 の walk / run を再生しても脚が動かないことを確認済み。ゲーム内の歩行は SwordGait などの手続きクリップを使っているため気づかれていない可能性がある。
+
+v2 では `build_v2_parts.rename_bones()` で全アクションのチャンネルを書き換えて解消した（walk / run が動くことを Godot で確認）。既存9体に同じ修正を入れると出力が変わるため、このステップでは手を付けていない。直すなら `build_rigged_character.export()` に同じ処理を入れて9体を再ビルドする。
+
+## 6. Skin のボーン名解決（Godot）
+
+**追加の処理は不要だった**。Godot 4.6 の glTF インポートで Skin の bind にボーン名が入っており（4つの頭すべて `bind_report = "name"`）、頭の MeshInstance3D を体の Skeleton3D の子に移して `skeleton` を設定するだけで正しく追従した。念のため `character_assembler_v2.gd` に、名前のない bind があればボーン名で付け直す処理を入れてある（Skin を複製してから変更）。
+
+## 完了条件の確認
+
+| 条件 | 結果 |
+|---|---|
+| rig と profile があり、骨格は左右対称、既存ボーン名と一致 | ✅ 対称（差 1.5e-7）、standalone のボーン42本＋付属6本 = 48本 |
+| 体＋素体の頭が model_whole.glb とほぼ一致（拡大率 1.0） | ✅ 原本の表面までの距離: 平均 0.025 mm、99% 0.66 mm、最大 5.2 mm（首の吸着部分）。手は拳を rest に焼き込んでいるため比較から除外 |
+| 5/6/7頭身 × idle/walk/run で切り口に隙間・段差・裏面なし | ✅ 隙間 0（数値）、撮影でも段差なし |
+| 拡大率 0.8〜1.25 で首が破綻しない | ✅（1.45 以上で不自然、上記3） |
+| 1D の3つの頭が載り、差し替えできる | ✅（見た目の問題は上記4） |
+| 既存 standalone 9体の出力・動作が変わっていない | ✅（walk / run が元から静止している件は上記5） |
+| 撮影画像が `artifacts/character_v2/step1/` にある | ✅ 31枚（`artifacts/` は .gitignore 対象） |
+
+## 補足
+
+- 体・頭の GLB はそれぞれテクスチャを埋め込んでいる（素体の体と頭は同じ画像の複製）。共有したい場合は Step 2 以降で外部テクスチャ参照に変える。
+- 戦闘カメラは `camera_controller.gd` と同じ正投影・斜め上約44°・最大ズーム時の size 12。
+
+## 追加: キャラクターエディット画面（2026-12-06）
+
+- シーン: `samples/JRPGCharacterEdit.tscn`（`Turntable/Character` に v2 素体を1体配置）、スクリプト: `scripts/character_edit/character_edit_screen.gd`
+- 調整項目: 頭身（5.0〜7.5）、身長（0.85〜1.15倍、m 表示）、細さ / 太さ / 筋肉（体のシェイプキー `slim` / `bulky` / `muscle`、0〜100%）
+- プリセット（標準・細身・がっしり・筋肉質・太め・ドワーフ風・エルフ風）、待機 / 歩く / 走る、全身 / 上半身、ドラッグ回転・ホイールズーム、ランダム・リセット、レシピの保存 / 読み込み（`user://character_edit/recipe.json`）
+- シェイプキーは `build_v2_parts.py` で素体の体に生成。骨の軸から外向きに、スキンウェイトで部位ごとの量を決めて押し出す（手・足・首は動かさず、首の切り口は 0 mm）。法線方向だと服の裾がトゲ状に乱れたため軸方向にした
+- 撮影: `capture_character_edit.gd` → `artifacts/character_edit/`

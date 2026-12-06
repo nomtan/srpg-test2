@@ -1,0 +1,37 @@
+{
+  "standard": "character_v2",
+  "version": 1,
+  "profile": "standard",
+  "part": "head",
+  "id": "test2",
+  "source": "assets/characters/tripo/characters/test2/model.glb",
+  "source_sha256": "dd94df2ab470764e36abd141376ef7383f351ef69a64e2ac5c74fe2552acf2de",
+  "neck_cut": {
+    "z": 0.855,
+    "centre": [
+      0.0,
+      0.023
+    ],
+    "radius": 0.035,
+    "loop_vertices": 32
+  },
+  "scale": 0.76571,
+  "offset": [
+    -0.00421,
+    0.00897,
+    0.23429
+  ],
+  "coordinates": "Blender Z-up, faces -Y, height 1.0; offset applies after scale (source -> part)",
+  "tool": "tools/asset_gen/character_pipeline/build_v2_parts.py",
+  "source_cut_z": 0.815,
+  "source_chin_z": 0.825,
+  "source_top_z": 1.0,
+  "source_neck_centre": [
+    0.0055,
+    0.0183
+  ],
+  "source_neck_radius": 0.0281,
+  "chin_z": 0.866,
+  "top_z": 1.0,
+  "height": 0.134
+}

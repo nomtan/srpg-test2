@@ -1,0 +1,103 @@
+{
+  "id": "standard",
+  "version": 1,
+  "standard": "character_v2",
+  "source": "assets/characters/tripo/base/standard_male/001/model_whole.glb",
+  "source_sha256": "2648cdec9ee4289342be7ba3f1664f6e1641b400d6ce085940c050b03121395c",
+  "rig": "assets/characters/v2/rigs/standard_v1.glb",
+  "bone_names": [
+    "Root",
+    "mixamorig_Hips",
+    "mixamorig_Spine",
+    "mixamorig_Spine1",
+    "mixamorig_Spine2",
+    "mixamorig_Neck",
+    "head",
+    "mixamorig_LeftShoulder",
+    "mixamorig_LeftArm",
+    "mixamorig_LeftForeArm",
+    "mixamorig_LeftForeArmTwist1",
+    "mixamorig_LeftForeArmTwist2",
+    "mixamorig_LeftHand",
+    "mixamorig_LeftHandMiddle1",
+    "mixamorig_LeftHandMiddle2",
+    "mixamorig_LeftHandThumb1",
+    "mixamorig_LeftHandThumb2",
+    "mixamorig_LeftHandPinky1",
+    "mixamorig_LeftUpLeg",
+    "mixamorig_LeftLeg",
+    "mixamorig_LeftFoot",
+    "mixamorig_LeftToeBase",
+    "mixamorig_RightShoulder",
+    "mixamorig_RightArm",
+    "mixamorig_RightForeArm",
+    "mixamorig_RightForeArmTwist1",
+    "mixamorig_RightForeArmTwist2",
+    "mixamorig_RightHand",
+    "mixamorig_RightHandMiddle1",
+    "mixamorig_RightHandMiddle2",
+    "mixamorig_RightHandThumb1",
+    "mixamorig_RightHandThumb2",
+    "mixamorig_RightHandPinky1",
+    "mixamorig_RightUpLeg",
+    "mixamorig_RightLeg",
+    "mixamorig_RightFoot",
+    "mixamorig_RightToeBase",
+    "Cape1",
+    "Cape2",
+    "Cape3",
+    "Tabard1",
+    "Tabard2",
+    "Tail1",
+    "Tail2",
+    "Tail3",
+    "WingL",
+    "WingR",
+    "HornSocket"
+  ],
+  "bone_names_note": "build_rigged_character.EXPORT_NAMES (Mixamo style) + Cape1-3 / Tabard1-2 + attachment bones",
+  "attachment_bones": [
+    "Tail1",
+    "Tail2",
+    "Tail3",
+    "WingL",
+    "WingR",
+    "HornSocket"
+  ],
+  "neck_cut": {
+    "z": 0.855,
+    "centre": [
+      0.0,
+      0.023
+    ],
+    "radius": 0.035,
+    "loop_vertices": 32
+  },
+  "head_reference": {
+    "chin_z": 0.866,
+    "top_z": 1.0,
+    "height": 0.134
+  },
+  "body_chin_z": 0.866,
+  "head_scale_pivot_bone": "head",
+  "neck_bone": "mixamorig_Neck",
+  "head_weights": {
+    "blend_height": 0.0315,
+    "radial": [
+      0.004,
+      0.015
+    ]
+  },
+  "head_ratio_formula": "head_scale = body_chin_z / ((head_ratio - 1) * head_reference.height)",
+  "clips": [
+    "idle",
+    "walk",
+    "run"
+  ],
+  "body_shapes": [
+    "slim",
+    "bulky",
+    "muscle"
+  ],
+  "coordinates": "Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)"
+}

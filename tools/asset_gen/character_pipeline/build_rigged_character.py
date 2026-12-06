@@ -895,14 +895,16 @@ def hand_weights(co, names, w, h):
     return touched
 
 
-def bake_fists(rig, mesh):
-    """Curls the fingers (FIST) and makes that the bind pose: the mesh keeps the fists, the bones' rest follows."""
+def bake_fists(rig, mesh, fist=None, turns=None):
+    """Curls the fingers (FIST) and makes that the bind pose: the mesh keeps the fists, the bones' rest follows.
+    `fist` replaces FIST; `turns` (bone name -> Quaternion in armature axes) overrides single bones."""
     pose = {}
     for side, sign in (('Left', 1), ('Right', -1)):
-        for part, value in FIST.items():
+        for part, value in (FIST if fist is None else fist).items():
             curl, swing = value if isinstance(value, tuple) else (value, 0.0)
             # +X is the left arm's outward direction: its fingertips curl down by turning about +Y.
             pose[side + part] = rot(Z, sign * swing) @ rot(Y, sign * curl)
+    pose.update(turns or {})
     apply_pose(rig, pose)
     bpy.context.view_layer.update()
     bpy.ops.object.select_all(action='DESELECT')
@@ -1140,13 +1142,15 @@ def lowest_foot(mesh, feet):
     return co[2::3][feet].min()
 
 
-def create_animations(rig, mesh, feet):
+def create_animations(rig, mesh, feet, clips=None):
+    """Keys every clip of `clips` (default CLIPS) as an action."""
+    clips = CLIPS if clips is None else clips
     scene = bpy.context.scene
     scene.render.fps = FPS
     rig.animation_data_create()
     for p in rig.pose.bones:
         be.enum(p, 'rotation_mode', 'QUATERNION')
-    for name, frames, pose_at, hop in CLIPS:
+    for name, frames, pose_at, hop in clips:
         action = bpy.data.actions.new(name)
         action.use_fake_user = True
         rig.animation_data.action = action
@@ -1167,7 +1171,7 @@ def create_animations(rig, mesh, feet):
     rig.animation_data.action = bpy.data.actions['idle']
     apply_pose(rig, {})
     scene.frame_set(1)
-    print('Clips:', [(name, frames) for name, frames, _, _ in CLIPS])
+    print('Clips:', [(name, frames) for name, frames, _, _ in clips])
 
 
 # --- Output -----------------------------------------------------------------------------------
