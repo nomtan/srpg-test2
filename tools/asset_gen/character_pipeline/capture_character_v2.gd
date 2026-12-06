@@ -7,7 +7,9 @@ extends SceneTree
 ##   ratio6_{front,side}_walk.png            6 heads, a walk pose (mid stride)
 ##   ratio6_battle_idle.png                  6 heads from the battle camera
 ##   neck_scale{0.80,1.25,1.45,1.62}_{front,side}_{idle,run}.png   the seam close up at those head scales
-##   head_<id>_ratio6_{front,side}.png       each head on the base body at 6 heads
+##   head_<id>_ratio6_{front,side}.png       each whole character's head (1D) on the base body at 6 heads
+##   face_{male,female}_{front,oblique,side}_{open,closed}_{blue,amber}.png   the face bases' eyes close up
+##   face_{male,female}_ratio{5,7}_front.png   the face close up at 5 and 7 heads (the plates follow the scale)
 
 const SCENE := "res://scenes/dev/character_v2_head_ratio_test.tscn"
 
@@ -64,9 +66,42 @@ func run() -> void:
 			await _pose(clip[0], clip[1])
 			await _shot(out_dir, "neck_scale%.2f_front_%s.png" % [head_scale, clip[0]], "neck")
 			await _shot(out_dir, "neck_scale%.2f_side_%s.png" % [head_scale, clip[0]], "neck_side")
+	# The face bases' eyes.
+	check(character.has_eyes() and character.eye_meshes.size() == 2, "the male face base has two eye plates")
+	for plate: MeshInstance3D in character.eye_meshes:
+		check(plate.get_parent() == skeleton and plate.get_node(plate.skeleton) == skeleton
+			and skeleton.find_bone(plate.skin.get_bind_name(0)) == skeleton.find_bone("head"), "eye plate %s skinned to head" % plate.name)
+	for entry: Array in test.SEXES:
+		test.set_sex(entry[0])
+		character = test.character
+		skeleton = character.skeleton
+		test.set_ratio(6.0)
+		await _pose("idle", 0.0)
+		for layer in test.find_children("*", "CanvasLayer", true, false): layer.visible = false
+		check(character.head_id == entry[3] and character.has_eyes(), "%s: face base %s with eyes (%s)" % [entry[0], character.head_id, character.eye_set()])
+		for color: Array in [["blue", Color(0.25, 0.5, 0.9)], ["amber", Color(0.85, 0.55, 0.15)]]:
+			test.set_eye_color(color[1])
+			for expression: String in ["open", "closed"]:
+				test.set_expression(expression)
+				check(character.eye_expression == expression, "%s: expression %s" % [entry[0], expression])
+				for view: String in ["face", "face_oblique", "face_side"]:
+					await _shot(out_dir, "face_%s_%s_%s_%s.png" % [entry[0], view.trim_prefix("face_") if view != "face" else "front", expression, color[0]], view)
+		test.set_expression("open")
+		test.set_eye_color(Color(0.25, 0.5, 0.9))
+		for ratio: float in [5.0, 7.0]:
+			test.set_ratio(ratio)
+			await _pose("idle", 0.0)
+			await _shot(out_dir, "face_%s_ratio%d_front.png" % [entry[0], int(ratio)], "face")
+		test.set_ratio(6.0)
+		await _pose("walk", 0.3)
+		await _shot(out_dir, "face_%s_walk_oblique.png" % entry[0], "face_oblique")
+	test.set_sex("male")
+	character = test.character
+	skeleton = character.skeleton
 	for id: String in character.available_heads():
-		if id == character.body_id: continue
+		if character.is_face(id): continue
 		test.set_head(id)
+		check(not character.has_eyes(), "head %s has no eye plates" % id)
 		test.set_ratio(6.0)
 		await _pose("idle", 0.0)
 		check(character.head_id == id and character.head_mesh.get_parent() == skeleton, "head " + id + " is on the body")

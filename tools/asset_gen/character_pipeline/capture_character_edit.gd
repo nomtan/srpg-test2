@@ -67,7 +67,7 @@ func run() -> void:
 	screen.apply_recipe({"head_ratio": 6.4, "height_scale": 0.97, "shapes": {"slim": 0.3}, "skin_color": ""})
 	screen.set_sex("female")
 	character = screen.character
-	check(character.body_id == "base_standard_female_001" and character.head_id == "base_standard_female_001",
+	check(character.body_id == "base_standard_female_001" and character.head_id == "human_female_001",
 		"female body and head: %s / %s" % [character.body_id, character.head_id])
 	check(screen.recipe().sex == "female" and absf(character.current_ratio() - 6.4) < 0.01
 		and is_equal_approx(character.height_scale, 0.97) and is_equal_approx(character.get_body_shape("slim"), 0.3),
@@ -90,7 +90,7 @@ func run() -> void:
 	screen.set_value("neck_thin", 1.0)
 	character.set_head("test4")
 	await _shot(out_dir, "female_upper_test4.png")
-	character.set_head("base_standard_female_001")
+	character.set_head("human_female_001")
 	screen.set_framing("full")
 	for index in screen.PRESETS.size():
 		var preset: Array = screen.PRESETS[index]

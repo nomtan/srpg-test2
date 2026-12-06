@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://da0fhnl2fkprt"
-path="res://.godot/imported/model_female_character_3d_model_basecolor.jpg-e4e1b6de9effb0e9edf7ae6d0bf78db4.ctex"
+uid="uid://my4vdk7yirka"
+path="res://.godot/imported/closed.png-48cc9917b90df98a21393d90f46b67ff.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "6e97674070fbb0ed5c19e9cc0bcc9b11"
 }
 
 [deps]
 
-source_file="res://assets/characters/v2/head/base_standard_female_001/model_female_character_3d_model_basecolor.jpg"
-dest_files=["res://.godot/imported/model_female_character_3d_model_basecolor.jpg-e4e1b6de9effb0e9edf7ae6d0bf78db4.ctex"]
+source_file="res://assets/characters/v2/eyes/placeholder_male/closed.png"
+dest_files=["res://.godot/imported/closed.png-48cc9917b90df98a21393d90f46b67ff.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

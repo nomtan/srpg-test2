@@ -108,5 +108,27 @@
     },
     "note": "on every body and head; the head takes the body value so the seam stays shared"
   },
+  "faces": {
+    "male": "human_male_001",
+    "female": "human_female_001"
+  },
+  "eyes": {
+    "opening": {
+      "a": 0.013,
+      "b": 0.0072
+    },
+    "plate_extent": 1.3,
+    "plate_bend": 0.3,
+    "plate": "assets/characters/v2/eyes/eye_plate.glb",
+    "texture_size": [
+      512,
+      256
+    ],
+    "expressions": [
+      "open",
+      "closed"
+    ],
+    "textures": "eyes/<eye_set>/<expression>.png (RGBA, alpha = the eye) + <expression>_mask.png (R = iris)"
+  },
   "coordinates": "Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)"
 }

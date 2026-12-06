@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ccqnvdxccd7l4"
-path="res://.godot/imported/model.glb-4a995f30ad2a9fa01bc51cf89b1fb346.scn"
+uid="uid://dsytwncetjh7w"
+path="res://.godot/imported/eye_plate.glb-d10f8c748346dfbb655911596b35a321.scn"
 
 [deps]
 
-source_file="res://assets/characters/v2/head/base_standard_male_001/model.glb"
-dest_files=["res://.godot/imported/model.glb-4a995f30ad2a9fa01bc51cf89b1fb346.scn"]
+source_file="res://assets/characters/v2/eyes/eye_plate.glb"
+dest_files=["res://.godot/imported/eye_plate.glb-d10f8c748346dfbb655911596b35a321.scn"]
 
 [params]
 

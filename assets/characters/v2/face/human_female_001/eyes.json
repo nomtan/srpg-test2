@@ -1,0 +1,208 @@
+{
+  "standard": "character_v2",
+  "version": 1,
+  "profile": "standard",
+  "face": "human_female_001",
+  "eye_set": "placeholder_female",
+  "plate": {
+    "extent": 1.3,
+    "bend": 0.3,
+    "bend_v": 0.1,
+    "gap_behind_lid": 0.0015,
+    "mesh": {
+      "left": "EyeL",
+      "right": "EyeR"
+    }
+  },
+  "coordinates": "centre / normal / transform_blender: Blender Z-up head model space (faces -Y); transform_godot: the same in glTF / Godot axes (x, z, -y). transform_*: plate mesh -> head, columns = the plate's local X, Y, Z (scaled by opening.a), origin = the plate's centre",
+  "tool": "tools/asset_gen/character_pipeline/build_v2_parts.py (v2_eyes.py)",
+  "opening": {
+    "a": 0.013,
+    "b": 0.0072,
+    "shape": "ellipse",
+    "segments": 32
+  },
+  "cavity": {
+    "rim_roll": 0.0003,
+    "rings": [
+      [
+        1.04,
+        "rim",
+        0.0008
+      ],
+      [
+        1.42,
+        "plate",
+        -0.0007
+      ],
+      [
+        1.42,
+        "plate",
+        0.0005
+      ],
+      [
+        0.85,
+        "plate",
+        0.0016
+      ]
+    ],
+    "floor_below_plate": 0.002,
+    "under_skin": 0.0008
+  },
+  "roll_deg": 4.0,
+  "painted_texels": 133107,
+  "sides": {
+    "left": {
+      "centre": [
+        0.02363,
+        -0.0242,
+        0.92445
+      ],
+      "normal": [
+        0.5612,
+        -0.8079,
+        -0.1796
+      ],
+      "plate_depth": 0.00014,
+      "skin_fit": {
+        "coefficients": [
+          0.0,
+          0.0,
+          0.0,
+          -4.160198,
+          2.098631,
+          6.974591
+        ],
+        "points": 126
+      },
+      "border_r": [
+        1.921,
+        2.918
+      ],
+      "transform_blender": {
+        "origin": [
+          0.023555,
+          -0.024084,
+          0.924474
+        ],
+        "columns": [
+          [
+            0.010749,
+            0.007239,
+            0.001023
+          ],
+          [
+            -0.007296,
+            0.010503,
+            0.002335
+          ],
+          [
+            0.000474,
+            -0.002505,
+            0.012748
+          ]
+        ]
+      },
+      "transform_godot": {
+        "origin": [
+          0.023555,
+          0.924474,
+          0.024084
+        ],
+        "columns": [
+          [
+            0.010749,
+            0.001023,
+            -0.007239
+          ],
+          [
+            0.000474,
+            0.012748,
+            0.002505
+          ],
+          [
+            0.007296,
+            -0.002335,
+            0.010503
+          ]
+        ]
+      }
+    },
+    "right": {
+      "centre": [
+        -0.02358,
+        -0.02562,
+        0.92447
+      ],
+      "normal": [
+        -0.5368,
+        -0.8145,
+        -0.2199
+      ],
+      "plate_depth": 0.00016,
+      "skin_fit": {
+        "coefficients": [
+          -0.0,
+          -0.0,
+          -3e-06,
+          -4.798292,
+          4.246893,
+          7.002449
+        ],
+        "points": 121
+      },
+      "border_r": [
+        1.711,
+        2.971
+      ],
+      "transform_blender": {
+        "origin": [
+          -0.023498,
+          -0.025491,
+          0.924501
+        ],
+        "columns": [
+          [
+            0.010942,
+            -0.006954,
+            -0.000953
+          ],
+          [
+            0.006979,
+            0.010589,
+            0.002859
+          ],
+          [
+            -0.000753,
+            -0.002918,
+            0.012646
+          ]
+        ]
+      },
+      "transform_godot": {
+        "origin": [
+          -0.023498,
+          0.924501,
+          0.025491
+        ],
+        "columns": [
+          [
+            0.010942,
+            -0.000953,
+            0.006954
+          ],
+          [
+            -0.000753,
+            0.012646,
+            0.002918
+          ],
+          [
+            -0.006979,
+            -0.002859,
+            0.010589
+          ]
+        ]
+      }
+    }
+  }
+}

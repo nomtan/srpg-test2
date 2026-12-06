@@ -15,8 +15,8 @@ const SHAPES := [["slim", "細さ"], ["bulky", "太さ"], ["muscle", "筋肉"]]
 const CLIPS := [["idle", "待機"], ["walk", "歩く"], ["run", "走る"]]
 ## id, label, body, head (assets/characters/v2; both bodies share the standard skeleton and neck)
 const SEXES := [
-	["male", "男性", "base_standard_male_001", "base_standard_male_001"],
-	["female", "女性", "base_standard_female_001", "base_standard_female_001"],
+	["male", "男性", "base_standard_male_001", "human_male_001"],
+	["female", "女性", "base_standard_female_001", "human_female_001"],
 ]
 ## name, head ratio, height scale, {shape: value}
 const PRESETS := [

@@ -11,7 +11,12 @@
   body's neck is.
 - Each body (male, female) with every head; the build shape keys leave the loop in place, neck_thin at 1
   on body and head together keeps the seam closed on the thin circle.
-- The base body + base head against model_whole.glb at head scale 1.0 (distance to its surface).
+- The base body + base head against model_whole.glb at head scale 1.0 (distance to its surface), the eye
+  patches left out.
+- The face bases (face/<id>, v2_eyes.py): closed apart from the neck (no hole at the eyes), the eye area
+  weighted to Head alone, and the eye plates placed by eyes.json: the plate's rim hidden behind the lid
+  from the front and from the side and above / below (no edge in view), its middle seen from the front,
+  and the plate clear of the face everywhere.
 """
 import json
 import sys
@@ -169,6 +174,90 @@ def check_body(body_id, profile, neck, heads, head_loops, reference_rest):
     return body
 
 
+def open_loops(mesh):
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    # glTF splits vertices at UV seams and material borders: weld them first, so only real holes count.
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    edges = [e for e in bm.edges if e.is_boundary]
+    adjacent = {}
+    for e in edges:
+        a, b = e.verts
+        adjacent.setdefault(a, []).append(b)
+        adjacent.setdefault(b, []).append(a)
+    seen, loops = set(), 0
+    for start in adjacent:
+        if start in seen:
+            continue
+        loops += 1
+        stack = [start]
+        seen.add(start)
+        while stack:
+            v = stack.pop()
+            for w in adjacent[v]:
+                if w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+    bm.free()
+    return loops
+
+
+def check_eyes(face_id, face, eyes, profile):
+    """A face base's eye cavities and plates (rest pose, head scale 1)."""
+    loops = open_loops(face)
+    check(loops == 1, f'face {face_id}: closed apart from the neck ({loops} open loops)')
+    tree = BVHTree.FromObject(face, bpy.context.evaluated_depsgraph_get())
+    co = world_co(face)
+    head_bone = profile['head_scale_pivot_bone']
+    a = eyes['opening']['a']
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(V2 / 'eyes/eye_plate.glb'))
+    plates = {o.name: o for o in bpy.data.objects if o not in before and o.type == 'MESH'}
+    for side, data in eyes['sides'].items():
+        name = eyes['plate']['mesh'][side]
+        plate = plates[name]
+        t = data['transform_blender']
+        m = np.eye(4)
+        m[:3, :3] = np.array(t['columns']).T
+        m[:3, 3] = t['origin']
+        local = np.array([v.co[:] for v in plate.data.vertices])
+        points = local @ m[:3, :3].T + m[:3, 3]
+        normal = np.array(data['normal'])
+        centre = np.array(data['centre'])
+        # The eye area holds Head alone (the plates are bound to Head).
+        near = np.linalg.norm(co - centre, axis=1) < a * 2
+        heads_only = all(abs(group_weights(face, int(i)).get(head_bone, 0) - 1) < 1e-3 for i in np.nonzero(near)[0])
+        check(heads_only, f'face {face_id} {side}: the eye area ({int(near.sum())} vertices) is weighted to {head_bone} alone')
+        # Clear of the face.
+        gap = min(tree.find_nearest(Vector(p))[3] for p in points)
+        check(gap > 2e-4, f'face {face_id} {side}: plate clear of the face (closest {gap * 1000:.2f} mm)')
+        # The rim (the plate's outermost ring) hidden from the front, from 35 degrees aside and 25 degrees
+        # above / below the eye's normal; the middle seen from the front.
+        radial = np.linalg.norm(local[:, [0, 2]] / np.array([1, eyes['opening']['b'] / a]), axis=1)
+        rim = points[radial > radial.max() - 1e-4]
+        middle = points[radial < radial.max() * .45]
+        up = np.array((0, 0, 1.0))
+        across = np.cross(up, normal)
+        across /= np.linalg.norm(across)
+        views = {'front': normal}
+        for label, axis, angle in (('aside out', up, 35), ('aside in', up, -35), ('above', across, 25), ('below', across, -25)):
+            angle = np.radians(angle) * (1 if side == 'left' else -1 if axis is up else 1)
+            k = axis / np.linalg.norm(axis)
+            d = normal * np.cos(angle) + np.cross(k, normal) * np.sin(angle) + k * (k @ normal) * (1 - np.cos(angle))
+            views[label] = d / np.linalg.norm(d)
+        for label, d in views.items():
+            shown = sum(1 for p in rim if tree.ray_cast(Vector(p + d * 1e-5), Vector(d))[0] is None)
+            check(shown == 0, f'face {face_id} {side}: plate rim hidden seen {label} ({shown} of {len(rim)} rim points in view)')
+        seen = sum(1 for p in middle if tree.ray_cast(Vector(p + normal * 1e-5), Vector(normal))[0] is None)
+        check(seen == len(middle), f'face {face_id} {side}: plate middle seen from the front ({seen} of {len(middle)})')
+        print(f'face {face_id} {side}: centre {np.round(centre, 4)}, normal {np.round(normal, 3)}, plate '
+              f'{data["plate_depth"] * 1000:.2f} mm behind the skin, {2 * a * eyes["plate"]["extent"] * 1000:.1f} x '
+              f'{2 * eyes["opening"]["b"] * eyes["plate"]["extent"] * 1000:.1f} mm (height 1.0)')
+    for obj in plates.values():
+        bpy.data.objects.remove(obj)
+
+
 def main():
     profile = json.loads((V2 / 'profiles/standard.json').read_text(encoding='utf-8'))
     neck = profile['neck_cut']
@@ -197,11 +286,18 @@ def main():
     for obj in (reference,):
         bpy.data.objects.remove(obj)
 
-    # Parts: every head, checked against each base body (one rest pose, one neck circle for all).
+    # Parts: every head (the face bases and the whole characters' heads), checked against each base body
+    # (one rest pose, one neck circle for all).
     heads = {}
-    for folder in sorted((V2 / 'head').iterdir()):
-        if (folder / 'model.glb').exists():
-            heads[folder.name] = import_glb(folder / 'model.glb')
+    for kind in ('face', 'head'):
+        for folder in sorted((V2 / kind).iterdir()):
+            if (folder / 'model.glb').exists():
+                heads[folder.name] = import_glb(folder / 'model.glb')
+    faces = {f.name: json.loads((f / 'eyes.json').read_text(encoding='utf-8'))
+             for f in sorted((V2 / 'face').iterdir()) if (f / 'eyes.json').exists()}
+    check(set(faces) == {'human_male_001', 'human_female_001'}, f'face bases with eyes.json: {sorted(faces)}')
+    for face_id, eyes in faces.items():
+        check_eyes(face_id, heads[face_id][1], eyes, profile)
     head_bone = profile['head_scale_pivot_bone']
     neck_bone = profile['neck_bone']
     reference_rest = bones
@@ -226,10 +322,16 @@ def main():
     source.data.transform(source.matrix_world)
     source.matrix_world.identity()
     tree = BVHTree.FromObject(source, bpy.context.evaluated_depsgraph_get())
-    base_head = heads.get('base_standard_male_001')
+    base_head = heads.get('human_male_001')
     parts = np.vstack([world_co(body), world_co(base_head[1])]) if base_head else world_co(body)
-    # The fists are baked into the parts' rest pose, so the hands are left out of the comparison.
+    # The fists are baked into the parts' rest pose, so the hands are left out of the comparison, and so
+    # are the rebuilt eye patches (the cavities are meant to differ).
     keep = np.abs(parts[:, 0]) < .34
+    eyes = faces.get('human_male_001')
+    if eyes:
+        reach = eyes['opening']['a'] * max(s['border_r'][1] for s in eyes['sides'].values()) * 1.05
+        for side in eyes['sides'].values():
+            keep &= np.linalg.norm(parts - np.array(side['centre']), axis=1) > reach
     distance = np.array([(tree.find_nearest(Vector(p))[3] or 0) for p in parts[keep]])
     print(f'base body + head vs model_whole (|x| < 0.34): mean {distance.mean() * 1000:.3f} mm, '
           f'99% {np.percentile(distance, 99) * 1000:.3f} mm, max {distance.max() * 1000:.3f} mm (height 1.0)')

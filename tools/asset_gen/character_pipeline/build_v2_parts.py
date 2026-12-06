@@ -9,9 +9,12 @@ Outputs (assets/characters/v2/):
   rigs/standard_v1.glb                   the standard skeleton (rest pose fixed) + the whole base mesh, skinned
   body/base_standard_male_001/model.glb  the base body below the neck cut, skinned, idle / walk / run
   body/base_standard_female_001/...      the female base body, fitted onto the same skeleton (FEMALE)
-  head/<id>/model.glb                    a head above the neck cut, skinned to Neck / Head only
+  face/human_{male,female}_001/          the face bases (the base bodies' heads with eye cavities, v2_eyes.py):
+                                         model.glb, normalization.json, eyes.json
+  eyes/eye_plate.glb, eyes/placeholder_{male,female}/   the eye plates and the placeholder eye textures
+  head/<id>/model.glb                    a head of a whole character (1D) above the neck cut, Neck / Head only
 
-    blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_v2_parts.py -- [--only base female test2 ...]
+    blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_v2_parts.py -- [--only base female eyes test2 ...]
 
 The bone names, the hand / fist handling, the skin and the clips come from build_rigged_character.py
 (imported, not copied), so the standard skeleton drives the same shared clips and SwordCombat. Only the
@@ -43,10 +46,15 @@ sys.dont_write_bytecode = True  # leave the tracked __pycache__ alone
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_enemy as be  # noqa: E402
 import build_rigged_character as brc  # noqa: E402
+import v2_eyes  # noqa: E402
 
 ROOT = be.ROOT
 OUT = ROOT / 'assets/characters/v2'
 BASE_ID = 'base_standard_male_001'
+# The face bases (race x sex), cut from the base bodies' heads.
+MALE_FACE = 'human_male_001'
+FEMALE_FACE = 'human_female_001'
+EYE_SETS = {MALE_FACE: 'placeholder_male', FEMALE_FACE: 'placeholder_female'}
 BASE_SOURCE = ROOT / 'assets/characters/tripo/base/standard_male/001/model_whole.glb'
 PROFILE_ID = 'standard'
 PROFILE_VERSION = 1
@@ -322,8 +330,9 @@ FEMALE = {'neck_lift': (.80, .843), 'lift': NECK_CUT_Z - .843,
           'pinky_y': .031,
           'thumb': {'shift': .012, 'y': (-.008, -.016), 'from': (.35, .365)},
           'neck': (0, .02), 'adapt': .03}
-# Her head, cut from the unfitted source like the 1D heads (`source`: not a tripo/characters file).
-HEADS[FEMALE_ID] = {'source': FEMALE_SOURCE, 'cut': .843, 'chin': .853, 'neck': (0, .02)}
+# Her head, cut from the unfitted source like the 1D heads (`source`: not a tripo/characters file), is the
+# female face base (`face`: written to face/<id> with its eye cavities).
+HEADS[FEMALE_ID] = {'source': FEMALE_SOURCE, 'cut': .843, 'chin': .853, 'neck': (0, .02), 'face': FEMALE_FACE}
 
 
 # --- Helpers ----------------------------------------------------------------------------------
@@ -786,7 +795,8 @@ def rename_bones(rig):
     print(f'Renamed {len(brc.EXPORT_NAMES)} bones; fixed {fixed} channels in clips other than the assigned one')
 
 
-def export_glb(path, rig, mesh, animations):
+def export_glb(path, rig, mesh, animations, image_format='AUTO'):
+    """image_format JPEG for a mesh whose texture was repainted here (AUTO would write a 4k PNG)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action='DESELECT')
     rig.select_set(True)
@@ -794,8 +804,22 @@ def export_glb(path, rig, mesh, animations):
     bpy.context.view_layer.objects.active = rig
     bpy.ops.export_scene.gltf(
         filepath=str(path), use_selection=True, export_animations=animations, export_animation_mode='ACTIONS',
-        export_force_sampling=True, export_frame_range=False, export_extras=True, export_yup=True)
+        export_force_sampling=True, export_frame_range=False, export_extras=True, export_yup=True,
+        export_image_format=image_format, export_image_quality=92, export_jpeg_quality=92)
     print('V2_EXPORT', rel(path))
+
+
+def write_face(face_id, head, rig, normalization_data, eyes):
+    """A face base: the head part (with its eye cavities and repainted texture) and its eyes.json."""
+    export_glb(OUT / f'face/{face_id}/model.glb', rig, head, False, image_format='JPEG')
+    write_json(OUT / f'face/{face_id}/normalization.json', dict(normalization_data, part='face', id=face_id))
+    write_json(OUT / f'face/{face_id}/eyes.json', dict(
+        {'standard': STANDARD, 'version': PROFILE_VERSION, 'profile': PROFILE_ID, 'face': face_id,
+         'eye_set': EYE_SETS[face_id], 'plate': rel(OUT / 'eyes/eye_plate.glb'),
+         'coordinates': 'centre / normal / transform_blender: Blender Z-up head model space (faces -Y); '
+                        'transform_godot: the same in glTF / Godot axes (x, z, -y). transform_*: plate mesh -> head, '
+                        'columns = the plate\'s local X, Y, Z (scaled by opening.a), origin = the plate\'s centre',
+         'tool': 'tools/asset_gen/character_pipeline/build_v2_parts.py (v2_eyes.py)'}, **eyes))
 
 
 def write_json(path, data):
@@ -855,7 +879,8 @@ def build_base():
     rig['looping_clips'] = [name for name, *_ in CLIPS]
 
     body = cut_part(mesh, NECK_CUT_Z, 'below', 'Body')
-    head = cut_part(mesh, NECK_CUT_Z, 'above', 'Head_' + BASE_ID)
+    head = cut_part(mesh, NECK_CUT_Z, 'above', 'Face_' + MALE_FACE)
+    eyes = v2_eyes.make_eyes(head, MALE_FACE)
     body_loop = snap_neck(body, NECK_CUT_Z, neck, neck['centre'], BASE_ADAPT)
     head_loop = snap_neck(head, NECK_CUT_Z, neck, neck['centre'], BASE_ADAPT)
     body_weights(body, neck, body_loop)
@@ -872,7 +897,6 @@ def build_base():
     rig.data.name = 'standard_v1'
     export_glb(OUT / 'rigs/standard_v1.glb', rig, mesh, True)
     export_glb(OUT / f'body/{BASE_ID}/model.glb', rig, body, True)
-    export_glb(OUT / f'head/{BASE_ID}/model.glb', rig, head, False)
 
     profile = {
         'id': PROFILE_ID, 'version': PROFILE_VERSION, 'standard': STANDARD,
@@ -892,14 +916,19 @@ def build_base():
         'body_shapes': list(BODY_SHAPES),
         'neck_thin': {'shape_key': 'neck_thin', 'radius': NECK_THIN_RADIUS, 'reach': NECK_THIN_REACH,
                       'note': 'on every body and head; the head takes the body value so the seam stays shared'},
+        'faces': {'male': MALE_FACE, 'female': FEMALE_FACE},
+        'eyes': {'opening': v2_eyes.OPENING, 'plate_extent': v2_eyes.PLATE_EXTENT, 'plate_bend': v2_eyes.PLATE_BEND,
+                 'plate': rel(OUT / 'eyes/eye_plate.glb'), 'texture_size': list(v2_eyes.TEXTURE_SIZE),
+                 'expressions': ['open', 'closed'],
+                 'textures': 'eyes/<eye_set>/<expression>.png (RGBA, alpha = the eye) + <expression>_mask.png (R = iris)'},
         'coordinates': 'Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)',
     }
     write_json(OUT / 'profiles/standard.json', profile)
     write_json(OUT / f'body/{BASE_ID}/normalization.json',
                normalization('body', BASE_ID, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0]))
-    write_json(OUT / f'head/{BASE_ID}/normalization.json',
-               normalization('head', BASE_ID, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0],
-                             {'chin_z': chin, 'top_z': top, 'height': round(top - chin, 3)}))
+    write_face(MALE_FACE, head, rig,
+               normalization('face', MALE_FACE, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0],
+                             {'sex': 'male', 'chin_z': chin, 'top_z': top, 'height': round(top - chin, 3)}), eyes)
     return profile
 
 
@@ -936,6 +965,8 @@ def build_head(head_id, profile):
     print(f'{head_id}: top {top:.3f}, chin {spec["chin"]}, scale {scale:.4f}, neck radius {radius:.4f} -> '
           f'{radius * scale:.4f} (circle {neck["radius"]}), cut lands at z {cut_z:.4f} (circle {neck["z"]})')
 
+    face_id = spec.get('face')
+    eyes = v2_eyes.make_eyes(head, face_id) if face_id else None
     rig = standard_rig()
     bake_rest_without_mesh(rig)
     loop_indices = snap_neck(head, cut_z, neck, neck['centre'], HEAD_ADAPT)
@@ -945,14 +976,17 @@ def build_head(head_id, profile):
     skin_to(head, rig)
     rename_bones(rig)
     rig.data.name = 'standard_v1'
+    data = normalization('head', head_id, source, neck, round(scale, 5), [round(float(v), 5) for v in offset],
+                         {'source_cut_z': spec['cut'], 'source_chin_z': spec['chin'], 'source_top_z': round(top, 4),
+                          'source_neck_centre': [round(float(v), 4) for v in centre],
+                          'source_neck_radius': round(float(radius), 4),
+                          'chin_z': profile['body_chin_z'], 'top_z': round(scale * top + offset[2], 4),
+                          'height': reference['height']})
+    if face_id:
+        write_face(face_id, head, rig, dict(data, sex='female' if face_id == FEMALE_FACE else 'male'), eyes)
+        return
     export_glb(OUT / f'head/{head_id}/model.glb', rig, head, False)
-    write_json(OUT / f'head/{head_id}/normalization.json',
-               normalization('head', head_id, source, neck, round(scale, 5), [round(float(v), 5) for v in offset],
-                             {'source_cut_z': spec['cut'], 'source_chin_z': spec['chin'], 'source_top_z': round(top, 4),
-                              'source_neck_centre': [round(float(v), 4) for v in centre],
-                              'source_neck_radius': round(float(radius), 4),
-                              'chin_z': profile['body_chin_z'], 'top_z': round(scale * top + offset[2], 4),
-                              'height': reference['height']}))
+    write_json(OUT / f'head/{head_id}/normalization.json', data)
 
 
 # --- The female base body -----------------------------------------------------------------------
@@ -1017,12 +1051,35 @@ def build_female(profile):
                                       'thumb': FEMALE['thumb'], 'pinky': FEMALE['pinky'], 'pinky_y': FEMALE['pinky_y']}}))
 
 
+def build_eyes():
+    """The eye plates (EyeL / EyeR, placed per face by face/<id>/eyes.json) and the placeholder textures."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    plates = v2_eyes.plate_objects()
+    path = OUT / 'eyes/eye_plate.glb'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in plates:
+        obj.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=str(path), use_selection=True, export_animations=False, export_yup=True,
+                              export_extras=True)
+    print('V2_EXPORT', rel(path))
+    for sex in ('male', 'female'):
+        for name, (rgba, mask) in v2_eyes.eye_textures(sex).items():
+            folder = OUT / f'eyes/placeholder_{sex}'
+            v2_eyes.save_png(folder / f'{name}.png', rgba)
+            grey = np.concatenate([np.repeat(mask[..., None], 3, -1), np.ones(mask.shape + (1,))], -1)
+            v2_eyes.save_png(folder / f'{name}_mask.png', grey)
+            print('V2_TEXTURE', rel(folder / f'{name}.png'), rel(folder / f'{name}_mask.png'))
+
+
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument('--only', nargs='*', choices=['base', 'female', *HEADS])
+    parser.add_argument('--only', nargs='*', choices=['base', 'female', 'eyes', *HEADS])
     args = parser.parse_args(argv)
-    wanted = args.only or ['base', 'female', *HEADS]
+    wanted = args.only or ['base', 'female', 'eyes', *HEADS]
+    if 'eyes' in wanted:
+        build_eyes()
     if 'base' in wanted:
         profile = build_base()
     else:

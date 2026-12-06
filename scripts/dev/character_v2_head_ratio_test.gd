@@ -1,15 +1,22 @@
 extends Node3D
 ## Character v2 Step 1: head-to-body ratio test (scenes/dev/character_v2_head_ratio_test.tscn).
 ## The base body with a swappable head (character_assembler_v2.gd). The ratio slider (4.5-7.5) sets the
-## head scale through the sheet's formula; presets for dwarf 5 / human 6 / elf 7; idle / walk / run; the
-## heads of assets/characters/v2/head; front, side and battle-like cameras.
+## head scale through the sheet's formula; presets for dwarf 5 / human 6 / elf 7; idle / walk / run; male /
+## female (body and face base); the heads (the face bases of assets/characters/v2/face, then the whole
+## characters' heads of head/); the eyes of a face base: colour, open / closed, blink (once or every few
+## seconds); front, side and battle-like cameras, and the face close up (front, oblique, side).
 ## tools/asset_gen/character_pipeline/capture_character_v2.gd drives the same API for the captures.
 
 const Assembler := preload("res://scripts/character/v2/character_assembler_v2.gd")
 const PRESETS := [["ドワーフ 5", 5.0], ["人間 6", 6.0], ["エルフ 7", 7.0]]
 const CLIPS := ["idle", "walk", "run"]
-const CAMERAS := ["front", "side", "battle"]
-const CAMERA_LABELS := {"front": "正面", "side": "側面", "battle": "戦闘カメラ"}
+const CAMERAS := ["front", "side", "battle", "face", "face_oblique", "face_side"]
+const CAMERA_LABELS := {"front": "正面", "side": "側面", "battle": "戦闘", "face": "顔", "face_oblique": "顔斜め",
+	"face_side": "顔横"}
+## [id, label, body, face base]
+const SEXES := [["male", "男性", "base_standard_male_001", "human_male_001"],
+	["female", "女性", "base_standard_female_001", "human_female_001"]]
+const BLINK_INTERVAL := 3.0
 # The battle camera (scripts/camera/camera_controller.gd): orthographic, seen from a diagonal about 44
 # degrees above the horizon, size 12 at its closest zoom.
 const BATTLE_DIRECTION := Vector3(1.0, 1.366, 1.0)
@@ -22,18 +29,38 @@ var ratio_slider: HSlider
 var scale_slider: HSlider
 var info: Label
 var head_option: OptionButton
+var eye_picker: ColorPickerButton
+var auto_blink: CheckBox
+var sex := "male"
 var _syncing := false
+var _blink_wait := BLINK_INTERVAL
 
 
 func _ready() -> void:
 	_build_world()
-	character = Assembler.new()
-	character.name = "CharacterV2"
-	character.head_ratio = 6.0
-	add_child(character)
+	character = _make_character(SEXES[0][2], SEXES[0][3], 6.0)
 	_build_ui()
 	set_ratio(6.0)
 	set_camera("front")
+
+
+func _make_character(body: String, head: String, ratio: float) -> Node3D:
+	var made: Node3D = Assembler.new()
+	made.name = "CharacterV2"
+	made.body_id = body
+	made.head_id = head
+	made.head_ratio = ratio
+	if eye_picker != null: made.eye_color = eye_picker.color
+	add_child(made)
+	return made
+
+
+func _process(delta: float) -> void:
+	if auto_blink == null or not auto_blink.button_pressed: return
+	_blink_wait -= delta
+	if _blink_wait <= 0.0:
+		_blink_wait = BLINK_INTERVAL * randf_range(0.7, 1.3)
+		character.blink()
 
 
 func _build_world() -> void:
@@ -99,15 +126,36 @@ func _build_ui() -> void:
 	for clip: String in CLIPS:
 		clips.add_child(_button(clip, play.bind(clip)))
 
-	box.add_child(_label("頭"))
+	box.add_child(_label("性別"))
+	var sexes := HBoxContainer.new()
+	box.add_child(sexes)
+	for entry: Array in SEXES:
+		sexes.add_child(_button(entry[1], set_sex.bind(entry[0])))
+
+	box.add_child(_label("頭（顔の土台 / 既存キャラの頭）"))
 	head_option = OptionButton.new()
 	for id: String in Assembler.available_heads():
 		head_option.add_item(id)
 	head_option.item_selected.connect(func(index: int) -> void: set_head(head_option.get_item_text(index)))
 	box.add_child(head_option)
 
+	box.add_child(_label("目（顔の土台のみ）"))
+	var eye_row := HBoxContainer.new()
+	box.add_child(eye_row)
+	eye_picker = ColorPickerButton.new()
+	eye_picker.color = character.eye_color
+	eye_picker.custom_minimum_size = Vector2(48, 0)
+	eye_picker.color_changed.connect(set_eye_color)
+	eye_row.add_child(eye_picker)
+	eye_row.add_child(_button("開", set_expression.bind("open")))
+	eye_row.add_child(_button("閉", set_expression.bind("closed")))
+	eye_row.add_child(_button("まばたき", func() -> void: character.blink()))
+	auto_blink = CheckBox.new()
+	auto_blink.text = "自動"
+	eye_row.add_child(auto_blink)
+
 	box.add_child(_label("カメラ"))
-	var cameras := HBoxContainer.new()
+	var cameras := HFlowContainer.new()
 	box.add_child(cameras)
 	for mode: String in CAMERAS:
 		cameras.add_child(_button(CAMERA_LABELS[mode], set_camera.bind(mode)))
@@ -147,15 +195,46 @@ func set_head(id: String) -> void:
 	_refresh()
 
 
+## Swaps body and face base for the other sex, keeping the ratio, the clip and the eyes.
+func set_sex(id: String) -> void:
+	var entry: Array = []
+	for candidate: Array in SEXES:
+		if candidate[0] == id: entry = candidate
+	if entry.is_empty() or (id == sex and character.body_id == entry[2]): return
+	sex = id
+	var ratio: float = character.current_ratio()
+	var clip := "idle"
+	if character.animation_player != null and character.animation_player.current_animation != "":
+		clip = character.animation_player.current_animation
+	var expression: String = character.eye_expression
+	remove_child(character)
+	character.queue_free()
+	character = _make_character(entry[2], entry[3], ratio)
+	character.set_eye_expression(expression)
+	character.play_animation(clip)
+	set_head(entry[3])
+
+
+func set_eye_color(color: Color) -> void:
+	character.set_eye_color(color)
+	if eye_picker != null and eye_picker.color != color: eye_picker.color = color
+
+
+func set_expression(expression: String) -> void:
+	character.set_eye_expression(expression)
+	_refresh()
+
+
 func _refresh() -> void:
 	_syncing = true
 	ratio_slider.value = character.current_ratio()
 	scale_slider.value = character.head_scale
 	_syncing = false
 	var height: float = character.standing_height()
-	info.text = "頭身 %.2f / 頭の拡大率 %.3f\n全身の高さ %.3f（素体比）= %.2f m\n頭: %s（skin: %s）" % [
+	var eye_text := "目: %s / %s" % [character.eye_set(), character.eye_expression] if character.has_eyes() else "目: なし（既存キャラの頭）"
+	info.text = "頭身 %.2f / 頭の拡大率 %.3f\n全身の高さ %.3f（素体比）= %.2f m\n頭: %s（skin: %s）\n%s" % [
 		character.current_ratio(), character.head_scale, height, height * character.model_scale,
-		character.head_id, character.bind_report.get(character.head_id, "-")]
+		character.head_id, character.bind_report.get(character.head_id, "-"), eye_text]
 	if camera_mode != "battle": set_camera(camera_mode)
 
 
@@ -184,3 +263,16 @@ func set_camera(mode: String) -> void:
 			camera.size = 0.45
 			var offset := Vector3(0, 0.05, 6) if mode == "neck" else Vector3(6, 0.05, 0)
 			camera.look_at_from_position(neck + offset, neck)
+		"face", "face_oblique", "face_side":
+			# Follows the head bone; frames the face (its size goes with the head scale).
+			var skeleton: Skeleton3D = character.skeleton
+			var head := skeleton.find_bone(character.profile.get("head_scale_pivot_bone", "head"))
+			var chin := skeleton.global_transform * skeleton.get_bone_global_pose(head).origin
+			var size: float = character.head_height() * character.head_scale * character.model_scale * character.height_scale
+			var face := chin + Vector3.UP * size * 0.55
+			camera.size = size * 1.1
+			# The character faces +Z.
+			var direction := Vector3(0, 0, 1)
+			if mode == "face_oblique": direction = Vector3(0.6, 0.05, 0.8)
+			elif mode == "face_side": direction = Vector3(1, 0.02, 0)
+			camera.look_at_from_position(face + character.global_transform.basis * direction.normalized() * 3.0, face)

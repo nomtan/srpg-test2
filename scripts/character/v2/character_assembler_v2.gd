@@ -5,18 +5,31 @@ extends "res://scripts/character/rigged_character.gd"
 ## that skeleton (both files carry the same rest pose and bone names, so the head's skin binds by bone
 ## name). The head is scaled by HeadScaleModifier to set the head-to-body ratio.
 ##
+## A head is a face base (assets/characters/v2/face/<id>: the shared face of a race and sex, with eye
+## cavities) or a whole character's head (head/<id>, the 1D swap test). A face base gets its two eye
+## plates (eyes/eye_plate.glb, placed by its eyes.json), skinned to the head bone alone so they follow the
+## head and its scale exactly as the face does; eye_color tints their iris, eye_expression picks the
+## texture (open / closed), blink() closes them for a moment.
+##
 ## Everything rigged_character.gd does applies: the flat toon material on both parts, the forearm twist,
 ## looping idle / walk / run, play_animation.
 
 const HeadScaleModifier := preload("res://scripts/character/v2/head_scale_modifier.gd")
 const PROFILE_PATH := "res://assets/characters/v2/profiles/standard.json"
+const FACE_DIR := "res://assets/characters/v2/face"
 const HEAD_DIR := "res://assets/characters/v2/head"
 const BODY_DIR := "res://assets/characters/v2/body"
+const EYES_DIR := "res://assets/characters/v2/eyes"
+const EYE_PLATE := "res://assets/characters/v2/eyes/eye_plate.glb"
+const EYE_SHADER := preload("res://assets/characters/v2/eyes/eye_plate.gdshader")
+const EXPRESSIONS := ["open", "closed"]
 
 signal head_changed(head_id: String)
 
 @export var body_id := "base_standard_male_001"
-@export var head_id := "base_standard_male_001"
+@export var head_id := "human_male_001"
+@export var eye_color := Color(0.3, 0.5, 0.85)
+@export_enum("open", "closed") var eye_expression := "open"
 ## Head-to-body ratio (total height / head height). 0 keeps head_scale as it is.
 @export var head_ratio := 0.0
 @export var head_scale := 1.0
@@ -42,6 +55,12 @@ var height_scale := 1.0
 var bind_report := {}
 ## The per-instance toon materials made for the skin recolor (the shared ones stay untouched).
 var _own_materials := {}
+## The eye plates of the current face (empty for a whole character's head) and their shared material.
+var eye_meshes: Array[MeshInstance3D] = []
+var eye_material: ShaderMaterial
+## The current face's eyes.json ({} for a whole character's head).
+var eyes: Dictionary = {}
+var _blink_serial := 0
 
 
 func _ready() -> void:
@@ -61,14 +80,24 @@ static func load_profile() -> Dictionary:
 	return data if data is Dictionary else {}
 
 
-## The heads that exist (folder names under assets/characters/v2/head).
+## The heads that exist: the face bases (face/<id>) first, then the whole characters' heads (head/<id>).
 static func available_heads() -> PackedStringArray:
 	var heads := PackedStringArray()
-	var dir := DirAccess.open(HEAD_DIR)
-	if dir == null: return heads
-	for name in dir.get_directories():
-		if ResourceLoader.exists("%s/%s/model.glb" % [HEAD_DIR, name]): heads.append(name)
+	for root: String in [FACE_DIR, HEAD_DIR]:
+		var dir := DirAccess.open(root)
+		if dir == null: continue
+		for folder in dir.get_directories():
+			if ResourceLoader.exists("%s/%s/model.glb" % [root, folder]): heads.append(folder)
 	return heads
+
+
+## Whether a head id is a face base (with eye plates) rather than a whole character's head.
+static func is_face(id: String) -> bool:
+	return ResourceLoader.exists("%s/%s/model.glb" % [FACE_DIR, id])
+
+
+static func head_folder(id: String) -> String:
+	return "%s/%s" % [FACE_DIR if is_face(id) else HEAD_DIR, id]
 
 
 func _build_body() -> void:
@@ -92,7 +121,7 @@ func _build_body() -> void:
 
 ## Swaps the head: its mesh moves onto the body's skeleton, the old head goes.
 func set_head(id: String) -> void:
-	var packed := load("%s/%s/model.glb" % [HEAD_DIR, id]) as PackedScene
+	var packed := load(head_folder(id) + "/model.glb") as PackedScene
 	if packed == null:
 		push_error("v2 head not found: " + id)
 		return
@@ -120,6 +149,7 @@ func set_head(id: String) -> void:
 	scene.free()
 	head_mesh = mesh
 	head_id = id
+	_build_eyes()
 	_apply_neck_thin()
 	if is_node_ready():
 		_apply_flat_toon()
@@ -255,3 +285,118 @@ func _apply_skin_color() -> void:
 				mesh.set_surface_override_material(surface, material)
 			material.set_shader_parameter("skin_recolor_enabled", has_skin_color())
 			if has_skin_color(): material.set_shader_parameter("skin_color", skin_color)
+
+
+# --- Eyes -----------------------------------------------------------------------------------------------
+
+## Puts the current face's eye plates on (or takes them off for a whole character's head). Each plate is
+## the shared mesh of eye_plate.glb placed by eyes.json ("transform_godot": plate -> head model space, the
+## skeleton's space) and skinned to the head bone alone, bound at its rest: at the rest pose it lies where
+## eyes.json puts it, and it follows the head bone's pose (animation, HeadScaleModifier) as the face does.
+func _build_eyes() -> void:
+	for mesh in eye_meshes:
+		mesh.get_parent().remove_child(mesh)
+		mesh.queue_free()
+	eye_meshes.clear()
+	eyes = {}
+	if not is_face(head_id): return
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(head_folder(head_id) + "/eyes.json"))
+	if not data is Dictionary: return
+	eyes = data
+	var plates := (load(EYE_PLATE) as PackedScene).instantiate()
+	var bone_name: String = profile.get("head_scale_pivot_bone", "head")
+	var bone := skeleton.find_bone(bone_name)
+	if eye_material == null:
+		eye_material = ShaderMaterial.new()
+		eye_material.shader = EYE_SHADER
+	for side: String in ["left", "right"]:
+		var placement: Dictionary = eyes["sides"][side]["transform_godot"]
+		var source := plates.find_child(eyes["plate"]["mesh"][side], true, false) as MeshInstance3D
+		if source == null:
+			push_error("v2 eye plate mesh missing: " + str(eyes["plate"]["mesh"][side]))
+			continue
+		var plate := MeshInstance3D.new()
+		plate.name = "Eye" + side.capitalize()
+		plate.mesh = _skinned_plate(source.mesh, _transform_from(placement))
+		var skin := Skin.new()
+		skin.add_named_bind(bone_name, skeleton.get_bone_global_rest(bone).affine_inverse())
+		plate.skin = skin
+		plate.material_override = eye_material
+		skeleton.add_child(plate)
+		plate.skeleton = plate.get_path_to(skeleton)
+		eye_meshes.append(plate)
+	plates.free()
+	_apply_eyes()
+
+
+static func _transform_from(placement: Dictionary) -> Transform3D:
+	var columns: Array = placement["columns"]
+	var origin: Array = placement["origin"]
+	var basis := Basis(Vector3(columns[0][0], columns[0][1], columns[0][2]), Vector3(columns[1][0], columns[1][1], columns[1][2]),
+		Vector3(columns[2][0], columns[2][1], columns[2][2]))
+	return Transform3D(basis, Vector3(origin[0], origin[1], origin[2]))
+
+
+## The plate mesh moved into head model space, every vertex weighted wholly to bind 0 (the head bone).
+static func _skinned_plate(source: Mesh, placement: Transform3D) -> ArrayMesh:
+	var arrays := source.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var turn := placement.basis.orthonormalized()
+	for index in vertices.size():
+		vertices[index] = placement * vertices[index]
+		if index < normals.size(): normals[index] = (turn * normals[index]).normalized()
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = null
+	var bones := PackedInt32Array()
+	bones.resize(vertices.size() * 4)
+	var weights := PackedFloat32Array()
+	weights.resize(vertices.size() * 4)
+	for index in vertices.size(): weights[index * 4] = 1.0
+	arrays[Mesh.ARRAY_BONES] = bones
+	arrays[Mesh.ARRAY_WEIGHTS] = weights
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func has_eyes() -> bool:
+	return not eye_meshes.is_empty()
+
+
+## The eye texture set of the current face (eyes.json "eye_set", e.g. placeholder_female).
+func eye_set() -> String:
+	return str(eyes.get("eye_set", ""))
+
+
+func set_eye_color(color: Color) -> void:
+	eye_color = color
+	_apply_eyes()
+
+
+## open / closed: swaps the eye texture (and its iris mask).
+func set_eye_expression(expression: String) -> void:
+	if not expression in EXPRESSIONS:
+		push_error("v2 eye expression unknown: " + expression)
+		return
+	eye_expression = expression
+	_apply_eyes()
+
+
+## Closes the eyes for `duration` seconds, then opens them again (unless the expression changed meanwhile).
+func blink(duration := 0.12) -> void:
+	if not has_eyes() or eye_expression != "open": return
+	_blink_serial += 1
+	var serial := _blink_serial
+	set_eye_expression("closed")
+	await get_tree().create_timer(duration).timeout
+	if serial == _blink_serial and eye_expression == "closed": set_eye_expression("open")
+
+
+func _apply_eyes() -> void:
+	if eye_material == null or eyes.is_empty(): return
+	var folder := "%s/%s" % [EYES_DIR, eye_set()]
+	eye_material.set_shader_parameter("eye_texture", load("%s/%s.png" % [folder, eye_expression]))
+	eye_material.set_shader_parameter("iris_mask", load("%s/%s_mask.png" % [folder, eye_expression]))
+	eye_material.set_shader_parameter("eye_color", eye_color)

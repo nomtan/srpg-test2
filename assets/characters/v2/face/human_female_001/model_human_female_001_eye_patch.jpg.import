@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://duunfqagiseue"
-path="res://.godot/imported/model_bald_man_3d_model_basecolor.jpg-5949e30e91156e5c6764fa8d184eb775.ctex"
+uid="uid://d2elgtwkr2f8d"
+path="res://.godot/imported/model_human_female_001_eye_patch.jpg-372bcdc3c25c595d859e9e755853b303.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "3f3b61a319b37adc4c9456b14592540d"
+"md5": "1e0f7db6bf978a6bd021c9bd99539c29"
 }
 
 [deps]
 
-source_file="res://assets/characters/v2/head/base_standard_male_001/model_bald_man_3d_model_basecolor.jpg"
-dest_files=["res://.godot/imported/model_bald_man_3d_model_basecolor.jpg-5949e30e91156e5c6764fa8d184eb775.ctex"]
+source_file="res://assets/characters/v2/face/human_female_001/model_human_female_001_eye_patch.jpg"
+dest_files=["res://.godot/imported/model_human_female_001_eye_patch.jpg-372bcdc3c25c595d859e9e755853b303.ctex"]
 
 [params]
 
