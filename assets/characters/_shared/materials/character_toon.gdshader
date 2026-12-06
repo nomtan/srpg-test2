@@ -38,6 +38,25 @@ uniform float shade_strength = 1.0;
 // material: 0 keeps it as bright at night (the default), 1 takes the full tint.
 uniform float night_amount = 0.0;
 global uniform vec3 night_tint;
+// Skin recolor (character edit): texels that read as skin (warm hue, bright enough, highlights
+// included) take skin_color at their own brightness against skin_reference (the base textures'
+// average skin tone), so the painted shading stays. Grey cloth, neutral or bluish eye whites and
+// dark hair fall outside the mask.
+uniform bool skin_recolor_enabled = false;
+uniform vec3 skin_reference : source_color = vec3(0.96, 0.83, 0.71);
+uniform vec3 skin_color : source_color = vec3(0.96, 0.83, 0.71);
+
+float skin_mask(vec3 c) {
+	float high = max(c.r, max(c.g, c.b));
+	float low = min(c.r, min(c.g, c.b));
+	float saturation = (high - low) / max(high, 1e-4);
+	// Hue as a 0-1 fraction of the red-to-yellow sector (skin ~0.3-0.6, yellow 1.0).
+	float hue = (c.g - c.b) / max(c.r - low, 1e-4);
+	return smoothstep(0.02, 0.06, saturation)
+		* smoothstep(0.0, 0.02, c.r - c.g)
+		* smoothstep(-0.05, 0.05, hue) * (1.0 - smoothstep(0.70, 0.85, hue))
+		* smoothstep(0.12, 0.30, c.r);
+}
 
 // Reserved for future palette, expression, emblem, and gameplay effects.
 // Keep per-surface ShaderMaterial instances so Head parameters can change independently.
@@ -52,6 +71,13 @@ void vertex() {
 
 void fragment() {
 	vec4 base = texture(base_color_texture, UV);
+	if (skin_recolor_enabled) {
+		const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+		// Highlights brighter than the reference are flattened to it: on darker tones they read as blotches.
+		float brightness = min(dot(base.rgb, LUMA) / max(dot(skin_reference, LUMA), 1e-3), 1.0);
+		vec3 recolored = clamp(skin_color * brightness, 0.0, 1.0);
+		base.rgb = mix(base.rgb, recolored, skin_mask(base.rgb));
+	}
 	if (expression_enabled) {
 		vec2 feature_uv = UV * expression_uv_scale + expression_uv_offset;
 		if (expression_projected) {

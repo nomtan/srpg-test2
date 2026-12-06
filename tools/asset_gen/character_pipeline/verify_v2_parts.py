@@ -9,6 +9,8 @@
 - The seam: the body and each head posed together (every frame of idle / walk / run, head scale 0.8,
   1.0, 1.25, 1.62): the loop vertices of both sides stay together (gap) and the loop stays where the
   body's neck is.
+- Each body (male, female) with every head; the build shape keys leave the loop in place, neck_thin at 1
+  on body and head together keeps the seam closed on the thin circle.
 - The base body + base head against model_whole.glb at head scale 1.0 (distance to its surface).
 """
 import json
@@ -24,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[3]
 V2 = ROOT / 'assets/characters/v2'
 SCALES = (.8, 1.0, 1.25, 1.62)
 GAP_TOLERANCE = 1e-4   # 0.1 mm at height 1.0
+BODIES = ('base_standard_male_001', 'base_standard_female_001')
 failures = []
 
 
@@ -73,6 +76,99 @@ def group_weights(mesh, index):
     return {mesh.vertex_groups[g.group].name: g.weight for g in mesh.data.vertices[index].groups if g.weight > 1e-4}
 
 
+def check_rest(label, part_rig, reference_rest):
+    other = rest(part_rig)
+    diff = max(max(np.abs(other[n][0] - reference_rest[n][0]).max(), np.abs(other[n][1] - reference_rest[n][1]).max())
+               for n in reference_rest)
+    check(diff < 1e-5, f'{label} carries the standard rest pose (largest difference {diff:.2e})')
+
+
+def check_body(body_id, profile, neck, heads, head_loops, reference_rest):
+    """One base body: rest pose, neck loop and weights, the seam with every head through the clips and the
+    head scales, the build shape keys (the loop stays) and neck_thin (the loop moves the same on every part)."""
+    head_bone = profile['head_scale_pivot_bone']
+    neck_bone = profile['neck_bone']
+    actions_before = set(bpy.data.actions)
+    body_rig, body = import_glb(V2 / f'body/{body_id}/model.glb')
+    clips = sorted((a for a in bpy.data.actions if a not in actions_before), key=lambda a: a.name)
+    check_rest(f'body {body_id}', body_rig, reference_rest)
+    body_loop = loop_indices(body, neck)
+    check(-1 not in body_loop, f'body {body_id}: neck loop has all {neck["loop_vertices"]} points on the circle')
+    body_head = sum(1 for v in body.data.vertices for g in v.groups
+                    if body.vertex_groups[g.group].name == head_bone and g.weight > 1e-4)
+    check(body_head == 0, f'body {body_id}: no {head_bone} weight ({body_head} vertices)')
+    check(all(abs(group_weights(body, i).get(neck_bone, 0) - 1) < 1e-3 for i in body_loop),
+          f'body {body_id}: loop is Neck only')
+
+    # The seam through the clips and the head scales.
+    body_rig.animation_data_create()
+    scene = bpy.context.scene
+    rest_loop = world_co(body)[body_loop]
+    for head_id, (head_rig, head) in heads.items():
+        worst_gap, worst_drift = 0.0, 0.0
+        for action in clips:
+            body_rig.animation_data.action = action
+            if hasattr(body_rig.animation_data, 'action_slot') and action.slots:
+                body_rig.animation_data.action_slot = action.slots[0]
+            start, end = (int(f) for f in action.frame_range)
+            for frame in range(start, end + 1):
+                scene.frame_set(frame)
+                b = world_co(body)[body_loop]
+                worst_drift = max(worst_drift, np.linalg.norm(b - rest_loop, axis=1).max())
+                for scale in SCALES:
+                    for pb in head_rig.pose.bones:
+                        pb.matrix_basis = body_rig.pose.bones[pb.name].matrix_basis.copy()
+                    head_rig.pose.bones[head_bone].scale = Vector((scale, scale, scale))
+                    bpy.context.view_layer.update()
+                    h = world_co(head)[head_loops[head_id]]
+                    worst_gap = max(worst_gap, np.linalg.norm(b - h, axis=1).max())
+        check(worst_drift > .01, f'body {body_id}: the clips move the neck (up to {worst_drift * 1000:.1f} mm from the rest pose)')
+        check(worst_gap < GAP_TOLERANCE, f'body {body_id} + head {head_id}: seam gap through {[a.name for a in clips]} at '
+              f'scales {SCALES}: {worst_gap * 1000:.4f} mm (height 1.0)')
+    body_rig.animation_data.action = None
+    for pb in list(body_rig.pose.bones) + [pb for r, _ in heads.values() for pb in r.pose.bones]:
+        pb.matrix_basis.identity()
+    bpy.context.view_layer.update()
+
+    # Build shape keys: each at 1 leaves the neck loop in place (a head never floats off a reshaped body).
+    keys = body.data.shape_keys.key_blocks if body.data.shape_keys else []
+    shapes = [k for k in keys if k.name not in (keys[0].name, 'neck_thin')] if keys else []
+    check([k.name for k in shapes] == profile.get('body_shapes', []), f'body {body_id}: shape keys {[k.name for k in shapes]}')
+    check(all(abs(k.value) < 1e-6 for k in list(keys)[1:]), f'body {body_id}: shape keys default to 0')
+    rest_loop = world_co(body)[body_loop]
+    for key in shapes:
+        key.value = 1.0
+        bpy.context.view_layer.update()
+        loop_move = np.linalg.norm(world_co(body)[body_loop] - rest_loop, axis=1).max()
+        key.value = 0.0
+        bpy.context.view_layer.update()
+        check(loop_move < 1e-6, f'body {body_id}: shape key {key.name} at 1: neck loop moves {loop_move * 1000:.4f} mm')
+
+    # neck_thin: at 1 on the body and on a head, the two loops still meet, on the thin circle.
+    thin = profile['neck_thin']
+    body_key = keys['neck_thin'] if keys and 'neck_thin' in keys else None
+    check(body_key is not None, f'body {body_id}: has neck_thin')
+    if body_key is not None:
+        body_key.value = 1.0
+        bpy.context.view_layer.update()
+        b = world_co(body)[body_loop]
+        radius = np.linalg.norm(b[:, :2] - np.array(neck['centre']), axis=1)
+        check(np.abs(radius - thin['radius']).max() < 1e-5, f'body {body_id}: neck_thin loop radius {radius.min():.4f}-{radius.max():.4f}')
+        for head_id, (head_rig, head) in heads.items():
+            head_keys = head.data.shape_keys.key_blocks if head.data.shape_keys else {}
+            if 'neck_thin' not in head_keys:
+                check(False, f'head {head_id}: has neck_thin')
+                continue
+            head_keys['neck_thin'].value = 1.0
+            bpy.context.view_layer.update()
+            gap = np.linalg.norm(b - world_co(head)[head_loops[head_id]], axis=1).max()
+            head_keys['neck_thin'].value = 0.0
+            check(gap < GAP_TOLERANCE, f'body {body_id} + head {head_id}: seam gap at neck_thin 1: {gap * 1000:.4f} mm')
+        body_key.value = 0.0
+        bpy.context.view_layer.update()
+    return body
+
+
 def main():
     profile = json.loads((V2 / 'profiles/standard.json').read_text(encoding='utf-8'))
     neck = profile['neck_cut']
@@ -101,30 +197,16 @@ def main():
     for obj in (reference,):
         bpy.data.objects.remove(obj)
 
-    # Parts.
-    actions_before = set(bpy.data.actions)
-    body_rig, body = import_glb(V2 / 'body/base_standard_male_001/model.glb')
-    clips = sorted((a for a in bpy.data.actions if a not in actions_before), key=lambda a: a.name)
+    # Parts: every head, checked against each base body (one rest pose, one neck circle for all).
     heads = {}
     for folder in sorted((V2 / 'head').iterdir()):
         if (folder / 'model.glb').exists():
             heads[folder.name] = import_glb(folder / 'model.glb')
-    reference_rest = bones
-    for label, part_rig in [('body', body_rig)] + [(f'head {k}', v[0]) for k, v in heads.items()]:
-        other = rest(part_rig)
-        diff = max(max(np.abs(other[n][0] - reference_rest[n][0]).max(), np.abs(other[n][1] - reference_rest[n][1]).max())
-                   for n in reference_rest)
-        check(diff < 1e-5, f'{label} carries the standard rest pose (largest difference {diff:.2e})')
-
-    body_loop = loop_indices(body, neck)
-    check(-1 not in body_loop, f'the body\'s neck loop has all {neck["loop_vertices"]} points on the circle')
     head_bone = profile['head_scale_pivot_bone']
     neck_bone = profile['neck_bone']
-    body_head = sum(1 for v in body.data.vertices for g in v.groups
-                    if body.vertex_groups[g.group].name == head_bone and g.weight > 1e-4)
-    check(body_head == 0, f'the body has no {head_bone} weight ({body_head} vertices)')
-    check(all(group_weights(body, i) == {neck_bone: 1.0} or abs(group_weights(body, i).get(neck_bone, 0) - 1) < 1e-3
-              for i in body_loop), 'the body\'s loop is Neck only')
+    reference_rest = bones
+    for label, part_rig in [(f'head {k}', v[0]) for k, v in heads.items()]:
+        check_rest(label, part_rig, reference_rest)
     head_loops = {}
     for head_id, (head_rig, head) in heads.items():
         loop = loop_indices(head, neck)
@@ -133,53 +215,10 @@ def main():
         used = {head.vertex_groups[g.group].name for v in head.data.vertices for g in v.groups if g.weight > 1e-4}
         check(used <= {neck_bone, head_bone}, f'head {head_id}: weighted to {sorted(used)}')
         check(all(abs(group_weights(head, i).get(neck_bone, 0) - 1) < 1e-3 for i in loop if i >= 0), f'head {head_id}: loop is Neck only')
-
-    # The seam through the clips and the head scales.
-    body_rig.animation_data_create()
-    scene = bpy.context.scene
-    seam = {}
-    rest_loop = world_co(body)[body_loop]
-    for head_id, (head_rig, head) in heads.items():
-        worst_gap, worst_drift = 0.0, 0.0
-        for action in clips:
-            body_rig.animation_data.action = action
-            if hasattr(body_rig.animation_data, 'action_slot') and action.slots:
-                body_rig.animation_data.action_slot = action.slots[0]
-            start, end = (int(f) for f in action.frame_range)
-            for frame in range(start, end + 1):
-                scene.frame_set(frame)
-                b = world_co(body)[body_loop]
-                worst_drift = max(worst_drift, np.linalg.norm(b - rest_loop, axis=1).max())
-                for scale in SCALES:
-                    for pb in head_rig.pose.bones:
-                        pb.matrix_basis = body_rig.pose.bones[pb.name].matrix_basis.copy()
-                    head_rig.pose.bones[head_bone].scale = Vector((scale, scale, scale))
-                    bpy.context.view_layer.update()
-                    h = world_co(head)[head_loops[head_id]]
-                    worst_gap = max(worst_gap, np.linalg.norm(b - h, axis=1).max())
-        seam[head_id] = worst_gap
-        check(worst_drift > .01, f'the clips move the neck (up to {worst_drift * 1000:.1f} mm from the rest pose)')
-        check(worst_gap < GAP_TOLERANCE, f'head {head_id}: seam gap through {[a.name for a in clips]} at scales {SCALES}: '
-              f'{worst_gap * 1000:.4f} mm (height 1.0)')
-    body_rig.animation_data.action = None
-    for pb in list(body_rig.pose.bones) + [pb for r, _ in heads.values() for pb in r.pose.bones]:
-        pb.matrix_basis.identity()
-    bpy.context.view_layer.update()
-
-    # Body shape keys: each at 1 leaves the neck loop in place (a head never floats off a reshaped body).
-    keys = body.data.shape_keys.key_blocks if body.data.shape_keys else []
-    shapes = [k for k in keys if k.name != keys[0].name] if keys else []
-    check([k.name for k in shapes] == profile.get('body_shapes', []), f'body shape keys {[k.name for k in shapes]}')
-    check(all(abs(k.value) < 1e-6 for k in shapes), 'body shape keys default to 0')
-    rest_loop = world_co(body)[body_loop]
-    for key in shapes:
-        key.value = 1.0
-        bpy.context.view_layer.update()
-        moved = world_co(body)
-        loop_move = np.linalg.norm(moved[body_loop] - rest_loop, axis=1).max()
-        key.value = 0.0
-        bpy.context.view_layer.update()
-        check(loop_move < 1e-6, f'shape key {key.name} at 1: neck loop moves {loop_move * 1000:.4f} mm')
+    bodies = {}
+    for body_id in BODIES:
+        bodies[body_id] = check_body(body_id, profile, neck, heads, head_loops, reference_rest)
+    body = bodies['base_standard_male_001']
 
     # Base body + base head against the source.
     bpy.ops.import_scene.gltf(filepath=str(ROOT / 'assets/characters/tripo/base/standard_male/001/model_whole.glb'))

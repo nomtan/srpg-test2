@@ -1,6 +1,8 @@
 extends Node3D
-## Character edit screen (samples/JRPGCharacterEdit.tscn): the v2 male base body on a turntable, with
-## UI to set the head-to-body ratio, height and body build (the body's shape keys slim / bulky / muscle).
+## Character edit screen (samples/JRPGCharacterEdit.tscn): a v2 base body (male or female) on a
+## turntable, with UI to choose the sex and set the head-to-body ratio, height, body build (the body's
+## shape keys slim / bulky / muscle), neck thickness (shape key neck_thin on body and head) and skin tone
+## (character_toon.gdshader's skin recolor).
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
@@ -11,6 +13,11 @@ const RATIO_RANGE := Vector2(5.0, 7.5)
 const HEIGHT_RANGE := Vector2(0.85, 1.15)
 const SHAPES := [["slim", "細さ"], ["bulky", "太さ"], ["muscle", "筋肉"]]
 const CLIPS := [["idle", "待機"], ["walk", "歩く"], ["run", "走る"]]
+## id, label, body, head (assets/characters/v2; both bodies share the standard skeleton and neck)
+const SEXES := [
+	["male", "男性", "base_standard_male_001", "base_standard_male_001"],
+	["female", "女性", "base_standard_female_001", "base_standard_female_001"],
+]
 ## name, head ratio, height scale, {shape: value}
 const PRESETS := [
 	["標準", 6.0, 1.0, {}],
@@ -21,7 +28,19 @@ const PRESETS := [
 	["ドワーフ風", 5.0, 0.86, {"bulky": 0.6, "muscle": 0.5}],
 	["エルフ風", 7.0, 1.08, {"slim": 0.6}],
 ]
-const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}}
+## name, colour ("" = the texture's own skin)
+const SKIN_TONES := [
+	["標準", ""],
+	["色白", "#fbe6d6"],
+	["明るめ", "#f2cfae"],
+	["小麦", "#d9a77c"],
+	["褐色", "#a8714a"],
+	["濃褐色", "#6e4430"],
+	["灰白", "#c9cdd6"],
+	["青", "#7f9fd4"],
+	["緑", "#8fb37c"],
+]
+const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": ""}
 
 var character: Node3D
 var turntable: Node3D
@@ -30,6 +49,12 @@ var info: Label
 var status: Label
 var sliders := {}
 var value_labels := {}
+var skin_picker: ColorPickerButton
+var skin_label: Label
+var base_label: Label
+var sex_buttons := {}
+var sex := "male"
+var current_clip := "idle"
 var yaw := deg_to_rad(-20.0)
 var zoom := 1.0
 var framing := "full"
@@ -49,9 +74,10 @@ func _ready() -> void:
 		add_child(turntable)
 	character = turntable.get_node_or_null("Character") as Node3D
 	if character == null:
-		character = Assembler.new()
-		character.name = "Character"
+		character = _make_character(SEXES[0])
 		turntable.add_child(character)
+	for entry: Array in SEXES:
+		if entry[2] == character.body_id: sex = entry[0]
 	_build_ui()
 	apply_recipe(DEFAULT)
 
@@ -77,23 +103,92 @@ func _unhandled_input(event: InputEvent) -> void:
 func recipe() -> Dictionary:
 	var shapes := {}
 	for shape: Array in SHAPES: shapes[shape[0]] = snappedf(character.get_body_shape(shape[0]), 0.01)
-	return {"profile": "standard", "body": character.body_id, "head": character.head_id,
+	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
-		"shapes": shapes}
+		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text()}
+
+
+## Back to the defaults; the sex stays, the neck goes back to the body's own.
+func reset_recipe() -> void:
+	character.set_neck_thin(character.default_neck_thin())
+	apply_recipe(DEFAULT)
+
+
+## The skin tone as "#rrggbb", or "" for the texture's own skin.
+func skin_color_text() -> String:
+	return "#" + character.skin_color.to_html(false) if character.has_skin_color() else ""
 
 
 func apply_recipe(data: Dictionary) -> void:
+	if data.has("sex"): _swap_sex(str(data.sex))
 	character.set_head_ratio(clampf(float(data.get("head_ratio", 6.0)), RATIO_RANGE.x, RATIO_RANGE.y))
 	character.set_height_scale(clampf(float(data.get("height_scale", 1.0)), HEIGHT_RANGE.x, HEIGHT_RANGE.y))
 	var shapes: Dictionary = data.get("shapes", {})
 	for shape: Array in SHAPES: character.set_body_shape(shape[0], clampf(float(shapes.get(shape[0], 0.0)), 0.0, 1.0))
+	if data.has("neck_thin"): character.set_neck_thin(float(data.neck_thin))
+	if data.has("skin_color"): _set_skin(str(data.skin_color))
 	_refresh()
+
+
+## Switches to the male or female base body (and its head), keeping the build, skin tone and clip.
+func set_sex(id: String) -> void:
+	if id == sex:
+		_refresh()
+		return
+	var kept := recipe()
+	kept.erase("sex")
+	kept.erase("neck_thin")  # the new body's own neck
+	_swap_sex(id)
+	apply_recipe(kept)
+
+
+## Replaces the character with the body and head of `id` ("male" / "female"). The recipe's values are
+## not carried over here (apply_recipe sets them).
+func _swap_sex(id: String) -> void:
+	var entry := _sex_entry(id)
+	if entry.is_empty() or (id == sex and character.body_id == entry[2]): return
+	var old := character
+	character = _make_character(entry)
+	turntable.remove_child(old)
+	old.queue_free()
+	turntable.add_child(character)
+	sex = id
+	character.play_animation(current_clip)
+
+
+func _sex_entry(id: String) -> Array:
+	for entry: Array in SEXES:
+		if entry[0] == id: return entry
+	push_error("unknown sex: " + id)
+	return []
+
+
+func _make_character(entry: Array) -> Node3D:
+	var made: Node3D = Assembler.new()
+	made.name = "Character"
+	made.body_id = entry[2]
+	made.head_id = entry[3]
+	made.character_id = "v2_" + str(entry[2])
+	made.display_name = "素体（人間・%s）" % entry[1]
+	made.head_ratio = 6.0
+	return made
+
+
+## "" (or anything that is not a colour) goes back to the texture's own skin.
+func set_skin_tone(html: String) -> void:
+	_set_skin(html)
+	_refresh()
+
+
+func _set_skin(html: String) -> void:
+	character.set_skin_color(Color.html(html) if html != "" and Color.html_is_valid(html) else Color(0, 0, 0, 0))
 
 
 func set_value(key: String, value: float) -> void:
 	match key:
 		"head_ratio": character.set_head_ratio(value)
 		"height_scale": character.set_height_scale(value)
+		"neck_thin": character.set_neck_thin(value)
 		_: character.set_body_shape(key, value)
 	_refresh()
 
@@ -103,7 +198,9 @@ func randomize_recipe() -> void:
 	# slim and bulky pull against each other: pick one.
 	if randf() < 0.5: shapes.slim = randf_range(0.0, 0.8)
 	else: shapes.bulky = randf_range(0.0, 0.8)
-	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes})
+	# Natural tones only (the first six).
+	var skin: String = SKIN_TONES[randi_range(0, 5)][1]
+	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin})
 
 
 func save_recipe() -> void:
@@ -135,8 +232,9 @@ func face_front() -> void:
 	yaw = 0.0
 
 
-func play(clip: String) -> void:
-	character.play_animation(clip)
+func play(id: String) -> void:
+	current_clip = id
+	character.play_animation(id)
 
 
 # --- World ----------------------------------------------------------------------------------------
@@ -214,10 +312,22 @@ func _build_ui() -> void:
 	title.text = "キャラクターエディット"
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
-	box.add_child(_note("素体: 人間・男性（standard）"))
+	base_label = _note("")
+	box.add_child(base_label)
 	info = Label.new()
 	info.add_theme_color_override("font_color", Color(0.85, 0.9, 1.0))
 	box.add_child(info)
+
+	box.add_child(_heading("性別"))
+	var sexes := HBoxContainer.new()
+	box.add_child(sexes)
+	var sex_group := ButtonGroup.new()
+	for entry: Array in SEXES:
+		var button := _button(entry[1], set_sex.bind(entry[0]))
+		button.toggle_mode = true
+		button.button_group = sex_group
+		sexes.add_child(button)
+		sex_buttons[entry[0]] = button
 
 	box.add_child(_heading("プリセット"))
 	var presets := GridContainer.new()
@@ -232,6 +342,30 @@ func _build_ui() -> void:
 	_slider(box, "height_scale", "身長", HEIGHT_RANGE.x, HEIGHT_RANGE.y, 0.01)
 	for shape: Array in SHAPES:
 		_slider(box, shape[0], shape[1], 0.0, 1.0, 0.01)
+	_slider(box, "neck_thin", "首の細さ", 0.0, 1.0, 0.01)
+
+	box.add_child(_heading("肌の色"))
+	var tones := GridContainer.new()
+	tones.columns = 3
+	box.add_child(tones)
+	for tone: Array in SKIN_TONES:
+		tones.add_child(_swatch(tone[0], tone[1]))
+	var custom := HBoxContainer.new()
+	box.add_child(custom)
+	var custom_label := Label.new()
+	custom_label.text = "任意の色"
+	custom_label.custom_minimum_size = Vector2(56, 0)
+	custom.add_child(custom_label)
+	skin_picker = ColorPickerButton.new()
+	skin_picker.edit_alpha = false
+	skin_picker.custom_minimum_size = Vector2(0, 28)
+	skin_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skin_picker.color_changed.connect(func(color: Color) -> void: if not _syncing: set_skin_tone("#" + color.to_html(false)))
+	custom.add_child(skin_picker)
+	skin_label = Label.new()
+	skin_label.custom_minimum_size = Vector2(64, 0)
+	skin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	custom.add_child(skin_label)
 
 	box.add_child(_heading("アニメーション"))
 	var clips := HBoxContainer.new()
@@ -255,7 +389,7 @@ func _build_ui() -> void:
 	actions.columns = 2
 	box.add_child(actions)
 	actions.add_child(_button("ランダム", randomize_recipe))
-	actions.add_child(_button("リセット", apply_recipe.bind(DEFAULT)))
+	actions.add_child(_button("リセット", reset_recipe))
 	actions.add_child(_button("保存", save_recipe))
 	actions.add_child(_button("読み込み", load_recipe))
 	status = _note("")
@@ -287,6 +421,23 @@ func _slider(parent: Control, key: String, text: String, low: float, high: float
 	value_labels[key] = value
 
 
+## A button for one skin tone, showing the colour beside its name.
+func _swatch(text: String, html: String) -> Button:
+	var button := _button(text, set_skin_tone.bind(html))
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var chip := ColorRect.new()
+	chip.color = Color.html(html) if html != "" else Color(0.96, 0.83, 0.71)
+	chip.custom_minimum_size = Vector2(14, 14)
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	chip.offset_left = -20
+	chip.offset_right = -6
+	chip.offset_top = -7
+	chip.offset_bottom = 7
+	button.add_child(chip)
+	return button
+
+
 func _heading(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -313,12 +464,20 @@ func _button(text: String, action: Callable) -> Button:
 
 func _refresh() -> void:
 	_syncing = true
-	var values := {"head_ratio": character.current_ratio(), "height_scale": character.height_scale}
+	for id: String in sex_buttons:
+		sex_buttons[id].set_pressed_no_signal(id == sex)
+	if base_label != null: base_label.text = "素体: 人間・%s（standard）" % _sex_entry(sex)[1]
+	var values := {"head_ratio": character.current_ratio(), "height_scale": character.height_scale,
+		"neck_thin": character.neck_thin}
 	for shape: Array in SHAPES: values[shape[0]] = character.get_body_shape(shape[0])
 	for key: String in sliders:
 		sliders[key].value = values[key]
+	if skin_picker != null:
+		skin_picker.color = character.skin_color if character.has_skin_color() else Color(0.96, 0.83, 0.71)
 	_syncing = false
+	if skin_label != null: skin_label.text = skin_color_text() if character.has_skin_color() else "標準"
 	value_labels["head_ratio"].text = "%.1f 頭身" % values.head_ratio
 	value_labels["height_scale"].text = "%.2f m" % character.standing_height_m()
 	for shape: Array in SHAPES: value_labels[shape[0]].text = "%d%%" % roundi(values[shape[0]] * 100.0)
+	value_labels["neck_thin"].text = "%d%%" % roundi(values.neck_thin * 100.0)
 	info.text = "身長 %.2f m ／ %.1f 頭身 ／ 頭の拡大率 %.2f" % [character.standing_height_m(), character.current_ratio(), character.head_scale]

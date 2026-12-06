@@ -2,14 +2,16 @@
 
 Sources (never overwritten):
   assets/characters/tripo/base/standard_male/001/model_whole.glb   base body (bald, T-pose, height 1.0)
+  assets/characters/tripo/base/standard_female/001/model.glb        female base body (same skeleton)
   assets/characters/tripo/characters/<id>/model.glb                 heads of test2 / test4 / noa_001
 Outputs (assets/characters/v2/):
   profiles/standard.json                 the profile (neck cut, head reference, bone names)
   rigs/standard_v1.glb                   the standard skeleton (rest pose fixed) + the whole base mesh, skinned
   body/base_standard_male_001/model.glb  the base body below the neck cut, skinned, idle / walk / run
+  body/base_standard_female_001/...      the female base body, fitted onto the same skeleton (FEMALE)
   head/<id>/model.glb                    a head above the neck cut, skinned to Neck / Head only
 
-    blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_v2_parts.py -- [--only base test2 ...]
+    blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_v2_parts.py -- [--only base female test2 ...]
 
 The bone names, the hand / fist handling, the skin and the clips come from build_rigged_character.py
 (imported, not copied), so the standard skeleton drives the same shared clips and SwordCombat. Only the
@@ -288,6 +290,41 @@ HEADS = {
                 'drop': [((.04, -.1, .80), (.2, .1, .86))]},
 }
 
+# --- The female base body -----------------------------------------------------------------------
+# A second base body on the same standard skeleton (one rest pose for both sexes, so every head and the
+# shared clips fit either body). Measured on the source (height 1.0): the arms lie level with the male's
+# (z .772 at the shoulder joint, .747 at the wrist x .35), the crotch at .481, the legs within a few mm of
+# his. Two things differ and are fitted before skinning (the source file stays untouched):
+#   - the neck is lower and thinner: from the shoulders' top (.825) to the chin (.853), radius .022 around
+#     y .02. The neck is stretched upward (`neck_lift`: no lift at z0, `lift` from z1 up) so her cut height
+#     z1 lands on the profile's cut, and her chin about on the male's.
+#   - the hand is built differently: a short palm and long fingers (the fingers part at |x| .418, the
+#     tips at .471; his knuckles .442, tips .488), and the hand and forearm lie about 1 cm behind the arm
+#     bones (fingers y .008-.052 against his -.004-.042). The arm eases forward onto the bones' line
+#     (`arm_y`: |x|, y shift) and the hand is mapped piecewise along the arm (`hand_x`: wrist, knuckles,
+#     tips onto the skeleton's Hand / Fingers1 / fingertip), so the fingers bend at their own joints.
+#     Two digits do not follow the palm's stretch: the thumb lies along the palm and would grow with it
+#     (reaching past the curled fingers), so it only moves out with the palm's root (`thumb`: shift, the
+#     y band where it takes over from the palm, the x band it fades in over); the little finger is longer
+#     than his (free from x .41 to .452 after the mapping) and swung out of the fist like a stick on the
+#     one-joint Pinky bone, so it is shortened toward its root (`pinky`: root x, scale, y band).
+#     Her palm's edge also lies further back (y up to .055), inside STANDARD_HANDS' little-finger band
+#     (y > .048), and curled away with the finger as a flap: her band starts at `pinky_y` instead.
+#     The fist itself (finger curls, thumb aim) is the male's.
+# The body's neck loop then eases onto the profile's circle over `adapt` (her neck is thinner than the
+# circle, so a longer adapter than the male's).
+FEMALE_ID = 'base_standard_female_001'
+FEMALE_SOURCE = ROOT / 'assets/characters/tripo/base/standard_female/001/model.glb'
+FEMALE = {'neck_lift': (.80, .843), 'lift': NECK_CUT_Z - .843,
+          'hand_x': ((.35, .35), (.418, STANDARD_HANDS['knuckle']), (.472, STANDARD_BONES['LeftFingers2'][1][0])),
+          'arm_y': ((.12, 0.0), (.30, -.005), (.37, -.01)), 'arm_z': .6,
+          'pinky': {'root': .41, 'scale': .72, 'y': (.046, .054)},
+          'pinky_y': .031,
+          'thumb': {'shift': .012, 'y': (-.008, -.016), 'from': (.35, .365)},
+          'neck': (0, .02), 'adapt': .03}
+# Her head, cut from the unfitted source like the 1D heads (`source`: not a tripo/characters file).
+HEADS[FEMALE_ID] = {'source': FEMALE_SOURCE, 'cut': .843, 'chin': .853, 'neck': (0, .02)}
+
 
 # --- Helpers ----------------------------------------------------------------------------------
 
@@ -303,15 +340,16 @@ def deform_names():
     return [n for n, b in STANDARD_BONES.items() if b[2] is not None]
 
 
-def import_base():
+def import_base(source=BASE_SOURCE, name=BASE_ID):
+    """A base body's single Tripo mesh, in a fresh scene, transforms applied."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(BASE_SOURCE))
+    bpy.ops.import_scene.gltf(filepath=str(source))
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     assert len(meshes) == 1, f'expected one mesh, got {[o.name for o in meshes]}'
     mesh = meshes[0]
     mesh.data.transform(mesh.matrix_world)
     mesh.matrix_world = Matrix.Identity(4)
-    mesh.name = mesh.data.name = BASE_ID
+    mesh.name = mesh.data.name = name
     # Weld the UV-seam duplicates so the skin cannot open seams (no shards to drop on this body).
     brc.clean_mesh(mesh, {'min_extent': .004})
     return mesh
@@ -678,6 +716,37 @@ def body_shape_keys(obj, neck, loop):
               f'neck loop moved {np.abs(amount[loop]).max() * 1000:.3f} mm')
 
 
+# The neck's thickness: every body and every head carries the shape key `neck_thin`, which draws the neck
+# in toward the circle's axis so the cut loop lands on a circle of NECK_THIN_RADIUS, the same on every
+# part. The loop stays shared at any value as long as the head takes the body's value (the assembler sets
+# both), so a thin-necked body (the female, whose own neck is ~0.024) keeps its neck and still takes any
+# head. The pull fades out with the distance from the loop over `reach`.
+NECK_THIN_RADIUS = .024
+NECK_THIN_REACH = {'body': .03, 'head': .025}
+
+
+def neck_thin_key(obj, neck, loop, reach):
+    co = vertex_co(obj)
+    loop_co = co[loop]
+    kd = KDTree(len(loop_co))
+    for i, p in enumerate(loop_co):
+        kd.insert(p, i)
+    kd.balance()
+    distance = np.array([kd.find(p)[2] for p in co])
+    pull = (1 - NECK_THIN_RADIUS / neck['radius']) * (1 - brc.smoothstep(distance, 0, reach))
+    centre = np.array(neck['centre'])
+    moved = co.copy()
+    moved[:, :2] = centre + (co[:, :2] - centre) * (1 - pull[:, None])
+    if obj.data.shape_keys is None:
+        obj.shape_key_add(name='Basis', from_mix=False)
+    block = obj.shape_key_add(name='neck_thin', from_mix=False)
+    block.value = 0.0
+    block.data.foreach_set('co', moved.ravel())
+    radius = np.linalg.norm(moved[loop, :2] - centre, axis=1)
+    print(f'Shape key neck_thin on {obj.name}: {int((pull > 0).sum())} vertices, loop radius '
+          f'{radius.min():.4f}-{radius.max():.4f}')
+
+
 def skin_to(obj, rig):
     obj.parent = rig
     obj.matrix_parent_inverse = Matrix.Identity(4)
@@ -793,7 +862,9 @@ def build_base():
     head_weights(head, neck, head_loop)
     seam_normals(body, neck, body_loop)
     body_shape_keys(body, neck, body_loop)
+    neck_thin_key(body, neck, body_loop, NECK_THIN_REACH['body'])
     seam_normals(head, neck, head_loop)
+    neck_thin_key(head, neck, head_loop, NECK_THIN_REACH['head'])
     for part in (body, head):
         skin_to(part, rig)
 
@@ -819,6 +890,8 @@ def build_base():
         'head_ratio_formula': 'head_scale = body_chin_z / ((head_ratio - 1) * head_reference.height)',
         'clips': [name for name, *_ in CLIPS],
         'body_shapes': list(BODY_SHAPES),
+        'neck_thin': {'shape_key': 'neck_thin', 'radius': NECK_THIN_RADIUS, 'reach': NECK_THIN_REACH,
+                      'note': 'on every body and head; the head takes the body value so the seam stays shared'},
         'coordinates': 'Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)',
     }
     write_json(OUT / 'profiles/standard.json', profile)
@@ -836,8 +909,12 @@ def build_head(head_id, profile):
     spec = HEADS[head_id]
     neck = profile['neck_cut']
     reference = profile['head_reference']
-    mesh = brc.import_source(head_id)
-    source = ROOT / f'assets/characters/tripo/characters/{head_id}/model.glb'
+    if 'source' in spec:
+        source = spec['source']
+        mesh = import_base(source, head_id)
+    else:
+        mesh = brc.import_source(head_id)
+        source = ROOT / f'assets/characters/tripo/characters/{head_id}/model.glb'
     head = cut_part(mesh, spec['cut'], 'above', 'Head_' + head_id)
     bpy.data.objects.remove(mesh)
     drop_pieces(head, spec.get('drop'))
@@ -864,6 +941,7 @@ def build_head(head_id, profile):
     loop_indices = snap_neck(head, cut_z, neck, neck['centre'], HEAD_ADAPT)
     head_weights(head, neck, loop_indices)
     seam_normals(head, neck, loop_indices)
+    neck_thin_key(head, neck, loop_indices, NECK_THIN_REACH['head'])
     skin_to(head, rig)
     rename_bones(rig)
     rig.data.name = 'standard_v1'
@@ -877,16 +955,80 @@ def build_head(head_id, profile):
                               'height': reference['height']}))
 
 
+# --- The female base body -----------------------------------------------------------------------
+
+def fit_female(mesh):
+    """Fits the female source onto the standard skeleton (see FEMALE): the neck stretched up so her cut
+    lands on the profile's, the arm eased onto the bones' line and the hand mapped onto the finger joints."""
+    co = vertex_co(mesh)
+    z0, z1 = FEMALE['neck_lift']
+    co[:, 2] += FEMALE['lift'] * brc.smoothstep(co[:, 2], z0, z1)
+    across = np.abs(co[:, 0])
+    arm = co[:, 2] > FEMALE['arm_z']
+    at, shift = zip(*FEMALE['arm_y'])
+    co[arm, 1] += np.interp(across[arm], at, shift)
+    source, target = zip(*FEMALE['hand_x'])
+    hand = arm & (across > source[0])
+    # The thumb lies along the palm: it moves out with the palm's root instead of stretching with it.
+    thumb = FEMALE['thumb']
+    keep = brc.smoothstep(-co[hand, 1], -thumb['y'][0], -thumb['y'][1])
+    moved = across[hand] + thumb['shift'] * brc.smoothstep(across[hand], *thumb['from'])
+    co[hand, 0] = np.sign(co[hand, 0]) * ((1 - keep) * np.interp(across[hand], source, target) + keep * moved)
+    pinky = FEMALE['pinky']
+    reach = np.abs(co[:, 0]) - pinky['root']
+    finger = arm & (reach > 0)
+    scale = 1 - (1 - pinky['scale']) * brc.smoothstep(co[finger, 1], *pinky['y'])
+    co[finger, 0] = np.sign(co[finger, 0]) * (pinky['root'] + reach[finger] * scale)
+    mesh.data.vertices.foreach_set('co', co.ravel())
+    mesh.data.update()
+    print(f'{mesh.name}: neck lifted {FEMALE["lift"] * 1000:.1f} mm from z {z1}; hand {source} -> {target}; '
+          f'arm shifted {FEMALE["arm_y"]}')
+
+
+def build_female(profile):
+    """The female base body: fitted, skinned and animated exactly as the male base, cut at the profile's
+    neck. Her head is a head part like the 1D heads (HEADS[FEMALE_ID])."""
+    neck = profile['neck_cut']
+    mesh = import_base(FEMALE_SOURCE, FEMALE_ID)
+    fit_female(mesh)
+    rig = standard_rig()
+    spec = dict(STANDARD_SPEC, hands=dict(STANDARD_HANDS, pinky_y=FEMALE['pinky_y']))
+    feet = brc.skin(mesh, rig, spec)
+    bake_fists(rig, mesh)
+    brc.create_animations(rig, mesh, feet, CLIPS)
+    rig['looping_clips'] = [name for name, *_ in CLIPS]
+
+    body = cut_part(mesh, neck['z'], 'below', 'Body')
+    loop = snap_neck(body, neck['z'], neck, FEMALE['neck'], FEMALE['adapt'])
+    body_weights(body, neck, loop)
+    seam_normals(body, neck, loop)
+    body_shape_keys(body, neck, loop)
+    neck_thin_key(body, neck, loop, NECK_THIN_REACH['body'])
+    skin_to(body, rig)
+    rename_bones(rig)
+    rig.data.name = 'standard_v1'
+    export_glb(OUT / f'body/{FEMALE_ID}/model.glb', rig, body, True)
+    write_json(OUT / f'body/{FEMALE_ID}/normalization.json',
+               normalization('body', FEMALE_ID, FEMALE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0],
+                             {'sex': 'female', 'neck_thin_default': 1.0,
+                              'fit': {'neck_lift_z': list(FEMALE['neck_lift']), 'neck_lift': round(FEMALE['lift'], 4),
+                                      'hand_x': [list(pair) for pair in FEMALE['hand_x']],
+                                      'arm_y': [list(pair) for pair in FEMALE['arm_y']],
+                                      'thumb': FEMALE['thumb'], 'pinky': FEMALE['pinky'], 'pinky_y': FEMALE['pinky_y']}}))
+
+
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument('--only', nargs='*', choices=['base', *HEADS])
+    parser.add_argument('--only', nargs='*', choices=['base', 'female', *HEADS])
     args = parser.parse_args(argv)
-    wanted = args.only or ['base', *HEADS]
+    wanted = args.only or ['base', 'female', *HEADS]
     if 'base' in wanted:
         profile = build_base()
     else:
         profile = json.loads((OUT / 'profiles/standard.json').read_text(encoding='utf-8'))
+    if 'female' in wanted:
+        build_female(profile)
     for head_id in HEADS:
         if head_id in wanted:
             build_head(head_id, profile)

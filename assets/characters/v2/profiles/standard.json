@@ -99,5 +99,14 @@
     "bulky",
     "muscle"
   ],
+  "neck_thin": {
+    "shape_key": "neck_thin",
+    "radius": 0.024,
+    "reach": {
+      "body": 0.03,
+      "head": 0.025
+    },
+    "note": "on every body and head; the head takes the body value so the seam stays shared"
+  },
   "coordinates": "Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)"
 }
