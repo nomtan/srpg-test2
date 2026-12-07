@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "note": "Face patterns of the character edit (character-v2-phase2-step1.md, eye types 2026-12-08). eye_type: the eye texture set (set: eyes/<set>/<sex>/, the face's sex: the female sets have lashes; none = the face's own set, eyes.json eye_set); layout (optional): eye layout values -1..1 of eye_spacing, eye_height, eye_size, eye_tilt (profiles/standard.json eyes.layout gives the extents). eye_color tints the iris of both eyes (an id here, or any \"#rrggbb\" from the edit screen's colour picker, whose presets these colours are). The edit screen builds its eye type buttons from this file.",
+  "eye_type": [
+    {"id": "standard", "label": "標準"},
+    {"id": "itome", "label": "糸目", "set": "types/itome"},
+    {"id": "dragon", "label": "竜眼", "set": "types/dragon"},
+    {"id": "demon", "label": "魔族", "set": "types/demon"},
+    {"id": "mystic", "label": "魔眼", "set": "types/mystic"},
+    {"id": "devil", "label": "悪魔", "set": "types/devil"},
+    {"id": "spiral", "label": "渦巻き", "set": "types/spiral"},
+    {"id": "star", "label": "星眼", "set": "types/star"},
+    {"id": "blank", "label": "白濁", "set": "types/blank"},
+    {"id": "pale", "label": "異形", "set": "types/pale"}
+  ],
+  "eye_color": [
+    {"id": "blue", "label": "青", "color": "#4d80d9"},
+    {"id": "green", "label": "緑", "color": "#4f9a5a"},
+    {"id": "brown", "label": "茶", "color": "#7a5236"},
+    {"id": "amber", "label": "琥珀", "color": "#c98a2e"},
+    {"id": "grey", "label": "灰", "color": "#8a9099"},
+    {"id": "violet", "label": "紫", "color": "#8a5cc4"},
+    {"id": "red", "label": "赤", "color": "#c0393b"},
+    {"id": "black", "label": "黒", "color": "#2b2b33"},
+    {"id": "gold", "label": "金", "color": "#e0b23a"}
+  ],
+  "defaults": {"eye_type": "standard", "eye_color": "blue"}
+}

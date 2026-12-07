@@ -50,6 +50,8 @@ func _make_character(body: String, head: String, ratio: float) -> Node3D:
 	made.body_id = body
 	made.head_id = head
 	made.head_ratio = ratio
+	# This scene blinks by its own checkbox (and its captures must not catch a blink).
+	made.auto_blink = false
 	if eye_picker != null: made.eye_color = eye_picker.color
 	add_child(made)
 	return made

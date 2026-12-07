@@ -9,7 +9,13 @@ extends "res://scripts/character/rigged_character.gd"
 ## cavities) or a whole character's head (head/<id>, the 1D swap test). A face base gets its two eye
 ## plates (eyes/eye_plate.glb, placed by its eyes.json), skinned to the head bone alone so they follow the
 ## head and its scale exactly as the face does; eye_color tints their iris, eye_expression picks the
-## texture (open / closed), blink() closes them for a moment.
+## texture (open / closed), blink() closes them for a moment, and auto_blink blinks now and then.
+##
+## Face patterns (face_patterns.json, character-v2-phase2-step1.md): set_face_pattern picks the eye type
+## (the eye texture set: the face's own, or eyes/types/<id>) and the eye colour (a registered pattern or any
+## "#rrggbb"). A pattern with a "layout" moves the eyes: the face base's
+## layout shape keys (eye_<p>_pos / _neg) move the cavities, and each plate's Skin bind moves the plate with
+## the same linear mix (eyes.json "layout"), so the plate meshes stay shared.
 ##
 ## Everything rigged_character.gd does applies: the flat toon material on both parts, the forearm twist,
 ## looping idle / walk / run, play_animation.
@@ -23,6 +29,11 @@ const EYES_DIR := "res://assets/characters/v2/eyes"
 const EYE_PLATE := "res://assets/characters/v2/eyes/eye_plate.glb"
 const EYE_SHADER := preload("res://assets/characters/v2/eyes/eye_plate.gdshader")
 const EXPRESSIONS := ["open", "closed"]
+const FACE_PATTERNS_PATH := "res://assets/characters/v2/face_patterns.json"
+## The eye layout parameters (profile eyes.layout gives their extents at 1.0).
+const EYE_LAYOUT_PARAMS := ["eye_spacing", "eye_height", "eye_size", "eye_tilt"]
+## The pattern kinds that may move the eyes (their "layout" values are summed).
+const EYE_LAYOUT_KINDS := ["eye_type"]
 
 signal head_changed(head_id: String)
 
@@ -41,6 +52,16 @@ signal head_changed(head_id: String)
 ## circle, 1 = a thin neck, the female base's own). Below 0: the body's default (its normalization.json
 ## "neck_thin_default", else 0).
 @export_range(-1.0, 1.0, 0.01) var neck_thin := -1.0
+## The chosen face patterns by kind (eye_type, eye_color), ids of face_patterns.json (the colour also
+## "#rrggbb"). A missing kind keeps the face as built (and eye_color as set).
+@export var face_patterns := {}
+## Blinks by itself every blink_interval seconds (a random time in that range), now and then twice.
+## Turning it on draws the next wait from blink_interval again.
+@export var auto_blink := true:
+	set(value):
+		auto_blink = value
+		_blink_wait = _next_blink_wait()
+@export var blink_interval := Vector2(2.0, 5.5)
 
 var profile: Dictionary = {}
 var model: Node3D
@@ -61,6 +82,14 @@ var eye_material: ShaderMaterial
 ## The current face's eyes.json ({} for a whole character's head).
 var eyes: Dictionary = {}
 var _blink_serial := 0
+var _blink_wait := 0.0
+## The eye layout in use (-1..1 per parameter, from face_patterns).
+var eye_layout := {}
+## Per eye plate: its rest placement T0 (eyes.json transform_godot) and the head bone's rest inverse.
+var _plate_rest := {}
+## Plate meshes by face and side: the same for every character with that face (the layout moves the bind).
+static var _plate_meshes := {}
+static var _face_patterns := {}
 
 
 func _ready() -> void:
@@ -72,6 +101,24 @@ func _ready() -> void:
 	set_neck_thin(neck_thin if neck_thin >= 0.0 else default_neck_thin())
 	super._ready()
 	_apply_skin_color()
+	_apply_face_patterns()
+	_blink_wait = _next_blink_wait()
+
+
+func _process(delta: float) -> void:
+	if not auto_blink or not has_eyes(): return
+	_blink_wait -= delta
+	if _blink_wait > 0.0: return
+	_blink_wait = _next_blink_wait()
+	if eye_expression != "open": return
+	blink()
+	# Now and then a second blink right after the first.
+	if randf() < 0.2:
+		get_tree().create_timer(0.3).timeout.connect(func() -> void: if is_inside_tree() and auto_blink and eye_expression == "open": blink())
+
+
+func _next_blink_wait() -> float:
+	return randf_range(blink_interval.x, blink_interval.y)
 
 
 static func load_profile() -> Dictionary:
@@ -155,6 +202,7 @@ func set_head(id: String) -> void:
 		_apply_flat_toon()
 		_own_materials.clear()  # the shared materials are back on every surface
 		_apply_skin_color()
+		_apply_face_patterns()
 	head_changed.emit(id)
 
 
@@ -298,6 +346,7 @@ func _build_eyes() -> void:
 		mesh.get_parent().remove_child(mesh)
 		mesh.queue_free()
 	eye_meshes.clear()
+	_plate_rest.clear()
 	eyes = {}
 	if not is_face(head_id): return
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(head_folder(head_id) + "/eyes.json"))
@@ -317,9 +366,14 @@ func _build_eyes() -> void:
 			continue
 		var plate := MeshInstance3D.new()
 		plate.name = "Eye" + side.capitalize()
-		plate.mesh = _skinned_plate(source.mesh, _transform_from(placement))
+		var mesh_key := "%s:%s" % [head_id, side]
+		if not _plate_meshes.has(mesh_key):
+			_plate_meshes[mesh_key] = _skinned_plate(source.mesh, _transform_from(placement))
+		plate.mesh = _plate_meshes[mesh_key]
 		var skin := Skin.new()
-		skin.add_named_bind(bone_name, skeleton.get_bone_global_rest(bone).affine_inverse())
+		var rest_inverse := skeleton.get_bone_global_rest(bone).affine_inverse()
+		skin.add_named_bind(bone_name, rest_inverse)
+		_plate_rest[side] = {"t0": _transform_from(placement), "rest_inverse": rest_inverse}
 		plate.skin = skin
 		plate.material_override = eye_material
 		skeleton.add_child(plate)
@@ -332,9 +386,9 @@ func _build_eyes() -> void:
 static func _transform_from(placement: Dictionary) -> Transform3D:
 	var columns: Array = placement["columns"]
 	var origin: Array = placement["origin"]
-	var basis := Basis(Vector3(columns[0][0], columns[0][1], columns[0][2]), Vector3(columns[1][0], columns[1][1], columns[1][2]),
+	var axes := Basis(Vector3(columns[0][0], columns[0][1], columns[0][2]), Vector3(columns[1][0], columns[1][1], columns[1][2]),
 		Vector3(columns[2][0], columns[2][1], columns[2][2]))
-	return Transform3D(basis, Vector3(origin[0], origin[1], origin[2]))
+	return Transform3D(axes, Vector3(origin[0], origin[1], origin[2]))
 
 
 ## The plate mesh moved into head model space, every vertex weighted wholly to bind 0 (the head bone).
@@ -365,9 +419,18 @@ func has_eyes() -> bool:
 	return not eye_meshes.is_empty()
 
 
-## The eye texture set of the current face (eyes.json "eye_set", e.g. placeholder_female).
+## The eye texture set in use: the eye type's for the face's sex ("types/dragon/female": the female sets have
+## lashes) or the face's own (eyes.json "eye_set", e.g. placeholder_female).
 func eye_set() -> String:
+	var entry := find_face_pattern("eye_type", str(face_patterns.get("eye_type", "")))
+	if entry.has("set"): return "%s/%s" % [entry.set, face_sex()]
 	return str(eyes.get("eye_set", ""))
+
+
+## The face base's sex (eyes.json "sex"; older files: from the face's own eye set).
+func face_sex() -> String:
+	if eyes.has("sex"): return str(eyes.sex)
+	return "female" if str(eyes.get("eye_set", "")).ends_with("female") else "male"
 
 
 func set_eye_color(color: Color) -> void:
@@ -397,6 +460,128 @@ func blink(duration := 0.12) -> void:
 func _apply_eyes() -> void:
 	if eye_material == null or eyes.is_empty(): return
 	var folder := "%s/%s" % [EYES_DIR, eye_set()]
-	eye_material.set_shader_parameter("eye_texture", load("%s/%s.png" % [folder, eye_expression]))
-	eye_material.set_shader_parameter("iris_mask", load("%s/%s_mask.png" % [folder, eye_expression]))
+	var texture := load("%s/%s.png" % [folder, eye_expression])
+	var mask := load("%s/%s_mask.png" % [folder, eye_expression])
+	eye_material.set_shader_parameter("eye_texture", texture)
+	eye_material.set_shader_parameter("iris_mask", mask)
 	eye_material.set_shader_parameter("eye_color", eye_color)
+	for plate in eye_meshes:
+		plate.material_override = eye_material
+
+
+# --- Face patterns and the eye layout -------------------------------------------------------------
+
+## face_patterns.json (read once).
+static func load_face_patterns() -> Dictionary:
+	if _face_patterns.is_empty():
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(FACE_PATTERNS_PATH))
+		_face_patterns = data if data is Dictionary else {}
+	return _face_patterns
+
+
+## The registered pattern `id` of `kind` ({} when there is none).
+static func find_face_pattern(kind: String, id: String) -> Dictionary:
+	for entry: Dictionary in face_pattern_list(kind):
+		if entry.get("id", "") == id: return entry
+	return {}
+
+
+## The registered patterns of `kind` (a kind given as another kind's name uses that kind's list).
+static func face_pattern_list(kind: String) -> Array:
+	var list: Variant = load_face_patterns().get(kind, [])
+	if list is String: list = load_face_patterns().get(list, [])
+	return list if list is Array else []
+
+
+## The colour kinds also take any colour as "#rrggbb" (the edit screen's colour pickers).
+const FACE_COLOR_KINDS := ["eye_color"]
+
+
+## Picks a face pattern (face_patterns.json), or for a colour kind (FACE_COLOR_KINDS) any "#rrggbb". An id
+## that is neither takes the kind's default.
+func set_face_pattern(kind: String, id: String) -> void:
+	var patterns := load_face_patterns()
+	if not patterns.has(kind):
+		push_warning("v2 face pattern kind unknown: " + kind)
+		return
+	if kind in FACE_COLOR_KINDS and is_color_text(id):
+		id = "#" + Color.html(id).to_html(false)
+	elif find_face_pattern(kind, id).is_empty():
+		push_warning("v2 face pattern unknown: %s %s" % [kind, id])
+		id = str(patterns.get("defaults", {}).get(kind, ""))
+	face_patterns[kind] = id
+	_apply_face_patterns()
+
+
+## The chosen pattern of `kind`, or the kind's default when none was chosen.
+func get_face_pattern(kind: String) -> String:
+	return str(face_patterns.get(kind, load_face_patterns().get("defaults", {}).get(kind, "")))
+
+
+## Whether `text` is a colour written as "#rrggbb" (not a pattern id).
+static func is_color_text(text: String) -> bool:
+	return text.begins_with("#") and Color.html_is_valid(text)
+
+
+## The colour a colour kind's pattern stands for (a registered id's colour, or the "#rrggbb" itself).
+static func face_pattern_color(kind: String, id: String, fallback := Color.WHITE) -> Color:
+	if is_color_text(id): return Color.html(id)
+	var entry := find_face_pattern(kind, id)
+	return Color.html(str(entry.color)) if entry.has("color") else fallback
+
+
+## Whether this head can move its eyes (a face base built with the layout shape keys).
+func has_eye_layout() -> bool:
+	return has_eyes() and eyes.has("layout") and head_mesh != null and head_mesh.find_blend_shape_by_name("eye_size_pos") >= 0
+
+
+func _apply_face_patterns() -> void:
+	for kind: String in FACE_COLOR_KINDS:
+		if face_patterns.has(kind): set(kind, face_pattern_color(kind, str(face_patterns[kind]), get(kind)))
+	_apply_eyes()
+	var layout := {}
+	for kind: String in EYE_LAYOUT_KINDS:
+		if not face_patterns.has(kind): continue
+		var values: Dictionary = find_face_pattern(kind, str(face_patterns[kind])).get("layout", {})
+		for param: String in values: layout[param] = float(layout.get(param, 0.0)) + float(values[param])
+	set_eye_layout(layout)
+
+
+## Sets the eye layout directly (-1..1 per parameter of EYE_LAYOUT_PARAMS; missing = 0). Kept on a head
+## without the layout, and applied when one comes.
+func set_eye_layout(values: Dictionary) -> void:
+	eye_layout = {}
+	for param: String in EYE_LAYOUT_PARAMS:
+		eye_layout[param] = clampf(float(values.get(param, 0.0)), -1.0, 1.0)
+	_apply_eye_layout()
+
+
+func _apply_eye_layout() -> void:
+	if not has_eye_layout(): return
+	var weights := {}
+	for param: String in EYE_LAYOUT_PARAMS:
+		var value := float(eye_layout.get(param, 0.0))
+		weights[param + "_pos"] = maxf(value, 0.0)
+		weights[param + "_neg"] = maxf(-value, 0.0)
+	for key: String in weights:
+		var index := head_mesh.find_blend_shape_by_name(key)
+		if index >= 0: head_mesh.set_blend_shape_value(index, weights[key])
+	# The plate: M = I + sum(w_k * (T_k * T0^-1 - I)), the shape keys' own linear mix, put into the bind
+	# (vertex -> head bone: bind * v, with the plate vertices already in head model space).
+	for plate in eye_meshes:
+		var side := "left" if plate.name == "EyeLeft" else "right"
+		var rest: Dictionary = _plate_rest[side]
+		var t0_inverse: Transform3D = (rest.t0 as Transform3D).affine_inverse()
+		var x := Vector3.RIGHT
+		var y := Vector3.UP
+		var z := Vector3.BACK
+		var origin := Vector3.ZERO
+		for key: String in weights:
+			var w: float = weights[key]
+			if w == 0.0: continue
+			var d := _transform_from(eyes["layout"][side][key]["transform_godot"]) * t0_inverse
+			x += w * (d.basis.x - Vector3.RIGHT)
+			y += w * (d.basis.y - Vector3.UP)
+			z += w * (d.basis.z - Vector3.BACK)
+			origin += w * d.origin
+		plate.skin.set_bind_pose(0, (rest.rest_inverse as Transform3D) * Transform3D(Basis(x, y, z), origin))

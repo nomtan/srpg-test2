@@ -17,6 +17,10 @@
   weighted to Head alone, and the eye plates placed by eyes.json: the plate's rim hidden behind the lid
   from the front and from the side and above / below (no edge in view), its middle seen from the front,
   and the plate clear of the face everywhere.
+- The eye layout (character-v2-phase2-step1.md): the layout shape keys alone, at the 16 corners and in every
+  eye_type pattern with a layout (face_patterns.json), with the plates moved as the Godot assembler moves them:
+  the plate inside the opening clear of the face, its rim hidden from the front, its middle seen, and no face
+  of the eye area turned over or thinned to a sliver (the rim seen aside is reported).
 """
 import json
 import sys
@@ -31,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[3]
 V2 = ROOT / 'assets/characters/v2'
 SCALES = (.8, 1.0, 1.25, 1.62)
 GAP_TOLERANCE = 1e-4   # 0.1 mm at height 1.0
+# The eye layout: no face of the eye area thinner than this (the built faces have slivers of ~2 degrees).
+SLIVER_DEG = .5
 BODIES = ('base_standard_male_001', 'base_standard_female_001')
 failures = []
 
@@ -258,6 +264,204 @@ def check_eyes(face_id, face, eyes, profile):
         bpy.data.objects.remove(obj)
 
 
+def layout_weights(values):
+    """Shape key weights (eye_<p>_pos / _neg, 0..1) of layout values (-1..1 per parameter)."""
+    weights = {}
+    for param, value in values.items():
+        value = max(-1.0, min(1.0, value))
+        if value > 0:
+            weights[param + '_pos'] = value
+        elif value < 0:
+            weights[param + '_neg'] = -value
+    return weights
+
+
+def layout_cases(eyes):
+    """(label, layout values): every parameter alone at -1 / +1, every corner of the four (16), and every
+    pattern of face_patterns.json that has a layout (eye_type)."""
+    params = eyes['layout']['params']
+    cases = [(f'{p} {v:+d}', {p: float(v)}) for p in params for v in (-1, 1)]
+    for corner in range(16):
+        values = {p: (1.0 if corner >> i & 1 else -1.0) for i, p in enumerate(params)}
+        cases.append(('corner ' + ' '.join(f'{p[4:]}{"+" if v > 0 else "-"}' for p, v in values.items()), values))
+    patterns = json.loads((V2 / 'face_patterns.json').read_text(encoding='utf-8'))
+    for pick in patterns.get('eye_type', []):
+        if pick.get('layout'):
+            values = {p: 0.0 for p in params}
+            for p, v in pick['layout'].items():
+                values[p] += v
+            cases.append((f'pattern {pick["id"]}', values))
+    return cases
+
+
+def plate_matrix(t):
+    m = np.eye(4)
+    m[:3, :3] = np.array(t['columns']).T
+    m[:3, 3] = t['origin']
+    return m
+
+
+class LayoutProbe:
+    """A face base and its eye plates, measured with the layout shape keys mixed and the plates moved by
+    M = I + sum(w_k * (T_k * T0^-1 - I)) (as character_assembler_v2.gd does)."""
+
+    def __init__(self, face, eyes):
+        self.face, self.eyes = face, eyes
+        self.keys = face.data.shape_keys.key_blocks
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(V2 / 'eyes/eye_plate.glb'))
+        self.plates = {o.name: o for o in bpy.data.objects if o not in before and o.type == 'MESH'}
+        self.set({})
+        co, tris = self.triangles()
+        a = eyes['opening']['a']
+        reach = a * max(max(d['border_r']) for d in eyes['sides'].values()) * 1.1
+        near = np.zeros(len(tris), bool)
+        for d in eyes['sides'].values():
+            near |= np.linalg.norm(co[tris].mean(1) - np.array(d['centre']), axis=1) < reach
+        self.tris = tris[near]
+        self.base_n, self.base_angle = self.geometry(co)
+        # The faces seen from outside (front, 35 deg aside, 25 deg above / below an eye's normal): the faces
+        # inside the cavity's undercut, under the lid, are never seen, so their shape does not count.
+        tree = BVHTree.FromObject(face, bpy.context.evaluated_depsgraph_get())
+        seen = np.zeros(len(self.tris), bool)
+        centres = co[self.tris].mean(1)
+        for d_eye in eyes['sides'].values():
+            normal = np.array(d_eye['normal'])
+            up = np.array((0, 0, 1.0))
+            across = np.cross(up, normal)
+            across /= np.linalg.norm(across)
+            for axis, deg in ((up, 0), (up, 35), (up, -35), (across, 25), (across, -25)):
+                ang = np.radians(deg)
+                d = normal * np.cos(ang) + np.cross(axis, normal) * np.sin(ang) + axis * (axis @ normal) * (1 - np.cos(ang))
+                d /= np.linalg.norm(d)
+                for i, c in enumerate(centres):
+                    if not seen[i] and tree.ray_cast(Vector(c + d * 2e-5), Vector(d))[0] is None:
+                        seen[i] = True
+        self.seen = seen
+
+    def remove(self):
+        self.set({})
+        for obj in self.plates.values():
+            bpy.data.objects.remove(obj)
+
+    def set(self, weights):
+        for block in self.keys:
+            if block.name.startswith('eye_'):
+                block.value = weights.get(block.name, 0.0)
+        bpy.context.view_layer.update()
+
+    def triangles(self):
+        dg = bpy.context.evaluated_depsgraph_get()
+        data = self.face.evaluated_get(dg).to_mesh()
+        data.calc_loop_triangles()
+        co = np.empty(len(data.vertices) * 3)
+        data.vertices.foreach_get('co', co)
+        tris = np.empty(len(data.loop_triangles) * 3, np.int32)
+        data.loop_triangles.foreach_get('vertices', tris)
+        self.face.evaluated_get(dg).to_mesh_clear()
+        return co.reshape(-1, 3), tris.reshape(-1, 3)
+
+    def geometry(self, co):
+        p = co[self.tris] if hasattr(self, 'tris') else co
+        n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        angles = []
+        for i in range(3):
+            e1, e2 = p[:, (i + 1) % 3] - p[:, i], p[:, (i + 2) % 3] - p[:, i]
+            cos = np.sum(e1 * e2, 1) / np.maximum(np.linalg.norm(e1, axis=1) * np.linalg.norm(e2, axis=1), 1e-12)
+            angles.append(np.degrees(np.arccos(np.clip(cos, -1, 1))))
+        return n, np.min(angles, 0)
+
+    def measure(self, weights):
+        """Plate clearance (inside the opening, and anywhere), rim points in view (front, and 35 deg aside /
+        25 deg above / below the moved eye's own normal), middle points hidden from the front, faces turned
+        over, the thinnest face angle (of the faces seen from outside)."""
+        eyes, a, b = self.eyes, self.eyes['opening']['a'], self.eyes['opening']['b']
+        self.set(weights)
+        co, _ = self.triangles()
+        n, angle = self.geometry(co)
+        tree = BVHTree.FromObject(self.face, bpy.context.evaluated_depsgraph_get())
+        out = {'gap': 1.0, 'rim_gap': 1.0, 'front': 0, 'aside': 0, 'hidden': 0,
+               'flipped': int(np.sum((np.sum(n * self.base_n, 1) <= 0) & self.seen)), 'angle': float(angle[self.seen].min())}
+        for side, data in eyes['sides'].items():
+            t0 = plate_matrix(data['transform_blender'])
+            m = np.eye(4)
+            for key, w in weights.items():
+                m += w * (plate_matrix(eyes['layout'][side][key]['transform_blender']) @ np.linalg.inv(t0) - np.eye(4))
+            full = m @ t0
+            local = np.array([v.co[:] for v in self.plates[eyes['plate']['mesh'][side]].data.vertices])
+            points = local @ full[:3, :3].T + full[:3, 3]
+            radial = np.linalg.norm(local[:, [0, 2]] / np.array([1, b / a]), axis=1)
+            # The eye is drawn inside the opening (radial <= 1); the plate beyond it is clear in every eye
+            # texture, so only the opening's part has to keep off the face. The rest is measured for the report.
+            gaps = np.array([tree.find_nearest(Vector(p))[3] for p in points])
+            out['gap'] = min(out['gap'], float(gaps[radial <= 1 + 1e-6].min()))
+            out['rim_gap'] = min(out['rim_gap'], float(gaps.min()))
+            rim = points[radial > radial.max() - 1e-4]
+            middle = points[radial < radial.max() * .45]
+            # The plate's local Y points back into the head: its normal is -Y.
+            normal = -full[:3, 1] / np.linalg.norm(full[:3, 1])
+            up = np.array((0, 0, 1.0))
+            across = np.cross(up, normal)
+            across /= np.linalg.norm(across)
+            for label, axis, deg in (('front', up, 0), ('aside', up, 35), ('aside', up, -35), ('aside', across, 25), ('aside', across, -25)):
+                ang = np.radians(deg)
+                d = normal * np.cos(ang) + np.cross(axis, normal) * np.sin(ang) + axis * (axis @ normal) * (1 - np.cos(ang))
+                d /= np.linalg.norm(d)
+                out[label] += sum(1 for p in rim if tree.ray_cast(Vector(p + d * 1e-5), Vector(d))[0] is None)
+            out['hidden'] += sum(1 for p in middle if tree.ray_cast(Vector(p + normal * 1e-5), Vector(normal))[0] is not None)
+        return out
+
+
+def check_eye_layout(face_id, face, eyes):
+    """The eye layout (character-v2-phase2-step1.md V5): every layout key alone at -1 / +1 and every
+    pattern with a layout must keep the plate inside the opening clear of the face, its rim hidden from
+    the front, its middle in view, and no face seen from outside turned over or thinned to a sliver. The 16
+    corners (all four at full) are measured and reported only; the rim seen aside is reported only."""
+    keys = face.data.shape_keys.key_blocks
+    missing = [f'{p}_{s}' for p in eyes['layout']['params'] for s in ('pos', 'neg') if f'{p}_{s}' not in keys]
+    check(not missing, f'face {face_id}: layout shape keys present (missing: {missing})')
+    if missing:
+        return
+    # The keys move only the rebuilt eye regions: nothing else (the neck cut included) moves.
+    basis = np.array([v.co[:] for v in face.data.shape_keys.reference_key.data])
+    reach = eyes['opening']['a'] * max(max(d['border_r']) for d in eyes['sides'].values()) * 1.1
+    to_eye = np.min([np.linalg.norm(basis - np.array(d['centre']), axis=1) for d in eyes['sides'].values()], 0)
+    stray, farthest = 0, 0.0
+    for block in keys:
+        if not block.name.startswith('eye_'):
+            continue
+        moved = np.linalg.norm(np.array([v.co[:] for v in block.data]) - basis, axis=1) > 1e-6
+        stray += int(np.sum(moved & (to_eye > reach)))
+        farthest = max(farthest, float(to_eye[moved].max()) if moved.any() else 0.0)
+    check(stray == 0, f'face {face_id}: the layout keys move only the eye regions (farthest moved vertex '
+                      f'{farthest * 1000:.1f} mm from an eye centre, region {reach * 1000:.1f} mm; {stray} outside)')
+    probe = LayoutProbe(face, eyes)
+    worst = {'gap': 1.0, 'rim_gap': 1.0, 'front': 0, 'aside': 0, 'hidden': 0, 'flipped': 0, 'angle': 180.0}
+    failed = []
+    cases = layout_cases(eyes)
+    for label, values in cases:
+        r = probe.measure(layout_weights(values))
+        # The rim seen aside is reported, not failed: the plate is clear there (the eye textures' alpha), so
+        # what shows is the closed cavity behind it.
+        ok = r['gap'] > 1e-4 and r['front'] == 0 and r['hidden'] == 0 and r['flipped'] == 0 and r['angle'] > SLIVER_DEG
+        for k in worst:
+            worst[k] = min(worst[k], r[k]) if k in ('gap', 'rim_gap', 'angle') else max(worst[k], r[k])
+        line = (f'{label}: opening clear by {r["gap"] * 1000:.2f} mm (rim {r["rim_gap"] * 1000:.2f}), rim in view front {r["front"]} / aside {r["aside"]}, '
+                f'middle hidden {r["hidden"]}, flipped faces {r["flipped"]}, smallest angle {r["angle"]:.1f} deg')
+        print(f'  layout {face_id} {line}')
+        # The corners (all four parameters at full at once) go past every pattern: reported, not failed.
+        if not ok and not label.startswith('corner'):
+            failed.append(line)
+        elif not ok:
+            print(f'  NOTE layout {face_id} {label}: outside the guaranteed range')
+    check(not failed, f'face {face_id}: eye layout in {len(cases)} cases (worst: opening clear by {worst["gap"] * 1000:.2f} mm '
+                      f'(rim {worst["rim_gap"] * 1000:.2f}), '
+                      f'rim in view front {worst["front"]} / aside {worst["aside"]}, middle hidden {worst["hidden"]}, '
+                      f'flipped {worst["flipped"]}, smallest angle {worst["angle"]:.1f} deg; built: smallest angle '
+                      f'{probe.base_angle[probe.seen].min():.1f} deg, {int(probe.seen.sum())} of {len(probe.seen)} faces seen)' + ''.join('\n    FAILED ' + f for f in failed))
+    probe.remove()
+
+
 def main():
     profile = json.loads((V2 / 'profiles/standard.json').read_text(encoding='utf-8'))
     neck = profile['neck_cut']
@@ -298,6 +502,7 @@ def main():
     check(set(faces) == {'human_male_001', 'human_female_001'}, f'face bases with eyes.json: {sorted(faces)}')
     for face_id, eyes in faces.items():
         check_eyes(face_id, heads[face_id][1], eyes, profile)
+        check_eye_layout(face_id, heads[face_id][1], eyes)
     head_bone = profile['head_scale_pivot_bone']
     neck_bone = profile['neck_bone']
     reference_rest = bones

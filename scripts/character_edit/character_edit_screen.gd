@@ -1,8 +1,10 @@
 extends Node3D
 ## Character edit screen (samples/JRPGCharacterEdit.tscn): a v2 base body (male or female) on a
 ## turntable, with UI to choose the sex and set the head-to-body ratio, height, body build (the body's
-## shape keys slim / bulky / muscle), neck thickness (shape key neck_thin on body and head) and skin tone
-## (character_toon.gdshader's skin recolor).
+## shape keys slim / bulky / muscle), neck thickness (shape key neck_thin on body and head), skin tone
+## (character_toon.gdshader's skin recolor) and the face: the eye type, picked from the patterns of
+## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes' colour, any
+## colour from a colour picker (the file's colours are its presets). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
@@ -41,6 +43,9 @@ const SKIN_TONES := [
 	["緑", "#8fb37c"],
 ]
 const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": ""}
+## The face pattern kinds shown, in order: kind, heading, columns.
+## kind, label, button columns
+const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_color", "目の色", 3]]
 
 var character: Node3D
 var turntable: Node3D
@@ -53,6 +58,15 @@ var skin_picker: ColorPickerButton
 var skin_label: Label
 var base_label: Label
 var sex_buttons := {}
+## kind -> {pattern id -> Button} (the pattern kinds; the colour kinds have pickers)
+var face_buttons := {}
+## colour kind (eye_color) -> ColorPickerButton / its "#rrggbb" label
+var eye_pickers := {}
+var eye_color_labels := {}
+var face_note: Label
+var closed_button: Button
+var blink_check: CheckBox
+var auto_blink := true
 var sex := "male"
 var current_clip := "idle"
 var yaw := deg_to_rad(-20.0)
@@ -78,8 +92,9 @@ func _ready() -> void:
 		turntable.add_child(character)
 	for entry: Array in SEXES:
 		if entry[2] == character.body_id: sex = entry[0]
+	character.auto_blink = auto_blink
 	_build_ui()
-	apply_recipe(DEFAULT)
+	apply_recipe(default_recipe())
 
 
 func _process(delta: float) -> void:
@@ -103,15 +118,31 @@ func _unhandled_input(event: InputEvent) -> void:
 func recipe() -> Dictionary:
 	var shapes := {}
 	for shape: Array in SHAPES: shapes[shape[0]] = snappedf(character.get_body_shape(shape[0]), 0.01)
+	var face := {}
+	for kind: Array in FACE_KINDS: face[kind[0]] = character.get_face_pattern(kind[0])
 	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
-		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text()}
+		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face}
+
+
+## DEFAULT with the face patterns' defaults (face_patterns.json "defaults").
+func default_recipe() -> Dictionary:
+	var data := DEFAULT.duplicate(true)
+	data["face"] = default_face()
+	return data
+
+
+func default_face() -> Dictionary:
+	var face := {}
+	var defaults: Dictionary = Assembler.load_face_patterns().get("defaults", {})
+	for kind: Array in FACE_KINDS: face[kind[0]] = str(defaults.get(kind[0], ""))
+	return face
 
 
 ## Back to the defaults; the sex stays, the neck goes back to the body's own.
 func reset_recipe() -> void:
 	character.set_neck_thin(character.default_neck_thin())
-	apply_recipe(DEFAULT)
+	apply_recipe(default_recipe())
 
 
 ## The skin tone as "#rrggbb", or "" for the texture's own skin.
@@ -127,6 +158,10 @@ func apply_recipe(data: Dictionary) -> void:
 	for shape: Array in SHAPES: character.set_body_shape(shape[0], clampf(float(shapes.get(shape[0], 0.0)), 0.0, 1.0))
 	if data.has("neck_thin"): character.set_neck_thin(float(data.neck_thin))
 	if data.has("skin_color"): _set_skin(str(data.skin_color))
+	# The face only when the data has one (the build presets leave it as it is).
+	if data.get("face") is Dictionary:
+		for kind: Array in FACE_KINDS:
+			if data.face.has(kind[0]): character.set_face_pattern(kind[0], str(data.face[kind[0]]))
 	_refresh()
 
 
@@ -171,7 +206,25 @@ func _make_character(entry: Array) -> Node3D:
 	made.character_id = "v2_" + str(entry[2])
 	made.display_name = "素体（人間・%s）" % entry[1]
 	made.head_ratio = 6.0
+	made.auto_blink = auto_blink
 	return made
+
+
+## Picks a face pattern (face_patterns.json) for the character.
+func set_face_pattern(kind: String, id: String) -> void:
+	character.set_face_pattern(kind, id)
+	_refresh()
+
+
+## Opens or closes the eyes (to see the layout keep with the closed texture).
+func set_eyes_closed(closed: bool) -> void:
+	character.set_eye_expression("closed" if closed else "open")
+	_refresh()
+
+
+func set_auto_blink(on: bool) -> void:
+	auto_blink = on
+	character.auto_blink = on
 
 
 ## "" (or anything that is not a colour) goes back to the texture's own skin.
@@ -200,7 +253,11 @@ func randomize_recipe() -> void:
 	else: shapes.bulky = randf_range(0.0, 0.8)
 	# Natural tones only (the first six).
 	var skin: String = SKIN_TONES[randi_range(0, 5)][1]
-	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin})
+	var face := {}
+	for kind: Array in FACE_KINDS:
+		var entries: Array = Assembler.face_pattern_list(kind[0])
+		if not entries.is_empty(): face[kind[0]] = str(entries.pick_random().id)
+	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
 
 
 func save_recipe() -> void:
@@ -219,6 +276,8 @@ func load_recipe() -> void:
 		return
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(RECIPE_PATH))
 	if data is Dictionary:
+		# A recipe saved before the face patterns: the face's defaults.
+		if not data.get("face") is Dictionary: data["face"] = default_face()
 		apply_recipe(data)
 		status.text = "読み込みました"
 
@@ -269,7 +328,7 @@ func _build_world() -> void:
 	camera.make_current()
 
 
-## Frames the whole body ("full") or the head and shoulders ("upper"), with the panel on the left.
+## Frames the whole body ("full") or the head and shoulders ("upper") or the eyes ("face"), in the middle of the screen.
 func _update_camera() -> void:
 	if character == null: return
 	var height: float = character.standing_height_m()
@@ -278,10 +337,13 @@ func _update_camera() -> void:
 	if framing == "upper":
 		target = Vector3(0, height * 0.86, 0)
 		distance = height * 0.9
+	elif framing == "face":
+		# The eyes sit about 1 / 3 of the head down from its top.
+		target = Vector3(0, height - character.head_scale * character.head_height() * character.model_scale * character.height_scale * 0.48, 0)
+		distance = height * 0.36
 	distance *= zoom
-	# The UI panel covers the left of the screen: aim a little left of the character so it sits right of centre.
-	var side := Vector3(-0.18 * distance * tan(deg_to_rad(camera.fov * 0.5)) * 2.0, 0, 0)
-	camera.look_at_from_position(target + side + Vector3(0, distance * 0.08, distance), target + side)
+	# The panels stand at both sides of the screen: the character in the middle.
+	camera.look_at_from_position(target + Vector3(0, distance * 0.08, distance), target)
 
 
 # --- UI -------------------------------------------------------------------------------------------
@@ -290,23 +352,9 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "UI"
 	add_child(layer)
-	var panel := PanelContainer.new()
-	panel.anchor_bottom = 1.0
-	panel.offset_left = 12
-	panel.offset_top = 12
-	panel.offset_bottom = -12
-	panel.custom_minimum_size = Vector2(360, 0)
-	layer.add_child(panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
-	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + side, 10)
-	scroll.add_child(margin)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	margin.add_child(box)
+	# Two columns, one at each side of the screen: the body on the left, the face and the view on the right.
+	var box := _column(layer, false)
+	var face_box := _column(layer, true)
 
 	var title := Label.new()
 	title.text = "キャラクターエディット"
@@ -367,23 +415,6 @@ func _build_ui() -> void:
 	skin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	custom.add_child(skin_label)
 
-	box.add_child(_heading("アニメーション"))
-	var clips := HBoxContainer.new()
-	box.add_child(clips)
-	for clip: Array in CLIPS: clips.add_child(_button(clip[1], play.bind(clip[0])))
-
-	box.add_child(_heading("表示"))
-	var view := HBoxContainer.new()
-	box.add_child(view)
-	view.add_child(_button("全身", set_framing.bind("full")))
-	view.add_child(_button("上半身", set_framing.bind("upper")))
-	view.add_child(_button("正面", face_front))
-	var turn := CheckBox.new()
-	turn.text = "回転"
-	turn.toggled.connect(func(on: bool) -> void: auto_turn = on)
-	view.add_child(turn)
-	box.add_child(_note("ドラッグで回転、ホイールでズーム"))
-
 	box.add_child(_heading("レシピ"))
 	var actions := GridContainer.new()
 	actions.columns = 2
@@ -396,6 +427,87 @@ func _build_ui() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size = Vector2(320, 0)
 	box.add_child(status)
+
+	face_box.add_child(_heading("顔"))
+	face_note = _note("")
+	face_box.add_child(face_note)
+	for kind: Array in FACE_KINDS:
+		var label := Label.new()
+		label.text = kind[1]
+		face_box.add_child(label)
+		if kind[0] in Assembler.FACE_COLOR_KINDS:
+			face_box.add_child(_eye_picker(kind[0]))
+			continue
+		var grid := GridContainer.new()
+		grid.columns = kind[2]
+		face_box.add_child(grid)
+		var group := ButtonGroup.new()
+		face_buttons[kind[0]] = {}
+		for entry: Dictionary in Assembler.face_pattern_list(kind[0]):
+			var button := _button(str(entry.label), set_face_pattern.bind(kind[0], str(entry.id)))
+			button.toggle_mode = true
+			button.button_group = group
+			if entry.has("color"): _add_chip(button, Color.html(str(entry.color)))
+			grid.add_child(button)
+			face_buttons[kind[0]][str(entry.id)] = button
+	var eyes_row := HBoxContainer.new()
+	face_box.add_child(eyes_row)
+	closed_button = _button("目を閉じる", func() -> void: set_eyes_closed(closed_button.button_pressed))
+	closed_button.toggle_mode = true
+	eyes_row.add_child(closed_button)
+	blink_check = CheckBox.new()
+	blink_check.text = "まばたき"
+	blink_check.button_pressed = auto_blink
+	blink_check.toggled.connect(set_auto_blink)
+	eyes_row.add_child(blink_check)
+
+	face_box.add_child(_heading("アニメーション"))
+	var clips := HBoxContainer.new()
+	face_box.add_child(clips)
+	for clip: Array in CLIPS: clips.add_child(_button(clip[1], play.bind(clip[0])))
+
+	face_box.add_child(_heading("表示"))
+	var view := HBoxContainer.new()
+	face_box.add_child(view)
+	view.add_child(_button("全身", set_framing.bind("full")))
+	view.add_child(_button("上半身", set_framing.bind("upper")))
+	view.add_child(_button("顔", set_framing.bind("face")))
+	view.add_child(_button("正面", face_front))
+	var turn := CheckBox.new()
+	turn.text = "回転"
+	turn.toggled.connect(func(on: bool) -> void: auto_turn = on)
+	view.add_child(turn)
+	face_box.add_child(_note("ドラッグで回転、ホイールでズーム"))
+
+
+## One scrolling column of the panel (left or right edge of the screen); returns its box.
+func _column(layer: CanvasLayer, right: bool) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.anchor_bottom = 1.0
+	if right:
+		panel.anchor_left = 1.0
+		panel.anchor_right = 1.0
+		panel.offset_left = -372
+		panel.offset_right = -12
+		panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	else:
+		panel.offset_left = 12
+	panel.offset_top = 12
+	panel.offset_bottom = -12
+	panel.custom_minimum_size = Vector2(360, 0)
+	layer.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for side in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + side, 10)
+	scroll.add_child(margin)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 6)
+	margin.add_child(column)
+	return column
 
 
 func _slider(parent: Control, key: String, text: String, low: float, high: float, step: float) -> void:
@@ -421,12 +533,39 @@ func _slider(parent: Control, key: String, text: String, low: float, high: float
 	value_labels[key] = value
 
 
+## The colour picker of a colour kind (eye_color), with face_patterns.json's colours as its
+## presets and the colour's "#rrggbb" beside it.
+func _eye_picker(kind: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	var picker := ColorPickerButton.new()
+	picker.edit_alpha = false
+	picker.custom_minimum_size = Vector2(0, 28)
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for entry: Dictionary in Assembler.face_pattern_list(kind):
+		if entry.has("color"): picker.get_picker().add_preset(Color.html(str(entry.color)))
+	picker.color_changed.connect(func(color: Color) -> void: if not _syncing: set_face_pattern(kind, "#" + color.to_html(false)))
+	row.add_child(picker)
+	var text := Label.new()
+	text.custom_minimum_size = Vector2(72, 0)
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(text)
+	eye_pickers[kind] = picker
+	eye_color_labels[kind] = text
+	return row
+
+
 ## A button for one skin tone, showing the colour beside its name.
 func _swatch(text: String, html: String) -> Button:
 	var button := _button(text, set_skin_tone.bind(html))
+	_add_chip(button, Color.html(html) if html != "" else Color(0.96, 0.83, 0.71))
+	return button
+
+
+## A small colour chip at the button's right end (the text moves left).
+func _add_chip(button: Button, color: Color) -> void:
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var chip := ColorRect.new()
-	chip.color = Color.html(html) if html != "" else Color(0.96, 0.83, 0.71)
+	chip.color = color
 	chip.custom_minimum_size = Vector2(14, 14)
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
@@ -435,7 +574,6 @@ func _swatch(text: String, html: String) -> Button:
 	chip.offset_top = -7
 	chip.offset_bottom = 7
 	button.add_child(chip)
-	return button
 
 
 func _heading(text: String) -> Label:
@@ -474,8 +612,28 @@ func _refresh() -> void:
 		sliders[key].value = values[key]
 	if skin_picker != null:
 		skin_picker.color = character.skin_color if character.has_skin_color() else Color(0.96, 0.83, 0.71)
+	var eyes_ok: bool = character.has_eyes()
+	for kind: String in eye_pickers:
+		var color: Color = character.get(kind)
+		eye_pickers[kind].color = color
+		eye_pickers[kind].disabled = not eyes_ok
+		# (A disabled ColorPickerButton looks the same: faded out instead.)
+		eye_pickers[kind].modulate.a = 0.35 if eye_pickers[kind].disabled else 1.0
+		eye_color_labels[kind].text = "#" + color.to_html(false)
 	_syncing = false
 	if skin_label != null: skin_label.text = skin_color_text() if character.has_skin_color() else "標準"
+	for kind: String in face_buttons:
+		var chosen: String = character.get_face_pattern(kind)
+		for id: String in face_buttons[kind]:
+			var button: Button = face_buttons[kind][id]
+			button.set_pressed_no_signal(id == chosen)
+			button.disabled = not eyes_ok
+	if closed_button != null:
+		closed_button.set_pressed_no_signal(character.eye_expression == "closed")
+		closed_button.disabled = not character.has_eyes()
+	if face_note != null:
+		face_note.text = "" if eyes_ok else "この頭は目の変更に未対応"
+		face_note.visible = not eyes_ok
 	value_labels["head_ratio"].text = "%.1f 頭身" % values.head_ratio
 	value_labels["height_scale"].text = "%.2f m" % character.standing_height_m()
 	for shape: Array in SHAPES: value_labels[shape[0]].text = "%d%%" % roundi(values[shape[0]] * 100.0)

@@ -28,6 +28,7 @@ func run() -> void:
 	DisplayServer.window_set_size(Vector2i(1280, 800))
 	root.size = Vector2i(1280, 800)
 	screen = (load(SCENE) as PackedScene).instantiate()
+	screen.auto_blink = false  # no blink in the shots
 	root.add_child(screen)
 	await create_timer(1.0).timeout
 	var character: Node3D = screen.character

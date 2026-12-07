@@ -128,6 +128,19 @@
       "open",
       "closed"
     ],
+    "layout": {
+      "eye_spacing": 0.004,
+      "eye_height": 0.003,
+      "eye_size": 0.15,
+      "eye_tilt_deg": 10.0,
+      "params": [
+        "eye_spacing",
+        "eye_height",
+        "eye_size",
+        "eye_tilt"
+      ],
+      "note": "extent at 1.0 (height-1.0 units; eye_size: the fraction, eye_tilt_deg: degrees); face shape keys eye_<p>_pos / eye_<p>_neg (0..1) are built at these extents"
+    },
     "textures": "eyes/<eye_set>/<expression>.png (RGBA, alpha = the eye) + <expression>_mask.png (R = iris)"
   },
   "coordinates": "Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)"
