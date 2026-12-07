@@ -50,6 +50,7 @@
     "floor_below_plate": 0.002,
     "under_skin": 0.0008
   },
+  "opening_scale": 1.0,
   "roll_deg": 12.0,
   "painted_texels": 35046,
   "sides": {
@@ -1047,6 +1048,180 @@
             ]
           ]
         }
+      }
+    }
+  },
+  "face_shape": {
+    "note": "shape keys <p>_pos / <p>_neg (0..1) of the face; per key and side the eye plate's offset at 1 (blender: head model space, godot: x, z, -y). Godot: plate origin += sum(w_k * offset_k)",
+    "params": [
+      "face_length",
+      "face_width",
+      "jaw_angle"
+    ],
+    "extent": {
+      "face_length": {
+        "pos": 0.08,
+        "neg": 0.08
+      },
+      "face_width": {
+        "pos": 0.08,
+        "neg": 0.08
+      },
+      "jaw_angle": {
+        "pos": 0.22,
+        "neg": 0.22
+      }
+    },
+    "eye_z": 0.93108,
+    "chin_z": 0.866,
+    "seam_reach": 0.02,
+    "eye_fade": 0.012,
+    "left": {
+      "face_length_pos": {
+        "blender": [
+          0.0,
+          0.0,
+          -0.0
+        ],
+        "godot": [
+          0.0,
+          -0.0,
+          -0.0
+        ]
+      },
+      "face_length_neg": {
+        "blender": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "face_width_pos": {
+        "blender": [
+          0.00177,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          0.00177,
+          0.0,
+          -0.0
+        ]
+      },
+      "face_width_neg": {
+        "blender": [
+          -0.00177,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          -0.00177,
+          0.0,
+          -0.0
+        ]
+      },
+      "jaw_angle_pos": {
+        "blender": [
+          -0.0,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          -0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "jaw_angle_neg": {
+        "blender": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      }
+    },
+    "right": {
+      "face_length_pos": {
+        "blender": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "face_length_neg": {
+        "blender": [
+          0.0,
+          0.0,
+          -0.0
+        ],
+        "godot": [
+          0.0,
+          -0.0,
+          -0.0
+        ]
+      },
+      "face_width_pos": {
+        "blender": [
+          -0.001712,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          -0.001712,
+          0.0,
+          -0.0
+        ]
+      },
+      "face_width_neg": {
+        "blender": [
+          0.001712,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          0.001712,
+          0.0,
+          -0.0
+        ]
+      },
+      "jaw_angle_pos": {
+        "blender": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "jaw_angle_neg": {
+        "blender": [
+          -0.0,
+          0.0,
+          0.0
+        ],
+        "godot": [
+          -0.0,
+          0.0,
+          -0.0
+        ]
       }
     }
   }

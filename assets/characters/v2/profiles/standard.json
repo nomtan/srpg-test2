@@ -112,6 +112,28 @@
     "male": "human_male_001",
     "female": "human_female_001"
   },
+  "face_shapes": {
+    "params": [
+      "face_length",
+      "face_width",
+      "jaw_angle"
+    ],
+    "extent": {
+      "face_length": {
+        "pos": 0.08,
+        "neg": 0.08
+      },
+      "face_width": {
+        "pos": 0.08,
+        "neg": 0.08
+      },
+      "jaw_angle": {
+        "pos": 0.22,
+        "neg": 0.22
+      }
+    },
+    "note": "face shape keys <p>_pos / <p>_neg (0..1), extents as scale factors: face_length about the eye line, face_width about the midline, jaw_angle the lower face across (+ sharper); the neck loop fixed, the eyes carried whole (eyes.json face_shape: the plate offsets)"
+  },
   "eyes": {
     "opening": {
       "a": 0.013,

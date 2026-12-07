@@ -21,6 +21,9 @@
   eye_type pattern with a layout (face_patterns.json), with the plates moved as the Godot assembler moves them:
   the plate inside the opening clear of the face, its rim hidden from the front, its middle seen, and no face
   of the eye area turned over or thinned to a sliver (the rim seen aside is reported).
+- The face contour (face_length / face_width / jaw_angle, <p>_pos / _neg): every key at 1 leaves the neck loop
+  in place, moves the eye regions by exactly the plate offset of eyes.json "face_shape", turns no face over,
+  and alone and with every eye_type pattern keeps the eye plates as the eye layout check does.
 """
 import json
 import sys
@@ -38,6 +41,7 @@ GAP_TOLERANCE = 1e-4   # 0.1 mm at height 1.0
 # The eye layout: no face of the eye area thinner than this (the built faces have slivers of ~2 degrees).
 SLIVER_DEG = .5
 BODIES = ('base_standard_male_001', 'base_standard_female_001')
+FACE_SHAPE_PREFIXES = ('face_length', 'face_width', 'jaw_angle')
 failures = []
 
 
@@ -346,7 +350,7 @@ class LayoutProbe:
 
     def set(self, weights):
         for block in self.keys:
-            if block.name.startswith('eye_'):
+            if block.name.startswith('eye_') or block.name.startswith(FACE_SHAPE_PREFIXES):
                 block.value = weights.get(block.name, 0.0)
         bpy.context.view_layer.update()
 
@@ -386,6 +390,9 @@ class LayoutProbe:
             t0 = plate_matrix(data['transform_blender'])
             m = np.eye(4)
             for key, w in weights.items():
+                if key.startswith(FACE_SHAPE_PREFIXES):
+                    m[:3, 3] += w * np.array(eyes['face_shape'][side][key]['blender'])
+                    continue
                 m += w * (plate_matrix(eyes['layout'][side][key]['transform_blender']) @ np.linalg.inv(t0) - np.eye(4))
             full = m @ t0
             local = np.array([v.co[:] for v in self.plates[eyes['plate']['mesh'][side]].data.vertices])
@@ -462,6 +469,60 @@ def check_eye_layout(face_id, face, eyes):
     probe.remove()
 
 
+def check_face_shapes(face_id, face, eyes, neck):
+    """The face contour keys: the neck loop fixed, the eye regions carried by the plate offset, no face turned
+    over (whole head), and the plates kept as in the eye layout check, alone and with each eye_type pattern."""
+    keys = face.data.shape_keys.key_blocks
+    data = eyes.get('face_shape')
+    names = [f'{p}_{s}' for p in FACE_SHAPE_PREFIXES for s in ('pos', 'neg')]
+    missing = [n for n in names if n not in keys]
+    check(data is not None and not missing, f'face {face_id}: contour shape keys and eyes.json face_shape (missing: {missing})')
+    if data is None or missing:
+        return
+    basis = np.array([v.co[:] for v in face.data.shape_keys.reference_key.data])
+    rebuilt = np.zeros(len(basis), bool)
+    for block in keys:
+        if block.name.startswith('eye_'):
+            rebuilt |= np.linalg.norm(np.array([v.co[:] for v in block.data]) - basis, axis=1) > 1e-6
+    loop = [i for i in loop_indices(face, neck) if i >= 0]
+    face.data.calc_loop_triangles()
+    tris = np.array([t.vertices[:] for t in face.data.loop_triangles])
+
+    def normals(co):
+        p = co[tris]
+        return np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+
+    n0 = normals(basis)
+    worst_loop, worst_eye, flipped, largest = 0.0, 0.0, 0, 0.0
+    for name in names:
+        co = np.array([v.co[:] for v in keys[name].data])
+        move = co - basis
+        worst_loop = max(worst_loop, float(np.linalg.norm(move[loop], axis=1).max()))
+        largest = max(largest, float(np.linalg.norm(move, axis=1).max()))
+        for side, sign in (('left', 1), ('right', -1)):
+            part = rebuilt & (np.sign(basis[:, 0]) == sign)
+            worst_eye = max(worst_eye, float(np.abs(move[part] - np.array(data[side][name]['blender'])).max()))
+        flipped += int(np.sum(np.sum(normals(co) * n0, 1) <= 0))
+    check(worst_loop < 1e-6 and worst_eye < 1e-5 and flipped == 0,
+          f'face {face_id}: contour keys keep the neck loop ({worst_loop * 1000:.4f} mm) and carry the eyes by the plate '
+          f'offset ({worst_eye * 1000:.4f} mm off), {flipped} faces turned over (largest move {largest * 1000:.2f} mm)')
+    probe = LayoutProbe(face, eyes)
+    patterns = [(label, values) for label, values in layout_cases(eyes) if label.startswith('pattern')]
+    failed, count = [], 0
+    for name in names:
+        for label, values in [('alone', {})] + patterns:
+            r = probe.measure(dict(layout_weights(values), **{name: 1.0}))
+            count += 1
+            ok = r['gap'] > 1e-4 and r['front'] == 0 and r['hidden'] == 0 and r['flipped'] == 0 and r['angle'] > SLIVER_DEG
+            line = (f'{name} {label}: opening clear by {r["gap"] * 1000:.2f} mm, rim in view front {r["front"]} / aside '
+                    f'{r["aside"]}, middle hidden {r["hidden"]}, flipped {r["flipped"]}, smallest angle {r["angle"]:.1f} deg')
+            print(f'  contour {face_id} {line}')
+            if not ok:
+                failed.append(line)
+    check(not failed, f'face {face_id}: eye plates with the contour keys in {count} cases' + ''.join('\n    FAILED ' + f for f in failed))
+    probe.remove()
+
+
 def main():
     profile = json.loads((V2 / 'profiles/standard.json').read_text(encoding='utf-8'))
     neck = profile['neck_cut']
@@ -503,6 +564,7 @@ def main():
     for face_id, eyes in faces.items():
         check_eyes(face_id, heads[face_id][1], eyes, profile)
         check_eye_layout(face_id, heads[face_id][1], eyes)
+        check_face_shapes(face_id, heads[face_id][1], eyes, neck)
     head_bone = profile['head_scale_pivot_bone']
     neck_bone = profile['neck_bone']
     reference_rest = bones

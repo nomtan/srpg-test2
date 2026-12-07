@@ -4,7 +4,8 @@ extends Node3D
 ## shape keys slim / bulky / muscle), neck thickness (shape key neck_thin on body and head), skin tone
 ## (character_toon.gdshader's skin recolor) and the face: the eye type, picked from the patterns of
 ## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes' colour, any
-## colour from a colour picker (the file's colours are its presets). Two panels: the body on the left, the face and the view on the right.
+## colour from a colour picker (the file's colours are its presets), and the contour (the face base's shape
+## keys face_length / face_width / jaw_angle, -1..1). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
@@ -46,6 +47,8 @@ const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_co
 ## The face pattern kinds shown, in order: kind, heading, columns.
 ## kind, label, button columns
 const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_color", "目の色", 3]]
+## The contour sliders (-1..1; Assembler.FACE_SHAPE_PARAMS): key, label.
+const FACE_SHAPES := [["face_length", "縦幅"], ["face_width", "横幅"], ["jaw_angle", "顎の角度"]]
 
 var character: Node3D
 var turntable: Node3D
@@ -64,6 +67,7 @@ var face_buttons := {}
 var eye_pickers := {}
 var eye_color_labels := {}
 var face_note: Label
+var contour_note: Label
 var closed_button: Button
 var blink_check: CheckBox
 var auto_blink := true
@@ -120,6 +124,9 @@ func recipe() -> Dictionary:
 	for shape: Array in SHAPES: shapes[shape[0]] = snappedf(character.get_body_shape(shape[0]), 0.01)
 	var face := {}
 	for kind: Array in FACE_KINDS: face[kind[0]] = character.get_face_pattern(kind[0])
+	var contour := {}
+	for shape: Array in FACE_SHAPES: contour[shape[0]] = snappedf(character.get_face_shape(shape[0]), 0.01)
+	face["contour"] = contour
 	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face}
@@ -136,6 +143,9 @@ func default_face() -> Dictionary:
 	var face := {}
 	var defaults: Dictionary = Assembler.load_face_patterns().get("defaults", {})
 	for kind: Array in FACE_KINDS: face[kind[0]] = str(defaults.get(kind[0], ""))
+	var contour := {}
+	for shape: Array in FACE_SHAPES: contour[shape[0]] = 0.0
+	face["contour"] = contour
 	return face
 
 
@@ -162,6 +172,9 @@ func apply_recipe(data: Dictionary) -> void:
 	if data.get("face") is Dictionary:
 		for kind: Array in FACE_KINDS:
 			if data.face.has(kind[0]): character.set_face_pattern(kind[0], str(data.face[kind[0]]))
+		if data.face.get("contour") is Dictionary:
+			for shape: Array in FACE_SHAPES:
+				character.set_face_shape(shape[0], clampf(float(data.face.contour.get(shape[0], 0.0)), -1.0, 1.0))
 	_refresh()
 
 
@@ -242,7 +255,9 @@ func set_value(key: String, value: float) -> void:
 		"head_ratio": character.set_head_ratio(value)
 		"height_scale": character.set_height_scale(value)
 		"neck_thin": character.set_neck_thin(value)
-		_: character.set_body_shape(key, value)
+		_:
+			if key in Assembler.FACE_SHAPE_PARAMS: character.set_face_shape(key, value)
+			else: character.set_body_shape(key, value)
 	_refresh()
 
 
@@ -257,6 +272,9 @@ func randomize_recipe() -> void:
 	for kind: Array in FACE_KINDS:
 		var entries: Array = Assembler.face_pattern_list(kind[0])
 		if not entries.is_empty(): face[kind[0]] = str(entries.pick_random().id)
+	var contour := {}
+	for shape: Array in FACE_SHAPES: contour[shape[0]] = snappedf(randf_range(-0.6, 0.6), 0.01)
+	face["contour"] = contour
 	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
 
 
@@ -460,6 +478,14 @@ func _build_ui() -> void:
 	blink_check.button_pressed = auto_blink
 	blink_check.toggled.connect(set_auto_blink)
 	eyes_row.add_child(blink_check)
+	var contour_label := Label.new()
+	contour_label.text = "輪郭"
+	face_box.add_child(contour_label)
+	for shape: Array in FACE_SHAPES:
+		_slider(face_box, shape[0], shape[1], -1.0, 1.0, 0.01)
+	contour_note = _note("縦幅・横幅：＋で大きく ／ 顎の角度：＋でシャープ、−で角ばる")
+	contour_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	face_box.add_child(contour_note)
 
 	face_box.add_child(_heading("アニメーション"))
 	var clips := HBoxContainer.new()
@@ -608,6 +634,7 @@ func _refresh() -> void:
 	var values := {"head_ratio": character.current_ratio(), "height_scale": character.height_scale,
 		"neck_thin": character.neck_thin}
 	for shape: Array in SHAPES: values[shape[0]] = character.get_body_shape(shape[0])
+	for shape: Array in FACE_SHAPES: values[shape[0]] = character.get_face_shape(shape[0])
 	for key: String in sliders:
 		sliders[key].value = values[key]
 	if skin_picker != null:
@@ -638,4 +665,8 @@ func _refresh() -> void:
 	value_labels["height_scale"].text = "%.2f m" % character.standing_height_m()
 	for shape: Array in SHAPES: value_labels[shape[0]].text = "%d%%" % roundi(values[shape[0]] * 100.0)
 	value_labels["neck_thin"].text = "%d%%" % roundi(values.neck_thin * 100.0)
+	var contour_ok: bool = character.has_face_shape()
+	for shape: Array in FACE_SHAPES:
+		value_labels[shape[0]].text = "%+d" % roundi(values[shape[0]] * 100.0) if contour_ok else "－"
+		sliders[shape[0]].editable = contour_ok
 	info.text = "身長 %.2f m ／ %.1f 頭身 ／ 頭の拡大率 %.2f" % [character.standing_height_m(), character.current_ratio(), character.head_scale]

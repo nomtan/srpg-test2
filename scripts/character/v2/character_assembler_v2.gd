@@ -17,6 +17,10 @@ extends "res://scripts/character/rigged_character.gd"
 ## layout shape keys (eye_<p>_pos / _neg) move the cavities, and each plate's Skin bind moves the plate with
 ## the same linear mix (eyes.json "layout"), so the plate meshes stay shared.
 ##
+## The face contour (set_face_shape: face_length, face_width, jaw_angle, -1..1): the face base's shape keys
+## <p>_pos / _neg. They carry the eye regions whole, so the plates follow with a translation (eyes.json
+## "face_shape"), added to the eye layout's move. The neck's loop never moves.
+##
 ## Everything rigged_character.gd does applies: the flat toon material on both parts, the forearm twist,
 ## looping idle / walk / run, play_animation.
 
@@ -34,6 +38,8 @@ const FACE_PATTERNS_PATH := "res://assets/characters/v2/face_patterns.json"
 const EYE_LAYOUT_PARAMS := ["eye_spacing", "eye_height", "eye_size", "eye_tilt"]
 ## The pattern kinds that may move the eyes (their "layout" values are summed).
 const EYE_LAYOUT_KINDS := ["eye_type"]
+## The face contour parameters (profile face_shapes gives their extents at 1.0).
+const FACE_SHAPE_PARAMS := ["face_length", "face_width", "jaw_angle"]
 
 signal head_changed(head_id: String)
 
@@ -85,6 +91,8 @@ var _blink_serial := 0
 var _blink_wait := 0.0
 ## The eye layout in use (-1..1 per parameter, from face_patterns).
 var eye_layout := {}
+## The face contour in use (-1..1 per parameter of FACE_SHAPE_PARAMS). Kept across head swaps.
+var face_shape := {}
 ## Per eye plate: its rest placement T0 (eyes.json transform_godot) and the head bone's rest inverse.
 var _plate_rest := {}
 ## Plate meshes by face and side: the same for every character with that face (the layout moves the bind).
@@ -198,6 +206,7 @@ func set_head(id: String) -> void:
 	head_id = id
 	_build_eyes()
 	_apply_neck_thin()
+	_apply_face_shape()
 	if is_node_ready():
 		_apply_flat_toon()
 		_own_materials.clear()  # the shared materials are back on every surface
@@ -558,16 +567,29 @@ func set_eye_layout(values: Dictionary) -> void:
 
 func _apply_eye_layout() -> void:
 	if not has_eye_layout(): return
-	var weights := {}
-	for param: String in EYE_LAYOUT_PARAMS:
-		var value := float(eye_layout.get(param, 0.0))
-		weights[param + "_pos"] = maxf(value, 0.0)
-		weights[param + "_neg"] = maxf(-value, 0.0)
+	var weights := _signed_weights(EYE_LAYOUT_PARAMS, eye_layout)
 	for key: String in weights:
 		var index := head_mesh.find_blend_shape_by_name(key)
 		if index >= 0: head_mesh.set_blend_shape_value(index, weights[key])
-	# The plate: M = I + sum(w_k * (T_k * T0^-1 - I)), the shape keys' own linear mix, put into the bind
-	# (vertex -> head bone: bind * v, with the plate vertices already in head model space).
+	_update_plates()
+
+
+## The shape key weights of signed values (-1..1 per parameter): <p>_pos / <p>_neg, 0..1.
+static func _signed_weights(params: Array, values: Dictionary) -> Dictionary:
+	var weights := {}
+	for param: String in params:
+		var value := float(values.get(param, 0.0))
+		weights[param + "_pos"] = maxf(value, 0.0)
+		weights[param + "_neg"] = maxf(-value, 0.0)
+	return weights
+
+
+## Moves each plate with the face's shape keys: M = I + sum(w_k * (T_k * T0^-1 - I)) for the eye layout keys
+## (their own linear mix), plus sum(w_k * offset_k) for the contour keys (a translation each), put into the
+## bind (vertex -> head bone: bind * v, with the plate vertices already in head model space).
+func _update_plates() -> void:
+	var layout := _signed_weights(EYE_LAYOUT_PARAMS, eye_layout) if has_eye_layout() else {}
+	var contour := _signed_weights(FACE_SHAPE_PARAMS, face_shape) if has_face_shape() else {}
 	for plate in eye_meshes:
 		var side := "left" if plate.name == "EyeLeft" else "right"
 		var rest: Dictionary = _plate_rest[side]
@@ -576,12 +598,47 @@ func _apply_eye_layout() -> void:
 		var y := Vector3.UP
 		var z := Vector3.BACK
 		var origin := Vector3.ZERO
-		for key: String in weights:
-			var w: float = weights[key]
+		for key: String in layout:
+			var w: float = layout[key]
 			if w == 0.0: continue
 			var d := _transform_from(eyes["layout"][side][key]["transform_godot"]) * t0_inverse
 			x += w * (d.basis.x - Vector3.RIGHT)
 			y += w * (d.basis.y - Vector3.UP)
 			z += w * (d.basis.z - Vector3.BACK)
 			origin += w * d.origin
+		for key: String in contour:
+			var w: float = contour[key]
+			if w == 0.0: continue
+			var offset: Array = eyes["face_shape"][side][key]["godot"]
+			origin += w * Vector3(offset[0], offset[1], offset[2])
 		plate.skin.set_bind_pose(0, (rest.rest_inverse as Transform3D) * Transform3D(Basis(x, y, z), origin))
+
+
+# --- The face contour ------------------------------------------------------------------------------
+
+## Whether this head can change its contour (a face base built with the contour shape keys).
+func has_face_shape() -> bool:
+	return head_mesh != null and head_mesh.find_blend_shape_by_name("face_width_pos") >= 0 and (not has_eyes() or eyes.has("face_shape"))
+
+
+## Sets one contour parameter (-1..1; FACE_SHAPE_PARAMS). Kept on a head without the keys, and applied when
+## one comes.
+func set_face_shape(param: String, value: float) -> void:
+	if not param in FACE_SHAPE_PARAMS:
+		push_warning("v2 face shape unknown: " + param)
+		return
+	face_shape[param] = clampf(value, -1.0, 1.0)
+	_apply_face_shape()
+
+
+func get_face_shape(param: String) -> float:
+	return float(face_shape.get(param, 0.0))
+
+
+func _apply_face_shape() -> void:
+	if not has_face_shape(): return
+	var weights := _signed_weights(FACE_SHAPE_PARAMS, face_shape)
+	for key: String in weights:
+		var index := head_mesh.find_blend_shape_by_name(key)
+		if index >= 0: head_mesh.set_blend_shape_value(index, weights[key])
+	_update_plates()

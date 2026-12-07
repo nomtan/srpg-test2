@@ -757,6 +757,102 @@ def neck_thin_key(obj, neck, loop, reach):
           f'{radius.min():.4f}-{radius.max():.4f}')
 
 
+# The face contour (character-creator-design-v1.md): every face base carries the shape keys <p>_pos / <p>_neg
+# (0..1) of three contour parameters (-1..1 in the editor), at these extents (pos, neg; scale factors):
+#   face_length  the head scaled up / down about the eye line (+ longer: the chin down and the crown up)
+#   face_width   the head scaled across about the midline (+ wider)
+#   jaw_angle    the lower face drawn in across, more toward the chin (+ sharper, a V line; - squarer, the
+#                jaw's corners out). The move is proportional to x, so the chin's middle stays.
+# The neck's loop never moves (the move fades out over FACE_SHAPE_SEAM_REACH from it, so any body still
+# fits), and the eyes are carried whole: the vertices the eye layout keys move (the rebuilt cavities and
+# lids) take the eye centre's own move, easing back into the field over FACE_SHAPE_EYE_FADE, so the cavity
+# keeps its shape and the plate follows with a translation (eyes.json "face_shape": per key and side the
+# plate's offset at 1, Blender and Godot axes).
+FACE_SHAPES = {'face_length': (.08, .08), 'face_width': (.08, .08), 'jaw_angle': (.22, .22)}
+FACE_SHAPE_SEAM_REACH = .02
+FACE_SHAPE_EYE_FADE = .012
+# jaw_angle: the taper starts JAW_TAPER[0] under the eye line and is full JAW_TAPER[1] above the chin; it
+# holds in front of the neck's back (JAW_FRONT: from neck centre y + [0], full [1] further forward).
+JAW_TAPER = (.025, .01)
+JAW_FRONT = (.005, .02)
+
+
+def face_shape_field(param, value, co, eye_z, chin_z, neck):
+    """The contour move of one parameter at `value` (a signed scale factor) at the points co."""
+    d = np.zeros_like(co)
+    if param == 'face_length':
+        d[:, 2] = value * (co[:, 2] - eye_z)
+    elif param == 'face_width':
+        d[:, 0] = value * co[:, 0]
+    else:
+        top = eye_z - JAW_TAPER[0]
+        t = brc.smoothstep(top - co[:, 2], 0, top - (chin_z + JAW_TAPER[1]))
+        front = brc.smoothstep(neck['centre'][1] + JAW_FRONT[0] - co[:, 1], 0, JAW_FRONT[1])
+        d[:, 0] = -value * co[:, 0] * t * front
+    return d
+
+
+def face_shape_keys(obj, neck, loop, eyes, chin_z):
+    """Adds the contour shape keys (after the eye layout keys, whose moved vertices mark the eye regions).
+    Returns eyes.json "face_shape"."""
+    keys = obj.data.shape_keys.key_blocks
+    co = vertex_co(obj)
+    basis = np.array([v.co[:] for v in keys['Basis'].data])
+    rebuilt = np.zeros(len(co), bool)
+    for block in keys:
+        if block.name.startswith('eye_'):
+            rebuilt |= np.linalg.norm(np.array([v.co[:] for v in block.data]) - basis, axis=1) > 1e-7
+    assert rebuilt.any(), f'{obj.name}: no eye layout keys to find the eye regions by'
+    # The seam: distance to the loop's circle (not to its 32 points, ~7 mm apart: between them a vertex just
+    # above the loop would still move and could cross it).
+    radial = np.linalg.norm(co[:, :2] - np.array(neck['centre']), axis=1) - neck['radius']
+    seam = brc.smoothstep(np.hypot(radial, co[:, 2] - neck['z']), 0, FACE_SHAPE_SEAM_REACH)
+    # Per eye: its centre, and how wholly each vertex is carried with it (1 on its rebuilt region).
+    sides = {}
+    for side, sign in (('left', 1), ('right', -1)):
+        part = np.nonzero(rebuilt & (np.sign(co[:, 0]) == sign))[0]
+        tree = KDTree(len(part))
+        for i, index in enumerate(part):
+            tree.insert(co[index], i)
+        tree.balance()
+        carry = 1 - brc.smoothstep(np.array([tree.find(p)[2] for p in co]), 0, FACE_SHAPE_EYE_FADE)
+        sides[side] = (np.array(eyes['sides'][side]['centre']), carry)
+    eye_z = float(np.mean([centre[2] for centre, _ in sides.values()]))
+    # Where the two eyes' fades meet (his inner corners lie close to the nose), an eye's own region wins:
+    # carried in all by 1 - (1 - cL)(1 - cR), shared in the ratio cL (1 - cR) : cR (1 - cL).
+    (_, c_left), (_, c_right) = sides['left'], sides['right']
+    total = 1 - (1 - c_left) * (1 - c_right)
+    split = {'left': c_left * (1 - c_right), 'right': c_right * (1 - c_left)}
+    norm = np.maximum(split['left'] + split['right'], 1e-9)
+    sides = {side: (centre, total * split[side] / norm) for side, (centre, _) in sides.items()}
+    out = {'note': 'shape keys <p>_pos / <p>_neg (0..1) of the face; per key and side the eye plate\'s offset at 1 '
+                   '(blender: head model space, godot: x, z, -y). Godot: plate origin += sum(w_k * offset_k)',
+           'params': list(FACE_SHAPES), 'extent': {p: {'pos': e[0], 'neg': e[1]} for p, e in FACE_SHAPES.items()},
+           'eye_z': round(eye_z, 5), 'chin_z': chin_z, 'seam_reach': FACE_SHAPE_SEAM_REACH, 'eye_fade': FACE_SHAPE_EYE_FADE,
+           'left': {}, 'right': {}}
+    for param, (pos, neg) in FACE_SHAPES.items():
+        for suffix, value in (('pos', pos), ('neg', -neg)):
+            key = f'{param}_{suffix}'
+            field = face_shape_field(param, value, co, eye_z, chin_z, neck) * seam[:, None]
+            moved = field * (1 - total)[:, None]
+            for side, (centre, carry) in sides.items():
+                offset = face_shape_field(param, value, centre[None], eye_z, chin_z, neck)[0]
+                moved += carry[:, None] * offset
+                out[side][key] = {'blender': [round(float(v), 6) for v in offset],
+                                  'godot': [round(float(v), 6) for v in (offset[0], offset[2], -offset[1])]}
+            moved[loop] = 0
+            block = obj.shape_key_add(name=key, from_mix=False)
+            block.value = 0.0
+            block.data.foreach_set('co', (co + moved).ravel())
+            size = np.linalg.norm(moved, axis=1)
+            eye_err = max(float(np.abs(moved[rebuilt & (np.sign(co[:, 0]) == s)] -
+                                       np.array(out[side][key]['blender'])).max())
+                          for side, s in (('left', 1), ('right', -1)))
+            print(f'Shape key {key} on {obj.name}: largest move {size.max() * 1000:.2f} mm, loop moved '
+                  f'{size[loop].max() * 1000:.3f} mm, eye regions off their plate offset by {eye_err * 1000:.4f} mm')
+    return out
+
+
 def skin_to(obj, rig):
     obj.parent = rig
     obj.matrix_parent_inverse = Matrix.Identity(4)
@@ -892,6 +988,7 @@ def build_base():
     seam_normals(head, neck, head_loop)
     neck_thin_key(head, neck, head_loop, NECK_THIN_REACH['head'])
     v2_eyes.add_layout_keys(head)
+    eyes['face_shape'] = face_shape_keys(head, neck, head_loop, eyes, chin)
     for part in (body, head):
         skin_to(part, rig)
 
@@ -919,6 +1016,10 @@ def build_base():
         'neck_thin': {'shape_key': 'neck_thin', 'radius': NECK_THIN_RADIUS, 'reach': NECK_THIN_REACH,
                       'note': 'on every body and head; the head takes the body value so the seam stays shared'},
         'faces': {'male': MALE_FACE, 'female': FEMALE_FACE},
+        'face_shapes': {'params': list(FACE_SHAPES), 'extent': {p: {'pos': e[0], 'neg': e[1]} for p, e in FACE_SHAPES.items()},
+                        'note': 'face shape keys <p>_pos / <p>_neg (0..1), extents as scale factors: face_length about '
+                                'the eye line, face_width about the midline, jaw_angle the lower face across (+ sharper); '
+                                'the neck loop fixed, the eyes carried whole (eyes.json face_shape: the plate offsets)'},
         'eyes': {'opening': v2_eyes.OPENING, 'plate_extent': v2_eyes.PLATE_EXTENT, 'plate_bend': v2_eyes.PLATE_BEND,
                  'plate': rel(OUT / 'eyes/eye_plate.glb'), 'texture_size': list(v2_eyes.TEXTURE_SIZE),
                  'expressions': ['open', 'closed'],
@@ -980,6 +1081,7 @@ def build_head(head_id, profile):
     neck_thin_key(head, neck, loop_indices, NECK_THIN_REACH['head'])
     if face_id:
         v2_eyes.add_layout_keys(head)
+        eyes['face_shape'] = face_shape_keys(head, neck, loop_indices, eyes, profile['body_chin_z'])
     skin_to(head, rig)
     rename_bones(rig)
     rig.data.name = 'standard_v1'
