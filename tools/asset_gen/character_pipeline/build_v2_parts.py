@@ -9,8 +9,8 @@ Outputs (assets/characters/v2/):
   rigs/standard_v1.glb                   the standard skeleton (rest pose fixed) + the whole base mesh, skinned
   body/base_standard_male_001/model.glb  the base body below the neck cut, skinned, idle / walk / run
   body/base_standard_female_001/...      the female base body, fitted onto the same skeleton (FEMALE)
-  face/human_{male,female}_001/          the face bases (the base bodies' heads with eye cavities, v2_eyes.py):
-                                         model.glb, normalization.json, eyes.json
+  face/human_{male,female}_001/          the face bases (the female base body's head with eye cavities, v2_eyes.py;
+                                         the male face is the same head): model.glb, normalization.json, eyes.json
   eyes/eye_plate.glb, eyes/placeholder_{male,female}/   the eye plates and the placeholder eye textures
   eyes/types/<id>/<sex>/                 the eye types' textures per sex (v2_eyes.EYE_TYPES; --only eye_types)
   head/<id>/model.glb                    a head of a whole character (1D) above the neck cut, Neck / Head only
@@ -334,6 +334,9 @@ FEMALE = {'neck_lift': (.80, .843), 'lift': NECK_CUT_Z - .843,
 # Her head, cut from the unfitted source like the 1D heads (`source`: not a tripo/characters file), is the
 # female face base (`face`: written to face/<id> with its eye cavities).
 HEADS[FEMALE_ID] = {'source': FEMALE_SOURCE, 'cut': .843, 'chin': .853, 'neck': (0, .02), 'face': FEMALE_FACE}
+# The male face base is her head too (2026-12-08: his own head, cut from the male base body, came out flat with
+# small eyes). It differs only in eyes.json: the eye set and the lashes' default length (v2_eyes.LASH_DEFAULT).
+HEADS[MALE_FACE] = dict(HEADS[FEMALE_ID], face=MALE_FACE)
 
 
 # --- Helpers ----------------------------------------------------------------------------------
@@ -912,11 +915,16 @@ def write_face(face_id, head, rig, normalization_data, eyes):
     write_json(OUT / f'face/{face_id}/normalization.json', dict(normalization_data, part='face', id=face_id))
     write_json(OUT / f'face/{face_id}/eyes.json', dict(
         {'standard': STANDARD, 'version': PROFILE_VERSION, 'profile': PROFILE_ID, 'face': face_id,
-         'eye_set': EYE_SETS[face_id], 'sex': 'female' if face_id == FEMALE_FACE else 'male', 'plate': rel(OUT / 'eyes/eye_plate.glb'),
+         'eye_set': EYE_SETS[face_id], 'sex': face_sex(face_id), 'lash_length': v2_eyes.LASH_DEFAULT[face_sex(face_id)],
+         'plate': rel(OUT / 'eyes/eye_plate.glb'),
          'coordinates': 'centre / normal / transform_blender: Blender Z-up head model space (faces -Y); '
                         'transform_godot: the same in glTF / Godot axes (x, z, -y). transform_*: plate mesh -> head, '
                         'columns = the plate\'s local X, Y, Z (scaled by opening.a), origin = the plate\'s centre',
          'tool': 'tools/asset_gen/character_pipeline/build_v2_parts.py (v2_eyes.py)'}, **eyes))
+
+
+def face_sex(face_id):
+    return 'female' if face_id == FEMALE_FACE else 'male'
 
 
 def write_json(path, data):
@@ -975,22 +983,14 @@ def build_base():
     brc.create_animations(rig, mesh, feet, CLIPS)
     rig['looping_clips'] = [name for name, *_ in CLIPS]
 
+    # The head above the cut is not a part: the male face base is cut from the female body (HEADS[MALE_FACE]).
     body = cut_part(mesh, NECK_CUT_Z, 'below', 'Body')
-    head = cut_part(mesh, NECK_CUT_Z, 'above', 'Face_' + MALE_FACE)
-    eyes = v2_eyes.make_eyes(head, MALE_FACE)
     body_loop = snap_neck(body, NECK_CUT_Z, neck, neck['centre'], BASE_ADAPT)
-    head_loop = snap_neck(head, NECK_CUT_Z, neck, neck['centre'], BASE_ADAPT)
     body_weights(body, neck, body_loop)
-    head_weights(head, neck, head_loop)
     seam_normals(body, neck, body_loop)
     body_shape_keys(body, neck, body_loop)
     neck_thin_key(body, neck, body_loop, NECK_THIN_REACH['body'])
-    seam_normals(head, neck, head_loop)
-    neck_thin_key(head, neck, head_loop, NECK_THIN_REACH['head'])
-    v2_eyes.add_layout_keys(head)
-    eyes['face_shape'] = face_shape_keys(head, neck, head_loop, eyes, chin)
-    for part in (body, head):
-        skin_to(part, rig)
+    skin_to(body, rig)
 
     rename_bones(rig)
     rig.data.name = 'standard_v1'
@@ -1023,18 +1023,19 @@ def build_base():
         'eyes': {'opening': v2_eyes.OPENING, 'plate_extent': v2_eyes.PLATE_EXTENT, 'plate_bend': v2_eyes.PLATE_BEND,
                  'plate': rel(OUT / 'eyes/eye_plate.glb'), 'texture_size': list(v2_eyes.TEXTURE_SIZE),
                  'expressions': ['open', 'closed'],
+                 'lash_length': {'default': v2_eyes.LASH_DEFAULT, 'levels': v2_eyes.LASH_LEVELS,
+                                 'note': 'mask G: the lash length (0..1) from which a texel is lash (1: never); '
+                                         'the shader draws lash_color where lash_length >= G'},
                  'layout': dict(v2_eyes.LAYOUT, params=list(v2_eyes.LAYOUT_PARAMS),
                                 note='extent at 1.0 (height-1.0 units; eye_size: the fraction, eye_tilt_deg: degrees); '
                                      'face shape keys eye_<p>_pos / eye_<p>_neg (0..1) are built at these extents'),
-                 'textures': 'eyes/<eye_set>/<expression>.png (RGBA, alpha = the eye) + <expression>_mask.png (R = iris)'},
+                 'textures': 'eyes/<eye_set>/<expression>.png (RGBA, alpha = the eye) + <expression>_mask.png '
+                             '(R = iris, G = lash length threshold)'},
         'coordinates': 'Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)',
     }
     write_json(OUT / 'profiles/standard.json', profile)
     write_json(OUT / f'body/{BASE_ID}/normalization.json',
                normalization('body', BASE_ID, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0]))
-    write_face(MALE_FACE, head, rig,
-               normalization('face', MALE_FACE, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0],
-                             {'sex': 'male', 'chin_z': chin, 'top_z': top, 'height': round(top - chin, 3)}), eyes)
     return profile
 
 
@@ -1092,7 +1093,7 @@ def build_head(head_id, profile):
                           'chin_z': profile['body_chin_z'], 'top_z': round(scale * top + offset[2], 4),
                           'height': reference['height']})
     if face_id:
-        write_face(face_id, head, rig, dict(data, sex='female' if face_id == FEMALE_FACE else 'male'), eyes)
+        write_face(face_id, head, rig, dict(data, sex=face_sex(face_id)), eyes)
         return
     export_glb(OUT / f'head/{head_id}/model.glb', rig, head, False)
     write_json(OUT / f'head/{head_id}/normalization.json', data)
@@ -1176,22 +1177,20 @@ def build_eyes():
         for name, (rgba, mask) in v2_eyes.eye_textures(sex).items():
             folder = OUT / f'eyes/placeholder_{sex}'
             v2_eyes.save_png(folder / f'{name}.png', rgba)
-            grey = np.concatenate([np.repeat(mask[..., None], 3, -1), np.ones(mask.shape + (1,))], -1)
-            v2_eyes.save_png(folder / f'{name}_mask.png', grey)
+            v2_eyes.save_png(folder / f'{name}_mask.png', v2_eyes.mask_rgba(mask))
             print('V2_TEXTURE', rel(folder / f'{name}.png'), rel(folder / f'{name}_mask.png'))
 
 
 def build_eye_types():
-    """The eye types' textures (eyes/types/<id>/<sex>/, face_patterns.json "eye_type"): one set per sex (the
-    female sets with lashes), the same for every face of that sex. The placeholder sets (the "standard" type of
+    """The eye types' textures (eyes/types/<id>/<sex>/, face_patterns.json "eye_type"): one set per sex (alike:
+    the lashes are drawn by the shader at the character's lash_length), the same for every face of that sex. The placeholder sets (the "standard" type of
     each face) are built by build_eyes."""
     for kind in v2_eyes.EYE_TYPES:
         for sex in v2_eyes.SEXES:
             folder = OUT / f'eyes/types/{kind}/{sex}'
             for name, (rgba, mask) in v2_eyes.type_textures(kind, sex).items():
                 v2_eyes.save_png(folder / f'{name}.png', rgba)
-                grey = np.concatenate([np.repeat(mask[..., None], 3, -1), np.ones(mask.shape + (1,))], -1)
-                v2_eyes.save_png(folder / f'{name}_mask.png', grey)
+                v2_eyes.save_png(folder / f'{name}_mask.png', v2_eyes.mask_rgba(mask))
                 print('V2_TEXTURE', rel(folder / f'{name}.png'), rel(folder / f'{name}_mask.png'))
 
 

@@ -10,6 +10,8 @@ extends "res://scripts/character/rigged_character.gd"
 ## plates (eyes/eye_plate.glb, placed by its eyes.json), skinned to the head bone alone so they follow the
 ## head and its scale exactly as the face does; eye_color tints their iris, eye_expression picks the
 ## texture (open / closed), blink() closes them for a moment, and auto_blink blinks now and then.
+## set_lash_length draws the lashes at a length (0 none .. 1 long; the eye mask's G channel), the face's
+## eyes.json "lash_length" by default.
 ##
 ## Face patterns (face_patterns.json, character-v2-phase2-step1.md): set_face_pattern picks the eye type
 ## (the eye texture set: the face's own, or eyes/types/<id>) and the eye colour (a registered pattern or any
@@ -47,6 +49,9 @@ signal head_changed(head_id: String)
 @export var head_id := "human_male_001"
 @export var eye_color := Color(0.3, 0.5, 0.85)
 @export_enum("open", "closed") var eye_expression := "open"
+## The lashes' length (0 none .. 1 long; eye_plate.gdshader draws them from the eye mask's G). Below 0: the
+## face's default (its eyes.json "lash_length": none on the male face, the drawn length on the female).
+@export_range(-1.0, 1.0, 0.01) var lash_length := -1.0
 ## Head-to-body ratio (total height / head height). 0 keeps head_scale as it is.
 @export var head_ratio := 0.0
 @export var head_scale := 1.0
@@ -428,8 +433,8 @@ func has_eyes() -> bool:
 	return not eye_meshes.is_empty()
 
 
-## The eye texture set in use: the eye type's for the face's sex ("types/dragon/female": the female sets have
-## lashes) or the face's own (eyes.json "eye_set", e.g. placeholder_female).
+## The eye texture set in use: the eye type's for the face's sex ("types/dragon/female"; both sexes' sets are
+## alike, the lashes come from lash_length) or the face's own (eyes.json "eye_set", e.g. placeholder_female).
 func eye_set() -> String:
 	var entry := find_face_pattern("eye_type", str(face_patterns.get("eye_type", "")))
 	if entry.has("set"): return "%s/%s" % [entry.set, face_sex()]
@@ -466,6 +471,22 @@ func blink(duration := 0.12) -> void:
 	if serial == _blink_serial and eye_expression == "closed": set_eye_expression("open")
 
 
+## The lashes' length in use (0..1): set_lash_length's, or the face's default.
+func get_lash_length() -> float:
+	return lash_length if lash_length >= 0.0 else default_lash_length()
+
+
+## The face base's own lash length (eyes.json "lash_length"; 0 for a head without it).
+func default_lash_length() -> float:
+	return clampf(float(eyes.get("lash_length", 0.0)), 0.0, 1.0)
+
+
+## Sets the lashes' length (0 none .. 1 long); below 0 goes back to the face's default. Kept across head swaps.
+func set_lash_length(value: float) -> void:
+	lash_length = minf(value, 1.0) if value >= 0.0 else -1.0
+	_apply_eyes()
+
+
 func _apply_eyes() -> void:
 	if eye_material == null or eyes.is_empty(): return
 	var folder := "%s/%s" % [EYES_DIR, eye_set()]
@@ -474,6 +495,7 @@ func _apply_eyes() -> void:
 	eye_material.set_shader_parameter("eye_texture", texture)
 	eye_material.set_shader_parameter("iris_mask", mask)
 	eye_material.set_shader_parameter("eye_color", eye_color)
+	eye_material.set_shader_parameter("lash_length", get_lash_length())
 	for plate in eye_meshes:
 		plate.material_override = eye_material
 

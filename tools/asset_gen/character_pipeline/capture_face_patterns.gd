@@ -128,9 +128,12 @@ func run() -> void:
 	screen.load_recipe()
 	check(screen.recipe() == saved, "a saved face loads back: " + str(screen.recipe().face))
 	screen.set_sex("female")
-	check(screen.recipe().face == saved.face, "the face carries over to the female body: " + str(screen.recipe().face))
+	# The lashes take the new face's own length (capture_lash_length.gd); the rest carries over.
+	var carried: Dictionary = saved.face.duplicate(true)
+	carried["lash_length"] = -1.0
+	check(screen.recipe().face == carried, "the face carries over to the female body: " + str(screen.recipe().face))
 	screen.apply_recipe({"head_ratio": 7.0, "height_scale": 1.0, "shapes": {}})
-	check(screen.recipe().face == saved.face, "a build preset leaves the face: " + str(screen.recipe().face))
+	check(screen.recipe().face == carried, "a build preset leaves the face: " + str(screen.recipe().face))
 	var old := FileAccess.open(screen.RECIPE_PATH, FileAccess.WRITE)
 	old.store_string(JSON.stringify({"profile": "standard", "sex": "male", "head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": ""}))
 	old.close()
@@ -164,7 +167,7 @@ func run() -> void:
 	check(screen.recipe().face.eye_color == screen.default_face().eye_color, "a colour that is not one falls back to the default")
 	# A recipe saved with odd eyes: the type falls back to the default, the right eye's colour is dropped.
 	screen.apply_recipe({"face": {"eye_type": "odd", "eye_color": "red", "eye_color_odd": "blue"}})
-	check(screen.recipe().face == {"eye_type": "standard", "eye_color": "red"}, "an old odd-eyed recipe loads without the odd eyes: " + str(screen.recipe().face))
+	check(screen.recipe().face == {"eye_type": "standard", "eye_color": "red", "contour": screen.default_face().contour, "lash_length": screen.default_face().lash_length}, "an old odd-eyed recipe loads without the odd eyes: " + str(screen.recipe().face))
 
 	# A head without eye plates: the patterns are kept but do nothing, the buttons are off.
 	var character: Node3D = screen.character

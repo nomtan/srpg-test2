@@ -6,8 +6,9 @@ Used by build_v2_parts.py (Blender). character-creator-design-v1.md 5.3:
     of eye texture fit all of them.
   - the eye plate (eyes/eye_plate.glb, EyeL / EyeR) is a slightly bent oval behind the lid edge: its rim lies
     behind the lid all round, so the lid hides the plate's edge. Its placement per face is in eyes.json.
-  - the eye textures (eyes/placeholder_<sex>/): open and closed, RGBA (alpha = the eye's shape) and an iris
-    mask (R) that the Godot shader tints with eye_color.
+  - the eye textures (eyes/placeholder_<sex>/): open and closed, RGBA (alpha = the eye's shape) and a mask:
+    R = the iris that the Godot shader tints with eye_color, G = the lashes by length (the shader draws a texel
+    as lash when the character's lash_length reaches its G; see LASH_MAX).
 
 The faces are low poly (1.6k / 2.5k vertices) and their eyes are painted, the female's inside a broken
 recess, so the eye area is rebuilt rather than cut: the faces around each eye (and the female's recess)
@@ -74,13 +75,6 @@ _LAYOUT_DELTAS = {}
 # U^2 + V^2 <= PAINT_ALWAYS the old eye is always painted over.
 PAINT_ALWAYS = 1.04
 FACES = {
-    # His brows come down to the eye's inner corner: the paint keeps close round the opening and below it.
-    # layout_scale .6: his face is shallow and his right eye's inner corner meets the nose (the border comes
-    # within 1.4 a there; a wider delete_r only takes the remaining faces in closer), so his eyes move 60 % of
-    # the profile's layout extents (character-v2-phase2-step1-report.md).
-    'human_male_001': {'centre': (.021, .9312), 'roll': 12.0, 'delete_r': 1.5, 'layout_scale': .6,
-                       'paint': {'centre': (0.0, -.3), 'radii': (1.45, 1.35),
-                                 'brow': ((.004, .9292), (.0313, .9382))}},
     # Her painted eye and its recess reach r ~2.5 of the unscaled opening (the outer flick): a wider part is
     # rebuilt. opening_scale 1.5: her eyes 1.5 times his (2026-12-08); the radii below are in her (scaled)
     # opening's units. Her eye sits 1 mm lower and 2 mm further out so the larger opening keeps clear of the
@@ -94,6 +88,10 @@ FACES = {
                          'paint': {'centre': (.15, -.07), 'radii': (1.85, 1.75),
                                    'brow': ((.0073, .9272), (.02, .9335))}},
 }
+# The male face base is cut from the female base body's head as well (2026-12-08: her face came out well; his
+# own, from the male base body, was flat with small eyes). The same mesh and paint: the sex only picks the eye
+# set and the lashes' default length (LASH_DEFAULT).
+FACES['human_male_001'] = dict(FACES['human_female_001'])
 # The face being carved (make_eyes): its brow lift, read by the brow functions.
 _FACE = {'brow_lift': 0.0}
 
@@ -1174,15 +1172,23 @@ EYE = {
     # The closed eye: a lash line bowed down, keeping the lifted outer corner and the wing.
     'closed': [(-.86, -.26), (-.5, -.44), (0., -.48), (.45, -.32), (.72, -.02), (.88, .22)],
 }
-# Per sex: the lashes over the upper line's outer half (root U, length, lean outward 0..1) and under the lower
-# line (female only), and their weight. The male eye has none.
-LASHES = {
-    'male': {'upper': [], 'lower': [], 'closed': []},
-    'female': {'upper': [(.04, .2, .3), (.25, .25, .5), (.45, .26, .75), (.63, .22, 1.05), (.77, .15, 1.5)],
-               'lower': [(.22, .15, .2), (.4, .16, .45)],
-               'closed': [(.05, .2), (.28, .23), (.5, .2)],
-               'width': .085},
-}
+# The lashes (both sexes alike): over the upper line's outer half (root U, length, lean outward 0..1), under the
+# lower line, hanging from the closed line (root U, length) and at the outer end of the 糸目 arc, and their
+# weight. The lengths are those of lash length LASH_REF.
+LASHES = {'upper': [(.04, .2, .3), (.25, .25, .5), (.45, .26, .75), (.63, .22, 1.05), (.77, .15, 1.5)],
+          'lower': [(.22, .15, .2), (.4, .16, .45)],
+          'closed': [(.05, .2), (.28, .23), (.5, .2)],
+          'line': [(.4, .2, .5), (.6, .2, .85), (.76, .14, 1.3)],
+          'width': .085}
+# Lash length (the edit screen's まつ毛 slider, 0 none .. 1 long): the lashes are not painted into the eye texture.
+# The mask's G channel holds per texel the length (0..1) from which the texel is lash, 1 where it never is; the
+# shader draws lash_color where the character's lash_length reaches G. The strokes are drawn at LASH_LEVELS
+# lengths, each LASHES' lengths times level / LASH_REF; at 1 the longest lashes still end inside the lid's edge.
+LASH_REF = .7
+LASH_LEVELS = 28
+# The length each face base starts with (eyes.json "lash_length"), by its sex: the female's lashes as drawn
+# before (LASH_REF), none on the male.
+LASH_DEFAULT = {'male': 0.0, 'female': LASH_REF}
 LINE_EYE = [(-.86, -.2), (-.45, .06), (0., .16), (.45, .14), (.86, .0)]   # 糸目: the arc
 
 
@@ -1191,32 +1197,42 @@ def _lid(points, k, centre):
     return [(u, centre + (v - centre) * k) for u, v in points]
 
 
-def _upper_lashes(U, V, sex, lash_top_at, closed_at=None):
-    """The female lashes: rooted on the upper line's top edge, leaning outward and curling up (or, closed,
-    hanging from the closed line)."""
-    style = LASHES[sex]
+def _upper_lashes(U, V, scale, lash_top_at, closed_at=None):
+    """The upper lashes at `scale` times LASHES' lengths: rooted on the upper line's top edge, leaning outward
+    and curling up (or, closed, hanging from the closed line)."""
     out = np.zeros(U.shape, bool)
     if closed_at is not None:
-        for x, length in style['closed']:
+        for x, length in LASHES['closed']:
             y = float(closed_at(np.array([x]))[0])
             d = np.array((.35, -1.0)) / math.hypot(.35, 1.0)
-            out |= _stroke(U, V, x, y + .02, d[0], d[1], length, style['width'], -.05)
+            out |= _stroke(U, V, x, y + .02, d[0], d[1], length * scale, LASHES['width'], -.05)
         return out
-    for x, length, lean in style['upper']:
+    for x, length, lean in LASHES['upper']:
         y = float(lash_top_at(np.array([x]))[0]) - .03
         d = np.array((lean, 1.0)) / math.hypot(lean, 1.0)
-        out |= _stroke(U, V, x, y, d[0], d[1], length, style['width'], .07)
+        out |= _stroke(U, V, x, y, d[0], d[1], length * scale, LASHES['width'], .07)
     return out
 
 
-def _eye_textures(U, V, ratio, sex, spec):
-    """(open_rgba, mask, closed_rgba) of one eye (EYE's lids) for one sex and one EYE_TYPES entry ({}: the
-    standard eye)."""
+def _lash_lengths(draw, shape):
+    """The mask's G channel (supersampled): per texel the lash length (0..1) from which draw(scale) covers it,
+    1 where no length does. draw(scale) -> bool array, scale = the lengths' factor against LASHES."""
+    lengths = np.ones(shape)
+    for k in range(LASH_LEVELS, 0, -1):
+        level = k / LASH_LEVELS
+        lengths = np.where(draw(level / LASH_REF), level, lengths)
+    return lengths
+
+
+def _eye_textures(U, V, ratio, spec):
+    """(open_rgba, mask, open_lashes, closed_rgba, closed_lashes) of one eye (EYE's lids) for one EYE_TYPES
+    entry ({}: the standard eye). *_lashes: the mask's G channel (_lash_lengths)."""
     e = EYE
     lash_color = np.array(e['lash_color'])
-    closed_rgba = _closed_eye(U, V, lash_color, sex)
+    closed_rgba, closed_lashes = _closed_eye(U, V, lash_color)
     if spec.get('line'):
-        return _line_eye(U, V, lash_color, sex, 0.0), np.zeros(U.shape), _line_eye(U, V, lash_color, sex, -.06)
+        (line, line_lashes), (shut, shut_lashes) = _line_eye(U, V, lash_color, 0.0), _line_eye(U, V, lash_color, -.06)
+        return line, np.zeros(U.shape), line_lashes, shut, shut_lashes
     k = spec.get('narrow', 1.0)
     mid = -.2                                          # a narrowed eye closes toward this height
     top_raw = _curve(e['top'], U)
@@ -1290,57 +1306,62 @@ def _eye_textures(U, V, ratio, sex, spec):
     tick = (U > x_in - .03) & (U < x_in + .2) & (V <= bottom + .05) & (V > bottom - .035 - .08 * (1 - (U - x_in) / .2))
     weight = spec.get('lower', 1.0)
     lower = span & (V <= bottom + .015) & (V > bottom - (.022 + .03 * t) * weight) & ~eye
-    lashes = _upper_lashes(U, V, sex, lash_top_at)
-    for x, length, lean in LASHES[sex]['lower']:
-        y = float(_curve(_lid(e['bottom'], k, mid), np.array([x]))[0]) - .02
-        d = np.array((lean, -1.0)) / math.hypot(lean, 1.0)
-        lashes |= _stroke(U, V, x, y, d[0], d[1], length, LASHES[sex]['width'] * .7, -.03)
+    def lashes(scale):
+        out = _upper_lashes(U, V, scale, lash_top_at)
+        for x, length, lean in LASHES['lower']:
+            y = float(_curve(_lid(e['bottom'], k, mid), np.array([x]))[0]) - .02
+            d = np.array((lean, -1.0)) / math.hypot(lean, 1.0)
+            out |= _stroke(U, V, x, y, d[0], d[1], length * scale, LASHES['width'] * .7, -.03)
+        return out
     lower_rgb = np.array(e['lower_color']) * (1 if weight <= 1 else .6)
     rgb = np.where(lower[..., None], lower_rgb, rgb)
-    lines = lash | tick | lashes
+    lines = lash | tick
     rgb = np.where(lines[..., None], lash_color, rgb)
     alpha = (eye | lines | lower).astype(float)
     mask = mask * ~lines
-    return np.concatenate([rgb, alpha[..., None]], -1), mask, closed_rgba
+    return np.concatenate([rgb, alpha[..., None]], -1), mask, _lash_lengths(lashes, U.shape), closed_rgba, closed_lashes
 
 
-def _closed_eye(U, V, lash_color, sex):
-    """The closed eye: the lash line bowed down, thickest in the middle, the wing kept (lashes hang from it on
-    the female eye)."""
+def _closed_eye(U, V, lash_color):
+    """The closed eye: the lash line bowed down, thickest in the middle, the wing kept, and the lashes hanging
+    from it ((rgba, lashes))."""
     points = EYE['closed']
     x0, x1 = points[0][0], points[-1][0]
     curve = _curve(points, U)
     width = .04 + .075 * np.sin(np.pi * np.clip((U - x0) / (x1 - x0), 0, 1)) ** .6
     closed = (U > x0) & (U < x1) & (np.abs(V - curve) < width)
-    closed |= _upper_lashes(U, V, sex, None, lambda x: _curve(points, x) - .04)
+    lashes = _lash_lengths(lambda scale: _upper_lashes(U, V, scale, None, lambda x: _curve(points, x) - .04), U.shape)
     rgba = np.zeros(U.shape + (4,))
     rgba[..., :3] = lash_color
     rgba[..., 3] = closed
-    return rgba
+    return rgba, lashes
 
 
-def _line_eye(U, V, lash_color, sex, drop):
-    """糸目: a bold arc, the middle raised, both ends tapering (the outer end a little higher); the female eye
-    has two short lashes at its outer end."""
+def _line_eye(U, V, lash_color, drop):
+    """糸目: a bold arc, the middle raised, both ends tapering (the outer end a little higher), and three short
+    lashes at its outer end ((rgba, lashes))."""
     points = [(u, v + drop) for u, v in LINE_EYE]
     x0, x1 = points[0][0], points[-1][0]
     curve = _curve(points, U)
     width = .03 + .075 * np.sin(np.pi * np.clip((U - x0) / (x1 - x0), 0, 1)) ** .6
     line = (U > x0) & (U < x1) & (np.abs(V - curve) < width)
-    if sex == 'female':
-        for x, length, lean in ((.4, .2, .5), (.6, .2, .85), (.76, .14, 1.3)):
+
+    def lashes(scale):
+        out = np.zeros(U.shape, bool)
+        for x, length, lean in LASHES['line']:
             y = float(_curve(points, np.array([x]))[0]) + .06
             d = np.array((lean, 1.0)) / math.hypot(lean, 1.0)
-            line |= _stroke(U, V, x, y, d[0], d[1], length, LASHES['female']['width'], .05)
+            out |= _stroke(U, V, x, y, d[0], d[1], length * scale, LASHES['width'], .05)
+        return out
     rgba = np.zeros(U.shape + (4,))
     rgba[..., :3] = lash_color
     rgba[..., 3] = line
-    return rgba
+    return rgba, _lash_lengths(lashes, U.shape)
 
 
 # --- The eye types (face_patterns.json "eye_type", character sheet 2026-12-07) -----------------------------
-# One texture set per type and sex (eyes/types/<id>/<sex>/), drawn on EYE's lids and lines (the female sets
-# with lashes). Keys:
+# One texture set per type and sex (eyes/types/<id>/<sex>/, the same for both sexes now that the lashes are the
+# shader's), drawn on EYE's lids and lines. Keys:
 #   line: the eye is a bold arc (糸目); narrow: the lids' height (1 = EYE's);
 #   sclera: the white's colour; blank: no iris, a clouded eye with a faint ring;
 #   iris: its radius (in a); iris_light: its brightness (the paint eye_color tints at that brightness);
@@ -1362,27 +1383,42 @@ SEXES = ('male', 'female')
 
 
 def type_textures(kind, sex):
-    """eye_textures for an EYE_TYPES entry."""
+    """eye_textures for an EYE_TYPES entry (sex: the folder only, the textures are the same)."""
     U, V = _grid(TEXTURE_SIZE)
-    return _finish(*_eye_textures(U, V, OPENING['b'] / OPENING['a'], sex, EYE_TYPES[kind]))
+    return _finish(*_eye_textures(U, V, OPENING['b'] / OPENING['a'], EYE_TYPES[kind]))
 
 
 def eye_textures(sex):
-    """The standard eye of a sex: {'open': (rgba, mask), 'closed': (rgba, mask)} as float arrays, row 0 = the
-    bottom."""
+    """The standard eye (the same for both sexes): {'open': (rgba, mask), 'closed': (rgba, mask)} as float
+    arrays, row 0 = the bottom; mask: (h, w, 2), the iris and the lash lengths."""
     U, V = _grid(TEXTURE_SIZE)
-    return _finish(*_eye_textures(U, V, OPENING['b'] / OPENING['a'], sex, {}))
+    return _finish(*_eye_textures(U, V, OPENING['b'] / OPENING['a'], {}))
 
 
-def _finish(open_rgba, mask, closed_rgba):
+def _down_median(a):
+    """Downsampled by the median of each texel's samples (a threshold map: no averaged-in levels)."""
+    h, w = a.shape[0] // SUPERSAMPLE, a.shape[1] // SUPERSAMPLE
+    return np.median(a.reshape(h, SUPERSAMPLE, w, SUPERSAMPLE).transpose(0, 2, 1, 3).reshape(h, w, -1), -1)
+
+
+def _finish(open_rgba, mask, open_lashes, closed_rgba, closed_lashes):
     result = {}
-    for name, rgba, m in (('open', open_rgba, mask), ('closed', closed_rgba, np.zeros_like(mask))):
+    for name, rgba, m, lashes in (('open', open_rgba, mask, open_lashes),
+                                  ('closed', closed_rgba, np.zeros_like(mask), closed_lashes)):
         rgba = _down(rgba)
         a = rgba[..., 3:4]
         # Colour of the covered texels only (no dark fringe at the cut-out's edge).
         rgba[..., :3] = np.where(a > 0, rgba[..., :3] / np.maximum(a, 1e-6), rgba[..., :3])
-        result[name] = (np.clip(rgba, 0, 1), np.clip(_down(m), 0, 1))
+        result[name] = (np.clip(rgba, 0, 1), np.clip(np.stack([_down(m), _down_median(lashes)], -1), 0, 1))
     return result
+
+
+def mask_rgba(mask):
+    """The mask image: R = the iris, G = the lash lengths, B = 0, opaque."""
+    out = np.zeros(mask.shape[:2] + (4,))
+    out[..., :2] = mask
+    out[..., 3] = 1
+    return out
 
 
 def save_png(path, rgba):

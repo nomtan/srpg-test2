@@ -12,7 +12,9 @@ extends SceneTree
 
 const SCENE := "res://samples/JRPGCharacterEdit.tscn"
 const Assembler := preload("res://scripts/character/v2/character_assembler_v2.gd")
-const CELL := Vector2i(300, 340)
+const CELL := Vector2i(320, 400)
+## The region cut out of the screen round the head (scaled down to CELL).
+const CROP := Vector2i(480, 600)
 const PARAMS := ["face_length", "face_width", "jaw_angle"]
 const MIXES := [
 	["標準", {}, "standard"],
@@ -140,19 +142,21 @@ func _head_shot(yaw_deg: float) -> Image:
 	_ui(false)
 	screen.set_framing("face")
 	screen.yaw = deg_to_rad(yaw_deg)
-	screen.zoom = 0.85
+	screen.zoom = 1.4
 	await _settle()
 	var character: Node3D = screen.character
 	var skeleton: Skeleton3D = character.skeleton
 	var bone := skeleton.find_bone("head")
 	var head := skeleton.global_transform * skeleton.get_bone_global_pose(bone)
 	# The head bone sits at the chin: the middle of the head is about half a head above it.
-	var centre := head.origin + Vector3.UP * 0.5 * character.head_height() * character.head_scale * character.model.scale.y
+	var centre: Vector3 = head.origin + Vector3.UP * 0.5 * character.head_height() * character.head_scale * character.model.scale.y
 	var at: Vector2 = screen.camera.unproject_position(centre)
 	var image := root.get_texture().get_image()
-	var corner := (Vector2i(at) - CELL / 2).clamp(Vector2i.ZERO, image.get_size() - CELL)
+	var corner := (Vector2i(at) - CROP / 2).clamp(Vector2i.ZERO, image.get_size() - CROP)
 	_ui(true)
-	return image.get_region(Rect2i(corner, CELL))
+	var region := image.get_region(Rect2i(corner, CROP))
+	region.resize(CELL.x, CELL.y, Image.INTERPOLATE_LANCZOS)
+	return region
 
 
 func _settle() -> void:

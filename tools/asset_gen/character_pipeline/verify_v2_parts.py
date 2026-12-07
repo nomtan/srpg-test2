@@ -11,8 +11,8 @@
   body's neck is.
 - Each body (male, female) with every head; the build shape keys leave the loop in place, neck_thin at 1
   on body and head together keeps the seam closed on the thin circle.
-- The base body + base head against model_whole.glb at head scale 1.0 (distance to its surface), the eye
-  patches left out.
+- The base body against model_whole.glb at head scale 1.0 (distance to its surface). The male face base is
+  the female head (same eyes.json data but the eye set and lash_length: none on the male).
 - The face bases (face/<id>, v2_eyes.py): closed apart from the neck (no hole at the eyes), the eye area
   weighted to Head alone, and the eye plates placed by eyes.json: the plate's rim hidden behind the lid
   from the front and from the side and above / below (no edge in view), its middle seen from the front,
@@ -583,26 +583,25 @@ def main():
         bodies[body_id] = check_body(body_id, profile, neck, heads, head_loops, reference_rest)
     body = bodies['base_standard_male_001']
 
-    # Base body + base head against the source.
+    # The base body against the source (the male face base is cut from the female body, so no head here).
     bpy.ops.import_scene.gltf(filepath=str(ROOT / 'assets/characters/tripo/base/standard_male/001/model_whole.glb'))
     source = [o for o in bpy.context.selected_objects if o.type == 'MESH'][0]
     source.data.transform(source.matrix_world)
     source.matrix_world.identity()
     tree = BVHTree.FromObject(source, bpy.context.evaluated_depsgraph_get())
-    base_head = heads.get('human_male_001')
-    parts = np.vstack([world_co(body), world_co(base_head[1])]) if base_head else world_co(body)
-    # The fists are baked into the parts' rest pose, so the hands are left out of the comparison, and so
-    # are the rebuilt eye patches (the cavities are meant to differ).
+    parts = world_co(body)
+    # The fists are baked into the parts' rest pose, so the hands are left out of the comparison.
     keep = np.abs(parts[:, 0]) < .34
-    eyes = faces.get('human_male_001')
-    if eyes:
-        reach = eyes['opening']['a'] * max(s['border_r'][1] for s in eyes['sides'].values()) * 1.05
-        for side in eyes['sides'].values():
-            keep &= np.linalg.norm(parts - np.array(side['centre']), axis=1) > reach
     distance = np.array([(tree.find_nearest(Vector(p))[3] or 0) for p in parts[keep]])
-    print(f'base body + head vs model_whole (|x| < 0.34): mean {distance.mean() * 1000:.3f} mm, '
+    print(f'base body vs model_whole (|x| < 0.34): mean {distance.mean() * 1000:.3f} mm, '
           f'99% {np.percentile(distance, 99) * 1000:.3f} mm, max {distance.max() * 1000:.3f} mm (height 1.0)')
-    check(np.percentile(distance, 99) < .002 and distance.max() < .008, 'base body + head match model_whole (99% < 2 mm, max < 8 mm)')
+    check(np.percentile(distance, 99) < .002 and distance.max() < .008, 'base body matches model_whole (99% < 2 mm, max < 8 mm)')
+    # Both face bases are the female head; they differ in eyes.json only (the eye set, the lashes' default).
+    male, female = faces.get('human_male_001', {}), faces.get('human_female_001', {})
+    check(male.get('sides') == female.get('sides') and male.get('face_shape') == female.get('face_shape'),
+          'the male face base is the female head (same eyes and contour data)')
+    check(male.get('lash_length') == 0.0 and female.get('lash_length', 0) > 0,
+          f'lash_length defaults: male {male.get("lash_length")}, female {female.get("lash_length")}')
 
     print('V2_VERIFY failures=', len(failures))
     sys.exit(1 if failures else 0)

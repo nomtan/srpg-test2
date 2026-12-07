@@ -4,7 +4,8 @@ extends Node3D
 ## shape keys slim / bulky / muscle), neck thickness (shape key neck_thin on body and head), skin tone
 ## (character_toon.gdshader's skin recolor) and the face: the eye type, picked from the patterns of
 ## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes' colour, any
-## colour from a colour picker (the file's colours are its presets), and the contour (the face base's shape
+## colour from a colour picker (the file's colours are its presets), the lashes' length (0 none .. 1 long; the
+## face's own length until set, none on the male) and the contour (the face base's shape
 ## keys face_length / face_width / jaw_angle, -1..1). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
@@ -127,6 +128,8 @@ func recipe() -> Dictionary:
 	var contour := {}
 	for shape: Array in FACE_SHAPES: contour[shape[0]] = snappedf(character.get_face_shape(shape[0]), 0.01)
 	face["contour"] = contour
+	# -1: the face's own length (not set), so a recipe follows the face it is put on.
+	face["lash_length"] = snappedf(character.lash_length, 0.01) if character.lash_length >= 0.0 else -1.0
 	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face}
@@ -146,6 +149,7 @@ func default_face() -> Dictionary:
 	var contour := {}
 	for shape: Array in FACE_SHAPES: contour[shape[0]] = 0.0
 	face["contour"] = contour
+	face["lash_length"] = -1.0  # the face's own
 	return face
 
 
@@ -175,6 +179,8 @@ func apply_recipe(data: Dictionary) -> void:
 		if data.face.get("contour") is Dictionary:
 			for shape: Array in FACE_SHAPES:
 				character.set_face_shape(shape[0], clampf(float(data.face.contour.get(shape[0], 0.0)), -1.0, 1.0))
+		# Below 0 (the defaults): the face's own length. None given (an old recipe): kept.
+		if data.face.has("lash_length"): character.set_lash_length(float(data.face.lash_length))
 	_refresh()
 
 
@@ -186,6 +192,7 @@ func set_sex(id: String) -> void:
 	var kept := recipe()
 	kept.erase("sex")
 	kept.erase("neck_thin")  # the new body's own neck
+	kept.face.erase("lash_length")  # the new face's own lashes
 	_swap_sex(id)
 	apply_recipe(kept)
 
@@ -255,6 +262,7 @@ func set_value(key: String, value: float) -> void:
 		"head_ratio": character.set_head_ratio(value)
 		"height_scale": character.set_height_scale(value)
 		"neck_thin": character.set_neck_thin(value)
+		"lash_length": character.set_lash_length(value)
 		_:
 			if key in Assembler.FACE_SHAPE_PARAMS: character.set_face_shape(key, value)
 			else: character.set_body_shape(key, value)
@@ -275,6 +283,7 @@ func randomize_recipe() -> void:
 	var contour := {}
 	for shape: Array in FACE_SHAPES: contour[shape[0]] = snappedf(randf_range(-0.6, 0.6), 0.01)
 	face["contour"] = contour
+	face["lash_length"] = snappedf(randf(), 0.01)
 	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
 
 
@@ -478,6 +487,7 @@ func _build_ui() -> void:
 	blink_check.button_pressed = auto_blink
 	blink_check.toggled.connect(set_auto_blink)
 	eyes_row.add_child(blink_check)
+	_slider(face_box, "lash_length", "まつ毛", 0.0, 1.0, 0.01)
 	var contour_label := Label.new()
 	contour_label.text = "輪郭"
 	face_box.add_child(contour_label)
@@ -635,6 +645,7 @@ func _refresh() -> void:
 		"neck_thin": character.neck_thin}
 	for shape: Array in SHAPES: values[shape[0]] = character.get_body_shape(shape[0])
 	for shape: Array in FACE_SHAPES: values[shape[0]] = character.get_face_shape(shape[0])
+	values["lash_length"] = character.get_lash_length()
 	for key: String in sliders:
 		sliders[key].value = values[key]
 	if skin_picker != null:
@@ -665,6 +676,8 @@ func _refresh() -> void:
 	value_labels["height_scale"].text = "%.2f m" % character.standing_height_m()
 	for shape: Array in SHAPES: value_labels[shape[0]].text = "%d%%" % roundi(values[shape[0]] * 100.0)
 	value_labels["neck_thin"].text = "%d%%" % roundi(values.neck_thin * 100.0)
+	value_labels["lash_length"].text = ("なし" if values.lash_length <= 0.0 else "%d%%" % roundi(values.lash_length * 100.0)) if eyes_ok else "－"
+	sliders["lash_length"].editable = eyes_ok
 	var contour_ok: bool = character.has_face_shape()
 	for shape: Array in FACE_SHAPES:
 		value_labels[shape[0]].text = "%+d" % roundi(values[shape[0]] * 100.0) if contour_ok else "－"

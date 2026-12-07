@@ -5,6 +5,7 @@
   "face": "human_female_001",
   "eye_set": "placeholder_female",
   "sex": "female",
+  "lash_length": 0.7,
   "plate": {
     "extent": 1.3,
     "bend": 0.3,
