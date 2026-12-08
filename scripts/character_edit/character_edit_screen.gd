@@ -6,7 +6,8 @@ extends Node3D
 ## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes' colour, any
 ## colour from a colour picker (the file's colours are its presets), the lashes' length (0 none .. 1 long; the
 ## face's own length until set, none on the male) and the contour (the face base's shape
-## keys face_length / face_width / jaw_angle, -1..1) and the ears (human / pointed: the shape key ear_pointed). Two panels: the body on the left, the face and the view on the right.
+## keys face_length / face_width / jaw_angle, -1..1) and the ears (human / pointed: the shape key ear_pointed), and the
+## hairstyle (assets/characters/v2/hair/<id>, unisex; the buttons are built from the folders). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
@@ -44,7 +45,9 @@ const SKIN_TONES := [
 	["青", "#7f9fd4"],
 	["緑", "#8fb37c"],
 ]
-const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": ""}
+const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR}
+## The hair a new recipe starts with ("" none; a missing part falls back to none).
+const DEFAULT_HAIR := "hair_001"
 ## The face pattern kinds shown, in order: kind, heading, columns.
 ## kind, label, button columns
 const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_size", "目の大きさ", 5], ["eye_color", "目の色", 3]]
@@ -69,6 +72,8 @@ var face_buttons := {}
 ## ear type id -> Button
 var ear_buttons := {}
 var ear_note: Label
+## hair id ("" none) -> Button
+var hair_buttons := {}
 ## colour kind (eye_color) -> ColorPickerButton / its "#rrggbb" label
 var eye_pickers := {}
 var eye_color_labels := {}
@@ -138,7 +143,8 @@ func recipe() -> Dictionary:
 	face["lash_length"] = snappedf(character.lash_length, 0.01) if character.lash_length >= 0.0 else -1.0
 	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
-		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face}
+		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face,
+		"hair": character.hair_id}
 
 
 ## DEFAULT with the face patterns' defaults (face_patterns.json "defaults").
@@ -179,6 +185,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for shape: Array in SHAPES: character.set_body_shape(shape[0], clampf(float(shapes.get(shape[0], 0.0)), 0.0, 1.0))
 	if data.has("neck_thin"): character.set_neck_thin(float(data.neck_thin))
 	if data.has("skin_color"): _set_skin(str(data.skin_color))
+	if data.has("hair"): _set_hair(str(data.hair))
 	# The face only when the data has one (the build presets leave it as it is).
 	if data.get("face") is Dictionary:
 		for kind: Array in FACE_KINDS:
@@ -250,6 +257,16 @@ func set_ear_type(id: String) -> void:
 	_refresh()
 
 
+## Picks the hairstyle ("" none).
+func set_hair(id: String) -> void:
+	_set_hair(id)
+	_refresh()
+
+
+func _set_hair(id: String) -> void:
+	character.set_hair(id if id in Assembler.available_hairs() else "")
+
+
 ## Opens or closes the eyes (to see the layout keep with the closed texture).
 func set_eyes_closed(closed: bool) -> void:
 	character.set_eye_expression("closed" if closed else "open")
@@ -299,7 +316,9 @@ func randomize_recipe() -> void:
 	face["contour"] = contour
 	face["lash_length"] = snappedf(randf(), 0.01)
 	face["ear_type"] = "pointed" if randf() < 0.3 else "human"
-	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
+	var hairs := Assembler.available_hairs()
+	var hair: String = hairs[randi() % hairs.size()] if not hairs.is_empty() else ""
+	apply_recipe({"hair": hair, "head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
 
 
 func save_recipe() -> void:
@@ -470,6 +489,20 @@ func _build_ui() -> void:
 	status.custom_minimum_size = Vector2(320, 0)
 	box.add_child(status)
 
+	face_box.add_child(_heading("髪型"))
+	var hairs := GridContainer.new()
+	hairs.columns = 3
+	face_box.add_child(hairs)
+	var hair_group := ButtonGroup.new()
+	var hair_ids := PackedStringArray([""])
+	hair_ids.append_array(Assembler.available_hairs())
+	for id in hair_ids:
+		var button := _button(_hair_label(id), set_hair.bind(id))
+		button.toggle_mode = true
+		button.button_group = hair_group
+		hairs.add_child(button)
+		hair_buttons[id] = button
+
 	face_box.add_child(_heading("顔"))
 	face_note = _note("")
 	face_box.add_child(face_note)
@@ -543,6 +576,13 @@ func _build_ui() -> void:
 	turn.toggled.connect(func(on: bool) -> void: auto_turn = on)
 	view.add_child(turn)
 	face_box.add_child(_note("ドラッグで回転、ホイールでズーム"))
+
+
+## "hair_001" -> "髪型 1"; "" -> "なし".
+static func _hair_label(id: String) -> String:
+	if id == "": return "なし"
+	var number := id.trim_prefix("hair_")
+	return "髪型 %d" % number.to_int() if number.is_valid_int() else id
 
 
 ## One scrolling column of the panel (left or right edge of the screen); returns its box.
@@ -717,4 +757,6 @@ func _refresh() -> void:
 		ear_buttons[id].set_pressed_no_signal(id == character.ear_type)
 		ear_buttons[id].disabled = not ears_ok
 	if ear_note != null: ear_note.visible = not ears_ok
+	for id: String in hair_buttons:
+		hair_buttons[id].set_pressed_no_signal(id == character.hair_id)
 	info.text = "身長 %.2f m ／ %.1f 頭身 ／ 頭の拡大率 %.2f" % [character.standing_height_m(), character.current_ratio(), character.head_scale]

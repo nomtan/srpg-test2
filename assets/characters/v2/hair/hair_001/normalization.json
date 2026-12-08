@@ -1,0 +1,66 @@
+{
+  "standard": "character_v2",
+  "version": 2,
+  "profile": "standard",
+  "part": "hair",
+  "id": "hair_001",
+  "sex": "unisex",
+  "fitted_to": "assets/characters/v2/face/human_female_001/model.glb",
+  "source_glb": "assets/characters/tripo/hair/001-test/model.glb",
+  "source_glb_sha256": "6eab6dfca0091333754b33cf5d448e5674dc91f2e257184ff210576e1f5e1621",
+  "replaces": "the first Tripo hair_001 (assets/characters/tripo/hair/001, geometric cut + scalp mask), 2026-12-09",
+  "coordinates": "Blender Z-up, faces -Y (the source already does), height 1.0; p' = scale * (p - source_ear) + target_ear",
+  "scale": 0.2257,
+  "source_ear": [
+    0.0,
+    0.06,
+    0.49
+  ],
+  "target_ear": [
+    0.0,
+    0.036,
+    0.918
+  ],
+  "cut": {
+    "by": "texture colour per face (centre + 4 half-way samples)",
+    "skin": "s<0.42 & v>0.45, or hue 0.048-0.2 & v>0.45",
+    "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
+    "min_z": 0.86,
+    "front_y": 0.005,
+    "deep": 1.0,
+    "ear_low": 0.893,
+    "min_piece": 40,
+    "out_d": 0.0008,
+    "warp": {
+      "from": "Tripo front skin (y<0, z>0.87) onto the face base",
+      "k": 8,
+      "near": 0.008,
+      "far": 0.025
+    },
+    "push": "behind front_y only (front strands stay as Tripo made them, the sunk parts hidden by the skin)",
+    "crown": {
+      "crown_z": 0.975,
+      "face_top": 0.965,
+      "repaint": "skin faces above crown_z kept, their texels in the hair's shadow tone [0.204, 0.11, 0.09]"
+    }
+  },
+  "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
+  "texture": "4096 source scaled to 2048 JPEG quality 92",
+  "faces": 6205,
+  "bones": [
+    "head"
+  ],
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py, hair_contour_keys.py, finalize_hair.py)",
+  "shape_keys": {
+    "keys": [
+      "face_length_pos",
+      "face_length_neg",
+      "face_width_pos",
+      "face_width_neg",
+      "jaw_angle_pos",
+      "jaw_angle_neg"
+    ],
+    "from": "the face base's keys: each hair vertex moves by the inverse-distance-squared mean of its 8 nearest base vertices' moves",
+    "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
+  }
+}

@@ -48,6 +48,12 @@ uniform vec3 skin_color : source_color = vec3(0.96, 0.83, 0.71);
 // Per-channel gain on the skin texels (same mask), applied before the recolor: brings a texture whose skin
 // was painted in another tone to the others' (the male base body against the faces). 1 leaves it.
 uniform vec3 skin_tint = vec3(1.0);
+// The scalp under a hair part (character_assembler_v2.gd): where scalp_mask's R (the hair part's
+// scalp_mask.png, in the face base's UV) is set, the skin takes scalp_color, so the sideburns and nape
+// show no skin through the strands. After the skin recolor.
+uniform bool scalp_enabled = false;
+uniform sampler2D scalp_mask : hint_default_black, filter_linear, repeat_disable;
+uniform vec3 scalp_color : source_color = vec3(0.36, 0.24, 0.2);
 
 float skin_mask(vec3 c) {
 	float high = max(c.r, max(c.g, c.b));
@@ -84,6 +90,9 @@ void fragment() {
 			vec3 recolored = clamp(skin_color * brightness, 0.0, 1.0);
 			base.rgb = mix(base.rgb, recolored, mask);
 		}
+	}
+	if (scalp_enabled) {
+		base.rgb = mix(base.rgb, scalp_color, texture(scalp_mask, UV).r);
 	}
 	if (expression_enabled) {
 		vec2 feature_uv = UV * expression_uv_scale + expression_uv_offset;

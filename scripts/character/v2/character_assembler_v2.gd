@@ -26,6 +26,13 @@ extends "res://scripts/character/rigged_character.gd"
 ## The ear type (set_ear_type: EAR_TYPES, "human" / "pointed"): the face base's shape key ear_pointed
 ## (0 human, 1 pointed: an elf / demon ear; tools/asset_gen/character_pipeline/v2_ears.py).
 ##
+## The hair (set_hair: hair/<id>, "" none): a part fitted to the face base and skinned to the head bone
+## alone (tools/asset_gen/character_pipeline/hair_v2), moved onto the body's skeleton like the head. It
+## follows the head bone (animation, HeadScaleModifier) and is unisex; it keeps across head swaps. The
+## skin recolor leaves it alone. It follows the face contour keys (the same keys on the hair). Its scalp_mask.png (in the face base's UV) paints the face base's skin in
+## its normalization.json "scalp_color" under it (character_toon.gdshader scalp_*), so no skin shows through
+## at the sideburns and nape. Not yet: hair colour.
+##
 ## Everything rigged_character.gd does applies: the flat toon material on both parts, the forearm twist,
 ## looping idle / walk / run, play_animation.
 
@@ -34,6 +41,7 @@ const PROFILE_PATH := "res://assets/characters/v2/profiles/standard.json"
 const FACE_DIR := "res://assets/characters/v2/face"
 const HEAD_DIR := "res://assets/characters/v2/head"
 const BODY_DIR := "res://assets/characters/v2/body"
+const HAIR_DIR := "res://assets/characters/v2/hair"
 const EYES_DIR := "res://assets/characters/v2/eyes"
 const EYE_PLATE := "res://assets/characters/v2/eyes/eye_plate.glb"
 const EYE_SHADER := preload("res://assets/characters/v2/eyes/eye_plate.gdshader")
@@ -50,9 +58,12 @@ const EAR_TYPES := {"human": 0.0, "pointed": 1.0}
 const EAR_KEY := "ear_pointed"
 
 signal head_changed(head_id: String)
+signal hair_changed(hair_id: String)
 
 @export var body_id := "base_standard_male_001"
 @export var head_id := "human_male_001"
+## The hair part (hair/<id>); "" for none.
+@export var hair_id := ""
 @export var eye_color := Color(0.3, 0.5, 0.85)
 @export_enum("open", "closed") var eye_expression := "open"
 ## The lashes' length (0 none .. 1 long; eye_plate.gdshader draws them from the eye mask's G). Below 0: the
@@ -87,6 +98,7 @@ var model: Node3D
 var body: Node3D
 var skeleton: Skeleton3D
 var head_mesh: MeshInstance3D
+var hair_mesh: MeshInstance3D
 var body_mesh: MeshInstance3D
 var head_modifier: SkeletonModifier3D
 ## Overall size against the profile (1.0 = the base body at model_scale). The head ratio is kept.
@@ -117,6 +129,7 @@ func _ready() -> void:
 	profile = load_profile()
 	_build_body()
 	set_head(head_id)
+	set_hair(hair_id)
 	if head_ratio > 0.0: set_head_ratio(head_ratio)
 	else: set_head_scale(head_scale)
 	set_neck_thin(neck_thin if neck_thin >= 0.0 else default_neck_thin())
@@ -157,6 +170,16 @@ static func available_heads() -> PackedStringArray:
 		for folder in dir.get_directories():
 			if ResourceLoader.exists("%s/%s/model.glb" % [root, folder]): heads.append(folder)
 	return heads
+
+
+## The hair parts that exist (hair/<id>/model.glb).
+static func available_hairs() -> PackedStringArray:
+	var hairs := PackedStringArray()
+	var dir := DirAccess.open(HAIR_DIR)
+	if dir == null: return hairs
+	for folder in dir.get_directories():
+		if ResourceLoader.exists("%s/%s/model.glb" % [HAIR_DIR, folder]): hairs.append(folder)
+	return hairs
 
 
 ## Whether a head id is a face base (with eye plates) rather than a whole character's head.
@@ -227,6 +250,58 @@ func set_head(id: String) -> void:
 		_apply_skin_color()
 		_apply_face_patterns()
 	head_changed.emit(id)
+
+
+## Swaps the hair: its mesh moves onto the body's skeleton (bound by bone name, like the head), the old
+## hair goes. "" takes the hair off.
+func set_hair(id: String) -> void:
+	if hair_mesh != null:
+		hair_mesh.get_parent().remove_child(hair_mesh)
+		hair_mesh.queue_free()
+		hair_mesh = null
+	hair_id = id
+	if id != "":
+		var packed := load("%s/%s/model.glb" % [HAIR_DIR, id]) as PackedScene
+		if packed == null:
+			push_error("v2 hair not found: " + id)
+			hair_id = ""
+		else:
+			var scene := packed.instantiate()
+			var mesh: MeshInstance3D = null
+			for node in scene.find_children("*", "MeshInstance3D", true, false):
+				mesh = node
+				break
+			var source_skeleton := scene.find_child("Skeleton3D", true, false) as Skeleton3D
+			if mesh == null or source_skeleton == null:
+				push_error("v2 hair without a skinned mesh: " + id)
+				hair_id = ""
+			else:
+				var local := mesh.transform
+				mesh.get_parent().remove_child(mesh)
+				mesh.owner = null
+				mesh.name = "Hair"
+				skeleton.add_child(mesh)
+				mesh.transform = local
+				bind_report["hair:" + id] = _bind_by_name(mesh, source_skeleton)
+				mesh.skeleton = mesh.get_path_to(skeleton)
+				hair_mesh = mesh
+				_apply_hair_shape()
+				if is_node_ready(): _apply_flat_toon_to(mesh)
+			scene.free()
+	if is_node_ready(): _apply_skin_color()
+	hair_changed.emit(hair_id)
+
+
+## The current hair's scalp paint on the current face: {"mask": Texture2D, "color": Color}, or {} (no hair,
+## a whole character's head, or a hair without scalp_mask.png).
+func scalp() -> Dictionary:
+	if hair_id == "" or hair_mesh == null or not is_face(head_id): return {}
+	var folder := "%s/%s" % [HAIR_DIR, hair_id]
+	if not ResourceLoader.exists(folder + "/scalp_mask.png"): return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder + "/normalization.json"))
+	var rgb: Variant = data.get("scalp_color") if data is Dictionary else null
+	var color := Color(float(rgb[0]), float(rgb[1]), float(rgb[2])) if rgb is Array and rgb.size() == 3 else Color(0.36, 0.24, 0.2)
+	return {"mask": load(folder + "/scalp_mask.png"), "color": color}
 
 
 ## Makes every bind of the head's skin refer to its bone by name, so it resolves on the body's skeleton
@@ -343,23 +418,30 @@ func has_skin_color() -> bool:
 
 ## The flat toon materials are shared by every character using the same texture
 ## (rigged_character.gd): this character takes its own copies before changing them.
-## The body's skin_tint (character_toon.gdshader) also goes on here, recolor or not.
+## The body's skin_tint (character_toon.gdshader) also goes on here, recolor or not, and the hair's scalp
+## paint on the face base's main surface (surface 0, its skin texture).
 func _apply_skin_color() -> void:
 	var body_tint := default_skin_tint()
+	var paint := scalp()
 	for mesh: MeshInstance3D in [body_mesh, head_mesh]:
 		if mesh == null or mesh.mesh == null: continue
 		var tint := body_tint if mesh == body_mesh else Vector3.ONE
 		for surface in mesh.mesh.get_surface_count():
 			var material := mesh.get_surface_override_material(surface) as ShaderMaterial
 			if material == null: continue
+			var scalp_here := mesh == head_mesh and surface == 0 and not paint.is_empty()
 			if not _own_materials.has(material):
-				if not has_skin_color() and tint == Vector3.ONE: continue
+				if not has_skin_color() and tint == Vector3.ONE and not scalp_here: continue
 				material = material.duplicate() as ShaderMaterial
 				_own_materials[material] = true
 				mesh.set_surface_override_material(surface, material)
 			material.set_shader_parameter("skin_tint", tint)
 			material.set_shader_parameter("skin_recolor_enabled", has_skin_color())
 			if has_skin_color(): material.set_shader_parameter("skin_color", skin_color)
+			material.set_shader_parameter("scalp_enabled", scalp_here)
+			if scalp_here:
+				material.set_shader_parameter("scalp_mask", paint["mask"])
+				material.set_shader_parameter("scalp_color", paint["color"])
 
 
 ## The body texture's skin correction against the faces (normalization.json "skin_tint", per-channel
@@ -679,12 +761,23 @@ func get_face_shape(param: String) -> float:
 
 
 func _apply_face_shape() -> void:
+	_apply_hair_shape()
 	if not has_face_shape(): return
 	var weights := _signed_weights(FACE_SHAPE_PARAMS, face_shape)
 	for key: String in weights:
 		var index := head_mesh.find_blend_shape_by_name(key)
 		if index >= 0: head_mesh.set_blend_shape_value(index, weights[key])
 	_update_plates()
+
+
+## The hair follows the face contour: it carries the same keys (hair_v2/hair_contour_keys.py, the face base's
+## move under each strand) and takes the face's weights; 0 on a head without the contour keys.
+func _apply_hair_shape() -> void:
+	if hair_mesh == null or hair_mesh.mesh == null: return
+	var weights := _signed_weights(FACE_SHAPE_PARAMS, face_shape if has_face_shape() else {})
+	for key: String in weights:
+		var index := hair_mesh.find_blend_shape_by_name(key)
+		if index >= 0: hair_mesh.set_blend_shape_value(index, weights[key])
 
 
 # --- Ears -----------------------------------------------------------------------------------------------

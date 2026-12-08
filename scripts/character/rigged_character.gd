@@ -60,16 +60,20 @@ func _add_forearm_twist() -> void:
 ## adds later gets its own toon there.
 func _apply_flat_toon() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
-		var mesh := node as MeshInstance3D
-		if mesh.mesh == null: continue
-		for surface in mesh.mesh.get_surface_count():
-			var source := mesh.get_active_material(surface) as BaseMaterial3D
-			if source == null or source.albedo_texture == null: continue
-			if not _flat_materials.has(source.albedo_texture):
-				var toon := ShaderMaterial.new()
-				toon.shader = CHARACTER_TOON
-				toon.set_shader_parameter("base_color_texture", source.albedo_texture)
-				toon.set_shader_parameter("shade_strength", 0.0)
-				toon.set_shader_parameter("night_amount", 1.0)
-				_flat_materials[source.albedo_texture] = toon
-			mesh.set_surface_override_material(surface, _flat_materials[source.albedo_texture])
+		_apply_flat_toon_to(node as MeshInstance3D)
+
+
+## The flat toon on one mesh (a part added after _ready, e.g. the v2 hair).
+func _apply_flat_toon_to(mesh: MeshInstance3D) -> void:
+	if mesh.mesh == null: return
+	for surface in mesh.mesh.get_surface_count():
+		var source := mesh.get_active_material(surface) as BaseMaterial3D
+		if source == null or source.albedo_texture == null: continue
+		if not _flat_materials.has(source.albedo_texture):
+			var toon := ShaderMaterial.new()
+			toon.shader = CHARACTER_TOON
+			toon.set_shader_parameter("base_color_texture", source.albedo_texture)
+			toon.set_shader_parameter("shade_strength", 0.0)
+			toon.set_shader_parameter("night_amount", 1.0)
+			_flat_materials[source.albedo_texture] = toon
+		mesh.set_surface_override_material(surface, _flat_materials[source.albedo_texture])
