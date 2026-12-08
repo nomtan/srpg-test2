@@ -7,6 +7,8 @@ extends SceneTree
 ##   follow_{male,female}.png the first hair: walk mid-stride (front, side) and head ratio 5 / 7.5 (front)
 ##   contour_{male,female}.png the first hair on the face contour's extremes: face_length +1 (front, side),
 ##                            face_width +1, face_length -1, face_width -1 (front)
+##   colors_{male,female}.png the first hair in the hair colour presets (oblique)
+##   ears_{male,female}.png   the first hair with pointed ears: front, oblique, side, back-oblique, back
 ##   edit_{male,female}.png   the whole screen, upper-body framing, the first hair
 ## Checks: every hair binds to the body's skeleton by bone name, it sits on the head bone, it stays across
 ## the sex switch, recipes save / load it, reset gives the default hair, "" takes it off; the scalp paint is on
@@ -91,6 +93,26 @@ func run() -> void:
 		contour.save_png(_global(out_dir + "/contour_%s.png" % sex))
 		print("CAPTURE contour_%s.png" % sex)
 
+		# Pointed ears through the hair.
+		screen.set_ear_type("pointed")
+		var ears := Image.create(CELL.x * VIEWS.size(), CELL.y, false, Image.FORMAT_RGBA8)
+		for column in VIEWS.size():
+			ears.blit_rect(await _head_shot(VIEWS[column], 1.6), Rect2i(Vector2i.ZERO, CELL), Vector2i(column * CELL.x, 0))
+		screen.set_ear_type("human")
+		ears.save_png(_global(out_dir + "/ears_%s.png" % sex))
+		print("CAPTURE ears_%s.png" % sex)
+
+		# The hair colour presets.
+		var tones: Array = screen.HAIR_COLORS
+		var colors := Image.create(CELL.x * 6, CELL.y * 2, false, Image.FORMAT_RGBA8)
+		for k in mini(tones.size(), 12):
+			screen.set_hair_tone(tones[k][1])
+			_check_hair_color(screen.character, "%s: hair colour %s" % [sex, tones[k][0]])
+			colors.blit_rect(await _head_shot(-35.0, 1.6), Rect2i(Vector2i.ZERO, CELL), Vector2i((k % 6) * CELL.x, (k / 6) * CELL.y))
+		screen.set_hair_tone("")
+		colors.save_png(_global(out_dir + "/colors_%s.png" % sex))
+		print("CAPTURE colors_%s.png" % sex)
+
 	screen.set_hair(hairs[0])
 	screen.set_sex("female")
 	check(screen.character.hair_id == hairs[0], "the hair stays across the sex switch")
@@ -110,6 +132,31 @@ func run() -> void:
 	screen.character.set_skin_color(Color(0.55, 0.36, 0.25))
 	_check_scalp(screen.character, "with a skin tone")
 	screen.character.set_skin_color(Color(0, 0, 0, 0))
+	# The hair colour: kept across the sex switch, a hair swap and a head swap; saved in the recipe; the shared
+	# flat toon material stays untouched.
+	screen.set_hair(hairs[0])
+	screen.set_hair_tone("#3a5cb0")
+	screen.set_sex("male")
+	_check_hair_color(screen.character, "the hair colour stays across the sex switch")
+	check(screen.recipe().get("hair_color") == "#3a5cb0", "the recipe carries the hair colour")
+	screen.set_hair("")
+	screen.set_hair(hairs[0])
+	_check_hair_color(screen.character, "the hair colour stays across a hair swap")
+	screen.character.set_head(screen.character.head_id)
+	_check_hair_color(screen.character, "the hair colour stays across a head swap")
+	var touched := false
+	for material: ShaderMaterial in screen.character._flat_materials.values():
+		if material.get_shader_parameter("hair_recolor_enabled") == true: touched = true
+	check(not touched, "the shared flat toon materials keep no hair colour")
+	screen.save_recipe()
+	screen.set_hair_tone("")
+	_check_hair_color(screen.character, "\"\" gives the texture's own hair colour")
+	screen.load_recipe()
+	_check_hair_color(screen.character, "a loaded recipe gives the hair colour back")
+	check(screen.character.hair_color.to_html(false) == "3a5cb0", "the loaded hair colour is the saved one")
+	screen.reset_recipe()
+	check(not screen.character.has_hair_color(), "reset gives the texture's own hair colour")
+	screen.set_sex("female")
 	screen.set_hair(hairs[0])
 	screen.set_framing("upper")
 	screen.yaw = deg_to_rad(-30.0)
@@ -134,6 +181,19 @@ func _check_bound(character: Node3D, what: String) -> void:
 			if character.skeleton.find_bone(hair.skin.get_bind_name(bind)) < 0: ok = false
 	check(ok, what + ": every bind is a bone of the body (%s)" % character.bind_report.get("hair:" + character.hair_id, "-"))
 	check(hair.get_node_or_null(hair.skeleton) == character.skeleton, what + ": skinned to the body's skeleton")
+
+
+## The hair's material recolors exactly when a hair colour is set, with that colour.
+func _check_hair_color(character: Node3D, what: String) -> void:
+	var hair: MeshInstance3D = character.hair_mesh
+	if hair == null:
+		check(false, what + ": no hair")
+		return
+	var material := hair.get_active_material(0) as ShaderMaterial
+	var on: bool = material != null and material.get_shader_parameter("hair_recolor_enabled") == true
+	var ok: bool = on == character.has_hair_color()
+	if ok and on: ok = (material.get_shader_parameter("hair_color") as Color).is_equal_approx(character.hair_color)
+	check(ok, what + ": hair recolor " + (("#" + character.hair_color.to_html(false)) if character.has_hair_color() else "off"))
 
 
 ## The hair's contour keys carry the face's weights (each key the hair has).

@@ -62,5 +62,6 @@
     ],
     "from": "the face base's keys: each hair vertex moves by the inverse-distance-squared mean of its 8 nearest base vertices' moves",
     "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
-  }
+  },
+  "hair_reference": "#4a2920"
 }

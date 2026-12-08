@@ -7,7 +7,8 @@ extends Node3D
 ## colour from a colour picker (the file's colours are its presets), the lashes' length (0 none .. 1 long; the
 ## face's own length until set, none on the male) and the contour (the face base's shape
 ## keys face_length / face_width / jaw_angle, -1..1) and the ears (human / pointed: the shape key ear_pointed), and the
-## hairstyle (assets/characters/v2/hair/<id>, unisex; the buttons are built from the folders). Two panels: the body on the left, the face and the view on the right.
+## hairstyle (assets/characters/v2/hair/<id>, unisex; the buttons are built from the folders) and its colour (presets
+## and a picker; the hair recolor of character_toon.gdshader, kept across hairstyles). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
@@ -45,7 +46,22 @@ const SKIN_TONES := [
 	["青", "#7f9fd4"],
 	["緑", "#8fb37c"],
 ]
-const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR}
+## name, colour ("" = the hair texture's own); the first six are natural tones (randomize picks from them)
+const HAIR_COLORS := [
+	["標準", ""],
+	["黒", "#202024"],
+	["焦げ茶", "#3b2418"],
+	["茶", "#7a4a2e"],
+	["金", "#e6bf68"],
+	["銀", "#c9ced8"],
+	["赤", "#b3302a"],
+	["青", "#3a5cb0"],
+	["緑", "#3e7f4c"],
+	["紫", "#6a3f9a"],
+	["桃", "#e897b8"],
+	["白", "#f2f0ec"],
+]
+const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR, "hair_color": ""}
 ## The hair a new recipe starts with ("" none; a missing part falls back to none).
 const DEFAULT_HAIR := "hair_001"
 ## The face pattern kinds shown, in order: kind, heading, columns.
@@ -65,6 +81,10 @@ var sliders := {}
 var value_labels := {}
 var skin_picker: ColorPickerButton
 var skin_label: Label
+var hair_picker: ColorPickerButton
+var hair_color_label: Label
+## The hair colour buttons (disabled without a hair).
+var hair_swatches: Array[Button] = []
 var base_label: Label
 var sex_buttons := {}
 ## kind -> {pattern id -> Button} (the pattern kinds; the colour kinds have pickers)
@@ -144,7 +164,7 @@ func recipe() -> Dictionary:
 	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face,
-		"hair": character.hair_id}
+		"hair": character.hair_id, "hair_color": hair_color_text()}
 
 
 ## DEFAULT with the face patterns' defaults (face_patterns.json "defaults").
@@ -172,6 +192,11 @@ func reset_recipe() -> void:
 	apply_recipe(default_recipe())
 
 
+## The hair colour as "#rrggbb", or "" for the hair texture's own.
+func hair_color_text() -> String:
+	return "#" + character.hair_color.to_html(false) if character.has_hair_color() else ""
+
+
 ## The skin tone as "#rrggbb", or "" for the texture's own skin.
 func skin_color_text() -> String:
 	return "#" + character.skin_color.to_html(false) if character.has_skin_color() else ""
@@ -186,6 +211,7 @@ func apply_recipe(data: Dictionary) -> void:
 	if data.has("neck_thin"): character.set_neck_thin(float(data.neck_thin))
 	if data.has("skin_color"): _set_skin(str(data.skin_color))
 	if data.has("hair"): _set_hair(str(data.hair))
+	if data.has("hair_color"): _set_hair_color(str(data.hair_color))
 	# The face only when the data has one (the build presets leave it as it is).
 	if data.get("face") is Dictionary:
 		for kind: Array in FACE_KINDS:
@@ -267,6 +293,16 @@ func _set_hair(id: String) -> void:
 	character.set_hair(id if id in Assembler.available_hairs() else "")
 
 
+## "" (or anything that is not a colour) goes back to the hair texture's own colour.
+func set_hair_tone(html: String) -> void:
+	_set_hair_color(html)
+	_refresh()
+
+
+func _set_hair_color(html: String) -> void:
+	character.set_hair_color(Color.html(html) if html != "" and Color.html_is_valid(html) else Color(0, 0, 0, 0))
+
+
 ## Opens or closes the eyes (to see the layout keep with the closed texture).
 func set_eyes_closed(closed: bool) -> void:
 	character.set_eye_expression("closed" if closed else "open")
@@ -318,7 +354,8 @@ func randomize_recipe() -> void:
 	face["ear_type"] = "pointed" if randf() < 0.3 else "human"
 	var hairs := Assembler.available_hairs()
 	var hair: String = hairs[randi() % hairs.size()] if not hairs.is_empty() else ""
-	apply_recipe({"hair": hair, "head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
+	var hair_color: String = HAIR_COLORS[randi_range(0, 5)][1]
+	apply_recipe({"hair": hair, "hair_color": hair_color, "head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
 
 
 func save_recipe() -> void:
@@ -502,6 +539,34 @@ func _build_ui() -> void:
 		button.button_group = hair_group
 		hairs.add_child(button)
 		hair_buttons[id] = button
+
+	face_box.add_child(_heading("髪の色"))
+	var hair_tones := GridContainer.new()
+	hair_tones.columns = 4
+	face_box.add_child(hair_tones)
+	for tone: Array in HAIR_COLORS:
+		var swatch := _button(tone[0], set_hair_tone.bind(tone[1]))
+		_add_chip(swatch, Color.html(tone[1]) if tone[1] != "" else Color.html("#4a2920"))
+		hair_tones.add_child(swatch)
+		hair_swatches.append(swatch)
+	var hair_custom := HBoxContainer.new()
+	face_box.add_child(hair_custom)
+	var hair_custom_label := Label.new()
+	hair_custom_label.text = "任意の色"
+	hair_custom_label.custom_minimum_size = Vector2(56, 0)
+	hair_custom.add_child(hair_custom_label)
+	hair_picker = ColorPickerButton.new()
+	hair_picker.edit_alpha = false
+	hair_picker.custom_minimum_size = Vector2(0, 28)
+	hair_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for tone: Array in HAIR_COLORS:
+		if tone[1] != "": hair_picker.get_picker().add_preset(Color.html(tone[1]))
+	hair_picker.color_changed.connect(func(color: Color) -> void: if not _syncing: set_hair_tone("#" + color.to_html(false)))
+	hair_custom.add_child(hair_picker)
+	hair_color_label = Label.new()
+	hair_color_label.custom_minimum_size = Vector2(64, 0)
+	hair_color_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hair_custom.add_child(hair_color_label)
 
 	face_box.add_child(_heading("顔"))
 	face_note = _note("")
@@ -719,6 +784,13 @@ func _refresh() -> void:
 		sliders[key].value = values[key]
 	if skin_picker != null:
 		skin_picker.color = character.skin_color if character.has_skin_color() else Color(0.96, 0.83, 0.71)
+	var hair_ok: bool = character.hair_id != ""
+	if hair_picker != null:
+		hair_picker.color = character.hair_color if character.has_hair_color() else character.hair_reference()
+		hair_picker.disabled = not hair_ok
+		hair_picker.modulate.a = 1.0 if hair_ok else 0.35
+		hair_color_label.text = hair_color_text() if character.has_hair_color() else "標準"
+	for swatch in hair_swatches: swatch.disabled = not hair_ok
 	var eyes_ok: bool = character.has_eyes()
 	for kind: String in eye_pickers:
 		var color: Color = character.get(kind)

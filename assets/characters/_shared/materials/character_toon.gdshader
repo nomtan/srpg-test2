@@ -48,6 +48,13 @@ uniform vec3 skin_color : source_color = vec3(0.96, 0.83, 0.71);
 // Per-channel gain on the skin texels (same mask), applied before the recolor: brings a texture whose skin
 // was painted in another tone to the others' (the male base body against the faces). 1 leaves it.
 uniform vec3 skin_tint = vec3(1.0);
+// Hair recolor (character edit, hair parts): every texel takes hair_color at its own brightness against
+// hair_reference (the hair texture's median colour), so the painted strands and outlines stay. Texels brighter than
+// the reference (highlights, up to ~8x) go towards white on a log scale (hair_highlight at 8x).
+uniform bool hair_recolor_enabled = false;
+uniform vec3 hair_reference : source_color = vec3(0.29, 0.16, 0.125);
+uniform vec3 hair_color : source_color = vec3(0.29, 0.16, 0.125);
+uniform float hair_highlight = 0.6;
 // The scalp under a hair part (character_assembler_v2.gd): where scalp_mask's R (the hair part's
 // scalp_mask.png, in the face base's UV) is set, the skin takes scalp_color, so the sideburns and nape
 // show no skin through the strands. After the skin recolor.
@@ -90,6 +97,13 @@ void fragment() {
 			vec3 recolored = clamp(skin_color * brightness, 0.0, 1.0);
 			base.rgb = mix(base.rgb, recolored, mask);
 		}
+	}
+	if (hair_recolor_enabled) {
+		const vec3 HAIR_LUMA = vec3(0.2126, 0.7152, 0.0722);
+		float brightness = dot(base.rgb, HAIR_LUMA) / max(dot(hair_reference, HAIR_LUMA), 1e-4);
+		vec3 recolored = hair_color * min(brightness, 1.0);
+		float lift = clamp(log2(max(brightness, 1.0)) / 3.0, 0.0, 1.0);
+		base.rgb = mix(recolored, mix(hair_color, vec3(1.0), hair_highlight), lift);
 	}
 	if (scalp_enabled) {
 		base.rgb = mix(base.rgb, scalp_color, texture(scalp_mask, UV).r);

@@ -31,7 +31,9 @@ extends "res://scripts/character/rigged_character.gd"
 ## follows the head bone (animation, HeadScaleModifier) and is unisex; it keeps across head swaps. The
 ## skin recolor leaves it alone. It follows the face contour keys (the same keys on the hair). Its scalp_mask.png (in the face base's UV) paints the face base's skin in
 ## its normalization.json "scalp_color" under it (character_toon.gdshader scalp_*), so no skin shows through
-## at the sideburns and nape. Not yet: hair colour.
+## at the sideburns and nape. Its colour: set_hair_color (character_toon.gdshader's hair recolor against the
+## hair's normalization.json "hair_reference"; alpha 0 keeps the texture's own), kept across hair swaps; the scalp
+## paint takes the same colour at its own brightness.
 ##
 ## Everything rigged_character.gd does applies: the flat toon material on both parts, the forearm twist,
 ## looping idle / walk / run, play_animation.
@@ -76,6 +78,8 @@ signal hair_changed(hair_id: String)
 @export var model_scale := 1.85
 ## Skin tone (character_toon.gdshader's skin recolor). Alpha 0 keeps the texture's own skin.
 @export var skin_color := Color(0, 0, 0, 0)
+## Hair colour (character_toon.gdshader's hair recolor). Alpha 0 keeps the hair texture's own colour.
+@export var hair_color := Color(0, 0, 0, 0)
 ## The neck's thickness: the shape key "neck_thin" on body and head alike (0 = the profile's neck
 ## circle, 1 = a thin neck, the female base's own). Below 0: the body's default (its normalization.json
 ## "neck_thin_default", else 0).
@@ -135,6 +139,7 @@ func _ready() -> void:
 	set_neck_thin(neck_thin if neck_thin >= 0.0 else default_neck_thin())
 	super._ready()
 	_apply_skin_color()
+	_apply_hair_color()
 	_apply_face_patterns()
 	_blink_wait = _next_blink_wait()
 
@@ -248,6 +253,7 @@ func set_head(id: String) -> void:
 		_apply_flat_toon()
 		_own_materials.clear()  # the shared materials are back on every surface
 		_apply_skin_color()
+		_apply_hair_color()
 		_apply_face_patterns()
 	head_changed.emit(id)
 
@@ -286,7 +292,9 @@ func set_hair(id: String) -> void:
 				mesh.skeleton = mesh.get_path_to(skeleton)
 				hair_mesh = mesh
 				_apply_hair_shape()
-				if is_node_ready(): _apply_flat_toon_to(mesh)
+				if is_node_ready():
+					_apply_flat_toon_to(mesh)
+					_apply_hair_color()
 			scene.free()
 	if is_node_ready(): _apply_skin_color()
 	hair_changed.emit(hair_id)
@@ -301,7 +309,46 @@ func scalp() -> Dictionary:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder + "/normalization.json"))
 	var rgb: Variant = data.get("scalp_color") if data is Dictionary else null
 	var color := Color(float(rgb[0]), float(rgb[1]), float(rgb[2])) if rgb is Array and rgb.size() == 3 else Color(0.36, 0.24, 0.2)
+	if has_hair_color():
+		# The chosen colour at the scalp's brightness against the hair's reference.
+		var ratio := minf(color.get_luminance() / maxf(hair_reference().get_luminance(), 1e-3), 1.0)
+		color = Color(hair_color.r * ratio, hair_color.g * ratio, hair_color.b * ratio)
 	return {"mask": load(folder + "/scalp_mask.png"), "color": color}
+
+
+## Sets the hair colour. Color(0, 0, 0, 0) goes back to the hair texture's own colour.
+func set_hair_color(color: Color) -> void:
+	hair_color = color
+	_apply_hair_color()
+	_apply_skin_color()  # the scalp paint follows
+
+
+func has_hair_color() -> bool:
+	return hair_color.a > 0.0
+
+
+## The current hair texture's median colour (its normalization.json "hair_reference"; a mid brown without one).
+func hair_reference() -> Color:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/normalization.json" % [HAIR_DIR, hair_id])) if hair_id != "" else null
+	var html: String = str(data.get("hair_reference", "")) if data is Dictionary else ""
+	return Color.html(html) if Color.html_is_valid(html) else Color(0.29, 0.16, 0.125)
+
+
+## The hair's own copy of its flat toon material (the shared one stays untouched) with the recolor on or off.
+func _apply_hair_color() -> void:
+	if hair_mesh == null or hair_mesh.mesh == null: return
+	var reference := hair_reference()
+	for surface in hair_mesh.mesh.get_surface_count():
+		var material := hair_mesh.get_surface_override_material(surface) as ShaderMaterial
+		if material == null: continue
+		if not _own_materials.has(material):
+			if not has_hair_color(): continue
+			material = material.duplicate() as ShaderMaterial
+			_own_materials[material] = true
+			hair_mesh.set_surface_override_material(surface, material)
+		material.set_shader_parameter("hair_recolor_enabled", has_hair_color())
+		material.set_shader_parameter("hair_reference", reference)
+		if has_hair_color(): material.set_shader_parameter("hair_color", hair_color)
 
 
 ## Makes every bind of the head's skin refer to its bone by name, so it resolves on the body's skeleton
