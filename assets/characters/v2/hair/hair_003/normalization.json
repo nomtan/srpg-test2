@@ -1,0 +1,67 @@
+{
+  "standard": "character_v2",
+  "version": 2,
+  "profile": "standard",
+  "part": "hair",
+  "id": "hair_003",
+  "sex": "unisex",
+  "fitted_to": "assets/characters/v2/face/human_female_001/model.glb",
+  "source_glb": "assets/characters/tripo/hair/003/model.glb",
+  "source_glb_sha256": "46c50086c176c4460db4c679de1820b149e4cedfe3e18addc049033f346a1bf7",
+  "coordinates": "Blender Z-up, faces -Y (the source already does), height 1.0; p' = scale * (p - source_ear) + target_ear",
+  "scale": 0.234,
+  "source_ear": [
+    0,
+    0.027,
+    0.531
+  ],
+  "target_ear": [
+    0.0,
+    0.036,
+    0.918
+  ],
+  "cut": {
+    "by": "texture colour per face (centre + 4 half-way samples)",
+    "skin": "s<0.42 & v>0.45, or hue 0.048-0.2 & v>0.45",
+    "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
+    "min_z": 0.86,
+    "front_y": 0.005,
+    "deep": 1.0,
+    "ear_low": 0.893,
+    "min_piece": 40,
+    "out_d": 0.0008,
+    "warp": {
+      "from": "Tripo front skin (y<0, z>0.87) onto the face base",
+      "k": 8,
+      "near": 0.008,
+      "far": 0.025
+    },
+    "push": "behind front_y only (front strands stay as Tripo made them, the sunk parts hidden by the skin)",
+    "crown": {
+      "crown_z": 0.975,
+      "face_top": 0.965,
+      "repaint": "no skin faces above crown_z (nothing repainted)"
+    }
+  },
+  "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
+  "texture": "4096 source scaled to 2048 JPEG quality 92",
+  "faces": 6969,
+  "bones": [
+    "head"
+  ],
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py, hair_contour_keys.py, finalize_hair.py)",
+  "shape_keys": {
+    "keys": [
+      "face_length_pos",
+      "face_length_neg",
+      "face_width_pos",
+      "face_width_neg",
+      "jaw_angle_pos",
+      "jaw_angle_neg"
+    ],
+    "from": "the face base's keys: each hair vertex moves by the inverse-distance-squared mean of its 8 nearest base vertices' moves",
+    "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
+  },
+  "hair_reference": "#6d3d2e",
+  "placement": "ear, matched by eye on front / side overlays with the face base (the Tripo head's size differs per model), 2026-12-09"
+}
