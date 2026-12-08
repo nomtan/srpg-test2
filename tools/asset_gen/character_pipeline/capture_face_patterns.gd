@@ -1,11 +1,13 @@
 extends SceneTree
-## The face patterns of samples/JRPGCharacterEdit.tscn (face_patterns.json: eye_type, eye_color; the colour
+## The face patterns of samples/JRPGCharacterEdit.tscn (face_patterns.json: eye_type, eye_size, eye_color; the colour
 ## also any "#rrggbb" from the colour picker), checked and captured (needs a renderer, not --headless):
 ##   godot --path . --script res://tools/asset_gen/character_pipeline/capture_face_patterns.gd -- [out_dir]
 ## Images (default artifacts/character_v2/eye_types):
 ##   types_{male,female}_{front,oblique,closed}.png  every eye type (face_patterns.json order, 4 per row), each
 ##                                                  in its SHOWCASE colour; closed: the closed texture
 ##   colors_{male,female}.png                       the eye colours on the standard type
+##   sizes_{male,female}.png                        the eye sizes (face_patterns.json order); rows: standard front,
+##                                                  standard oblique, standard closed, dragon front
 ##   edit_{male,female}.png                         the whole screen with the face panel, face framing
 ##   follow_{male,female}.png                       the dragon type following the head: rows idle, walk, run
 ##                                                  (held at 0.35 s); columns head ratio 5.0 / 7.5 x neck thin 0 / 1
@@ -87,6 +89,31 @@ func run() -> void:
 				"%s colour %s: %s, type kept" % [sex, colors[index].id, colors[index].color])
 			strip.blit_rect(await _face_shot(0.0), Rect2i(Vector2i.ZERO, CELL), Vector2i(index % 3 * CELL.x, index / 3 * CELL.y))
 		strip.save_png(_global(out_dir + "/colors_%s.png" % sex))
+		# The sizes: the eye_size layout keys and the plates follow; the type and the colour stay.
+		var sizes: Array = Assembler.face_pattern_list("eye_size")
+		check(character.has_eye_layout() and screen.face_buttons.has("eye_size") and
+			screen.face_buttons.eye_size.values().all(func(button: Button) -> bool: return not button.disabled), "%s: the size buttons enabled" % sex)
+		var rows := [["standard", 0.0, "open"], ["standard", -35.0, "open"], ["standard", 0.0, "closed"], ["dragon", 0.0, "open"]]
+		var size_grid := Image.create(CELL.x * sizes.size(), CELL.y * rows.size(), false, Image.FORMAT_RGBA8)
+		for row in rows.size():
+			for index in sizes.size():
+				var entry: Dictionary = sizes[index]
+				screen.apply_recipe({"face": {"eye_type": rows[row][0], "eye_size": entry.id, "eye_color": "blue"}})
+				character.set_eye_expression(rows[row][2])
+				var value: float = entry.layout.eye_size
+				var head: MeshInstance3D = character.head_mesh
+				var pos := head.get_blend_shape_value(head.find_blend_shape_by_name("eye_size_pos"))
+				var neg := head.get_blend_shape_value(head.find_blend_shape_by_name("eye_size_neg"))
+				if row == 0 or row == 3:
+					check(is_equal_approx(character.eye_layout.eye_size, value) and is_equal_approx(pos, maxf(value, 0.0)) and is_equal_approx(neg, maxf(-value, 0.0))
+						and character.get_face_pattern("eye_type") == rows[row][0] and character.eye_color.is_equal_approx(Color.html("#4d80d9"))
+						and screen.face_buttons.eye_size[entry.id].button_pressed,
+						"%s size %s on %s: eye_size %.1f (keys +%.2f / -%.2f), type and colour kept" % [sex, entry.id, rows[row][0], value, pos, neg])
+				size_grid.blit_rect(await _face_shot(rows[row][1]), Rect2i(Vector2i.ZERO, CELL), Vector2i(index * CELL.x, row * CELL.y))
+		character.set_eye_expression("open")
+		size_grid.save_png(_global(out_dir + "/sizes_%s.png" % sex))
+		print("CAPTURE sizes_%s.png" % sex)
+		screen.apply_recipe({"face": {"eye_size": "standard"}})
 		# Closed keeps the type and the colour (V3).
 		screen.apply_recipe({"face": {"eye_type": "dragon", "eye_color": "#12ab34"}})
 		screen.set_eyes_closed(true)
@@ -167,7 +194,8 @@ func run() -> void:
 	check(screen.recipe().face.eye_color == screen.default_face().eye_color, "a colour that is not one falls back to the default")
 	# A recipe saved with odd eyes: the type falls back to the default, the right eye's colour is dropped.
 	screen.apply_recipe({"face": {"eye_type": "odd", "eye_color": "red", "eye_color_odd": "blue"}})
-	check(screen.recipe().face == {"eye_type": "standard", "eye_color": "red", "contour": screen.default_face().contour, "ear_type": "human", "lash_length": screen.default_face().lash_length}, "an old odd-eyed recipe loads without the odd eyes: " + str(screen.recipe().face))
+	# (eye_size "large": the size / shape recipe above; its id is one of today's sizes.)
+	check(screen.recipe().face == {"eye_type": "standard", "eye_size": "large", "eye_color": "red", "contour": screen.default_face().contour, "ear_type": "human", "lash_length": screen.default_face().lash_length}, "an old odd-eyed recipe loads without the odd eyes: " + str(screen.recipe().face))
 
 	# A head without eye plates: the patterns are kept but do nothing, the buttons are off.
 	var character: Node3D = screen.character
@@ -195,7 +223,7 @@ func run() -> void:
 		made.position = Vector3(5.0 + index % 6, 0, float(index / 6))
 		screen.add_child(made)
 		var pick := {}
-		for kind: String in ["eye_type", "eye_color"]:
+		for kind: String in ["eye_type", "eye_size", "eye_color"]:
 			pick[kind] = str(Assembler.face_pattern_list(kind).pick_random().id)
 			made.set_face_pattern(kind, pick[kind])
 		crowd.append(made)

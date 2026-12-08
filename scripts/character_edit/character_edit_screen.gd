@@ -2,7 +2,7 @@ extends Node3D
 ## Character edit screen (samples/JRPGCharacterEdit.tscn): a v2 base body (male or female) on a
 ## turntable, with UI to choose the sex and set the head-to-body ratio, height, body build (the body's
 ## shape keys slim / bulky / muscle), neck thickness (shape key neck_thin on body and head), skin tone
-## (character_toon.gdshader's skin recolor) and the face: the eye type, picked from the patterns of
+## (character_toon.gdshader's skin recolor) and the face: the eye type and the eye size, picked from the patterns of
 ## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes' colour, any
 ## colour from a colour picker (the file's colours are its presets), the lashes' length (0 none .. 1 long; the
 ## face's own length until set, none on the male) and the contour (the face base's shape
@@ -47,7 +47,7 @@ const SKIN_TONES := [
 const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": ""}
 ## The face pattern kinds shown, in order: kind, heading, columns.
 ## kind, label, button columns
-const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_color", "目の色", 3]]
+const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_size", "目の大きさ", 5], ["eye_color", "目の色", 3]]
 ## The contour sliders (-1..1; Assembler.FACE_SHAPE_PARAMS): key, label.
 const FACE_SHAPES := [["face_length", "縦幅"], ["face_width", "横幅"], ["jaw_angle", "顎の角度"]]
 ## The ear types (Assembler.EAR_TYPES): id, label.
@@ -694,7 +694,8 @@ func _refresh() -> void:
 		for id: String in face_buttons[kind]:
 			var button: Button = face_buttons[kind][id]
 			button.set_pressed_no_signal(id == chosen)
-			button.disabled = not eyes_ok
+			# The eye size moves the eye cavities: only a face base with the layout keys.
+			button.disabled = not (character.has_eye_layout() if kind == "eye_size" else eyes_ok)
 	if closed_button != null:
 		closed_button.set_pressed_no_signal(character.eye_expression == "closed")
 		closed_button.disabled = not character.has_eyes()

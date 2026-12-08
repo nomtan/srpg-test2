@@ -15,7 +15,7 @@ extends "res://scripts/character/rigged_character.gd"
 ##
 ## Face patterns (face_patterns.json, character-v2-phase2-step1.md): set_face_pattern picks the eye type
 ## (the eye texture set: the face's own, or eyes/types/<id>) and the eye colour (a registered pattern or any
-## "#rrggbb"). A pattern with a "layout" moves the eyes: the face base's
+## "#rrggbb"), and the eye size (a layout pattern: eye_size -1..1). A pattern with a "layout" moves the eyes: the face base's
 ## layout shape keys (eye_<p>_pos / _neg) move the cavities, and each plate's Skin bind moves the plate with
 ## the same linear mix (eyes.json "layout"), so the plate meshes stay shared.
 ##
@@ -42,7 +42,7 @@ const FACE_PATTERNS_PATH := "res://assets/characters/v2/face_patterns.json"
 ## The eye layout parameters (profile eyes.layout gives their extents at 1.0).
 const EYE_LAYOUT_PARAMS := ["eye_spacing", "eye_height", "eye_size", "eye_tilt"]
 ## The pattern kinds that may move the eyes (their "layout" values are summed).
-const EYE_LAYOUT_KINDS := ["eye_type"]
+const EYE_LAYOUT_KINDS := ["eye_type", "eye_size"]
 ## The face contour parameters (profile face_shapes gives their extents at 1.0).
 const FACE_SHAPE_PARAMS := ["face_length", "face_width", "jaw_angle"]
 ## The ear types: id -> the weight of the face base's shape key EAR_KEY.
