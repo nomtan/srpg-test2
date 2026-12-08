@@ -23,6 +23,9 @@ extends "res://scripts/character/rigged_character.gd"
 ## <p>_pos / _neg. They carry the eye regions whole, so the plates follow with a translation (eyes.json
 ## "face_shape"), added to the eye layout's move. The neck's loop never moves.
 ##
+## The ear type (set_ear_type: EAR_TYPES, "human" / "pointed"): the face base's shape key ear_pointed
+## (0 human, 1 pointed: an elf / demon ear; tools/asset_gen/character_pipeline/v2_ears.py).
+##
 ## Everything rigged_character.gd does applies: the flat toon material on both parts, the forearm twist,
 ## looping idle / walk / run, play_animation.
 
@@ -42,6 +45,9 @@ const EYE_LAYOUT_PARAMS := ["eye_spacing", "eye_height", "eye_size", "eye_tilt"]
 const EYE_LAYOUT_KINDS := ["eye_type"]
 ## The face contour parameters (profile face_shapes gives their extents at 1.0).
 const FACE_SHAPE_PARAMS := ["face_length", "face_width", "jaw_angle"]
+## The ear types: id -> the weight of the face base's shape key EAR_KEY.
+const EAR_TYPES := {"human": 0.0, "pointed": 1.0}
+const EAR_KEY := "ear_pointed"
 
 signal head_changed(head_id: String)
 
@@ -66,6 +72,8 @@ signal head_changed(head_id: String)
 ## The chosen face patterns by kind (eye_type, eye_color), ids of face_patterns.json (the colour also
 ## "#rrggbb"). A missing kind keeps the face as built (and eye_color as set).
 @export var face_patterns := {}
+## The ear type (EAR_TYPES). Kept on a head without the key, and applied when one comes.
+@export_enum("human", "pointed") var ear_type := "human"
 ## Blinks by itself every blink_interval seconds (a random time in that range), now and then twice.
 ## Turning it on draws the next wait from blink_interval again.
 @export var auto_blink := true:
@@ -212,6 +220,7 @@ func set_head(id: String) -> void:
 	_build_eyes()
 	_apply_neck_thin()
 	_apply_face_shape()
+	_apply_ear_type()
 	if is_node_ready():
 		_apply_flat_toon()
 		_own_materials.clear()  # the shared materials are back on every surface
@@ -334,19 +343,31 @@ func has_skin_color() -> bool:
 
 ## The flat toon materials are shared by every character using the same texture
 ## (rigged_character.gd): this character takes its own copies before changing them.
+## The body's skin_tint (character_toon.gdshader) also goes on here, recolor or not.
 func _apply_skin_color() -> void:
+	var body_tint := default_skin_tint()
 	for mesh: MeshInstance3D in [body_mesh, head_mesh]:
 		if mesh == null or mesh.mesh == null: continue
+		var tint := body_tint if mesh == body_mesh else Vector3.ONE
 		for surface in mesh.mesh.get_surface_count():
 			var material := mesh.get_surface_override_material(surface) as ShaderMaterial
 			if material == null: continue
 			if not _own_materials.has(material):
-				if not has_skin_color(): continue
+				if not has_skin_color() and tint == Vector3.ONE: continue
 				material = material.duplicate() as ShaderMaterial
 				_own_materials[material] = true
 				mesh.set_surface_override_material(surface, material)
+			material.set_shader_parameter("skin_tint", tint)
 			material.set_shader_parameter("skin_recolor_enabled", has_skin_color())
 			if has_skin_color(): material.set_shader_parameter("skin_color", skin_color)
+
+
+## The body texture's skin correction against the faces (normalization.json "skin_tint", per-channel
+## gain; 1 when it has none).
+func default_skin_tint() -> Vector3:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/normalization.json" % [BODY_DIR, body_id]))
+	var tint: Variant = data.get("skin_tint") if data is Dictionary else null
+	return Vector3(float(tint[0]), float(tint[1]), float(tint[2])) if tint is Array and tint.size() == 3 else Vector3.ONE
 
 
 # --- Eyes -----------------------------------------------------------------------------------------------
@@ -664,3 +685,24 @@ func _apply_face_shape() -> void:
 		var index := head_mesh.find_blend_shape_by_name(key)
 		if index >= 0: head_mesh.set_blend_shape_value(index, weights[key])
 	_update_plates()
+
+
+# --- Ears -----------------------------------------------------------------------------------------------
+
+## Whether this head can change its ears (a face base built with the shape key ear_pointed).
+func has_ear_shape() -> bool:
+	return head_mesh != null and head_mesh.find_blend_shape_by_name(EAR_KEY) >= 0
+
+
+## Sets the ear type ("human" / "pointed"); an unknown id takes "human".
+func set_ear_type(id: String) -> void:
+	if not EAR_TYPES.has(id):
+		push_warning("v2 ear type unknown: " + id)
+		id = "human"
+	ear_type = id
+	_apply_ear_type()
+
+
+func _apply_ear_type() -> void:
+	if not has_ear_shape(): return
+	head_mesh.set_blend_shape_value(head_mesh.find_blend_shape_by_name(EAR_KEY), float(EAR_TYPES.get(ear_type, 0.0)))

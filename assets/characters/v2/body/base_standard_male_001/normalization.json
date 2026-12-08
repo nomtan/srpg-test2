@@ -21,6 +21,11 @@
     0.0,
     0.0
   ],
+  "skin_tint": [
+    1.0,
+    1.015,
+    1.055
+  ],
   "coordinates": "Blender Z-up, faces -Y, height 1.0; offset applies after scale (source -> part)",
   "tool": "tools/asset_gen/character_pipeline/build_v2_parts.py"
 }

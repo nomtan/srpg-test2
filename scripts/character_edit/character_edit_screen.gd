@@ -6,7 +6,7 @@ extends Node3D
 ## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes' colour, any
 ## colour from a colour picker (the file's colours are its presets), the lashes' length (0 none .. 1 long; the
 ## face's own length until set, none on the male) and the contour (the face base's shape
-## keys face_length / face_width / jaw_angle, -1..1). Two panels: the body on the left, the face and the view on the right.
+## keys face_length / face_width / jaw_angle, -1..1) and the ears (human / pointed: the shape key ear_pointed). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
@@ -50,6 +50,8 @@ const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_co
 const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_color", "目の色", 3]]
 ## The contour sliders (-1..1; Assembler.FACE_SHAPE_PARAMS): key, label.
 const FACE_SHAPES := [["face_length", "縦幅"], ["face_width", "横幅"], ["jaw_angle", "顎の角度"]]
+## The ear types (Assembler.EAR_TYPES): id, label.
+const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・悪魔）"]]
 
 var character: Node3D
 var turntable: Node3D
@@ -64,6 +66,9 @@ var base_label: Label
 var sex_buttons := {}
 ## kind -> {pattern id -> Button} (the pattern kinds; the colour kinds have pickers)
 var face_buttons := {}
+## ear type id -> Button
+var ear_buttons := {}
+var ear_note: Label
 ## colour kind (eye_color) -> ColorPickerButton / its "#rrggbb" label
 var eye_pickers := {}
 var eye_color_labels := {}
@@ -128,6 +133,7 @@ func recipe() -> Dictionary:
 	var contour := {}
 	for shape: Array in FACE_SHAPES: contour[shape[0]] = snappedf(character.get_face_shape(shape[0]), 0.01)
 	face["contour"] = contour
+	face["ear_type"] = character.ear_type
 	# -1: the face's own length (not set), so a recipe follows the face it is put on.
 	face["lash_length"] = snappedf(character.lash_length, 0.01) if character.lash_length >= 0.0 else -1.0
 	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
@@ -149,6 +155,7 @@ func default_face() -> Dictionary:
 	var contour := {}
 	for shape: Array in FACE_SHAPES: contour[shape[0]] = 0.0
 	face["contour"] = contour
+	face["ear_type"] = "human"
 	face["lash_length"] = -1.0  # the face's own
 	return face
 
@@ -179,6 +186,7 @@ func apply_recipe(data: Dictionary) -> void:
 		if data.face.get("contour") is Dictionary:
 			for shape: Array in FACE_SHAPES:
 				character.set_face_shape(shape[0], clampf(float(data.face.contour.get(shape[0], 0.0)), -1.0, 1.0))
+		if data.face.has("ear_type"): character.set_ear_type(str(data.face.ear_type))
 		# Below 0 (the defaults): the face's own length. None given (an old recipe): kept.
 		if data.face.has("lash_length"): character.set_lash_length(float(data.face.lash_length))
 	_refresh()
@@ -236,6 +244,12 @@ func set_face_pattern(kind: String, id: String) -> void:
 	_refresh()
 
 
+## Picks the ear type (EAR_TYPES).
+func set_ear_type(id: String) -> void:
+	character.set_ear_type(id)
+	_refresh()
+
+
 ## Opens or closes the eyes (to see the layout keep with the closed texture).
 func set_eyes_closed(closed: bool) -> void:
 	character.set_eye_expression("closed" if closed else "open")
@@ -284,6 +298,7 @@ func randomize_recipe() -> void:
 	for shape: Array in FACE_SHAPES: contour[shape[0]] = snappedf(randf_range(-0.6, 0.6), 0.01)
 	face["contour"] = contour
 	face["lash_length"] = snappedf(randf(), 0.01)
+	face["ear_type"] = "pointed" if randf() < 0.3 else "human"
 	apply_recipe({"head_ratio": snappedf(randf_range(5.5, 7.2), 0.1), "height_scale": snappedf(randf_range(0.92, 1.1), 0.01), "shapes": shapes, "skin_color": skin, "face": face})
 
 
@@ -496,6 +511,20 @@ func _build_ui() -> void:
 	contour_note = _note("縦幅・横幅：＋で大きく ／ 顎の角度：＋でシャープ、−で角ばる")
 	contour_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	face_box.add_child(contour_note)
+	var ear_label := Label.new()
+	ear_label.text = "耳"
+	face_box.add_child(ear_label)
+	var ears := HBoxContainer.new()
+	face_box.add_child(ears)
+	var ear_group := ButtonGroup.new()
+	for entry: Array in EAR_TYPES:
+		var button := _button(entry[1], set_ear_type.bind(entry[0]))
+		button.toggle_mode = true
+		button.button_group = ear_group
+		ears.add_child(button)
+		ear_buttons[entry[0]] = button
+	ear_note = _note("この頭は耳の変更に未対応")
+	face_box.add_child(ear_note)
 
 	face_box.add_child(_heading("アニメーション"))
 	var clips := HBoxContainer.new()
@@ -682,4 +711,9 @@ func _refresh() -> void:
 	for shape: Array in FACE_SHAPES:
 		value_labels[shape[0]].text = "%+d" % roundi(values[shape[0]] * 100.0) if contour_ok else "－"
 		sliders[shape[0]].editable = contour_ok
+	var ears_ok: bool = character.has_ear_shape()
+	for id: String in ear_buttons:
+		ear_buttons[id].set_pressed_no_signal(id == character.ear_type)
+		ear_buttons[id].disabled = not ears_ok
+	if ear_note != null: ear_note.visible = not ears_ok
 	info.text = "身長 %.2f m ／ %.1f 頭身 ／ 頭の拡大率 %.2f" % [character.standing_height_m(), character.current_ratio(), character.head_scale]

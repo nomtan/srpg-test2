@@ -1225,5 +1225,13 @@
         ]
       }
     }
+  },
+  "ears": {
+    "shape_key": "ear_pointed",
+    "types": {
+      "human": 0.0,
+      "pointed": 1.0
+    },
+    "note": "ear type: the shape key ear_pointed (0 human, 1 pointed); v2_ears.py"
   }
 }

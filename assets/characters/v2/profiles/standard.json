@@ -82,11 +82,21 @@
   "head_scale_pivot_bone": "head",
   "neck_bone": "mixamorig_Neck",
   "head_weights": {
-    "blend_height": 0.0315,
+    "blend": [
+      0.015,
+      0.032
+    ],
     "radial": [
       0.004,
       0.015
-    ]
+    ],
+    "neck_column": {
+      "span": 0.045,
+      "out": [
+        0.002,
+        0.008
+      ]
+    }
   },
   "head_ratio_formula": "head_scale = body_chin_z / ((head_ratio - 1) * head_reference.height)",
   "clips": [

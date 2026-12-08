@@ -9,8 +9,9 @@ Outputs (assets/characters/v2/):
   rigs/standard_v1.glb                   the standard skeleton (rest pose fixed) + the whole base mesh, skinned
   body/base_standard_male_001/model.glb  the base body below the neck cut, skinned, idle / walk / run
   body/base_standard_female_001/...      the female base body, fitted onto the same skeleton (FEMALE)
-  face/human_{male,female}_001/          the face bases (the female base body's head with eye cavities, v2_eyes.py;
-                                         the male face is the same head): model.glb, normalization.json, eyes.json
+  face/human_{male,female}_001/          the face bases (the female base body's head with eye cavities, v2_eyes.py, and
+                                         the ears' paint and type key, v2_ears.py; the male face is the same head):
+                                         model.glb, normalization.json, eyes.json
   eyes/eye_plate.glb, eyes/placeholder_{male,female}/   the eye plates and the placeholder eye textures
   eyes/types/<id>/<sex>/                 the eye types' textures per sex (v2_eyes.EYE_TYPES; --only eye_types)
   head/<id>/model.glb                    a head of a whole character (1D) above the neck cut, Neck / Head only
@@ -47,6 +48,7 @@ sys.dont_write_bytecode = True  # leave the tracked __pycache__ alone
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_enemy as be  # noqa: E402
 import build_rigged_character as brc  # noqa: E402
+import v2_ears  # noqa: E402
 import v2_eyes  # noqa: E402
 
 ROOT = be.ROOT
@@ -277,11 +279,22 @@ BASE_ADAPT = .01
 HEAD_ADAPT = .025
 # The body's weights ease onto the Neck bone over this depth under the cut.
 BODY_NECK_EASE = .02
-# The head's weights: Neck at the loop, Head from `blend` above it (0.7 of the Neck bone's length) and
-# for anything further than `radial` (start, end) beyond the neck's radius (the chin, the jaw, hair).
-NECK_LENGTH = STANDARD_BONES['Neck'][1][2] - STANDARD_BONES['Neck'][0][2]
-HEAD_BLEND = round(.7 * NECK_LENGTH, 4)
+# The head's weights: Neck at the loop and over the neck column, Head from HEAD_BLEND_COLUMN above the loop
+# and for anything further than `radial` (start, end) beyond the neck's radius (the chin, the jaw, hair).
 HEAD_RADIAL = (.004, .015)
+# The head's neck (the vertices within NECK_COLUMN_OUT of the loop's radius, start / end of the fade, so the
+# chin is left out; from the loop up to NECK_COLUMN_SPAN above it) is kept straight seen from behind
+# (2026-12-08: it bulged just above the seam and pinched in under the jaw):
+#   - its width (|x|) at each height is set to a target: the neck's radius up to the neck's narrowest height,
+#     above it the larger of the radius and the head's own width there (kept from growing back narrower), so
+#     the neck runs straight up until the jaw and the skull's base widen out of it (straighten_neck; the depth,
+#     y, is kept). The same with the thin neck's radius gives neck_thin's move across (x) all the way up;
+#   - it stays on the Neck bone, so the head scale (the head ratio) does not widen it: the Head blend starts
+#     at HEAD_BLEND_COLUMN above the loop (start, end) instead of at the loop.
+NECK_COLUMN_SPAN = .045
+NECK_WIDTH_WINDOW = .0035
+NECK_COLUMN_OUT = (.002, .008)
+HEAD_BLEND_COLUMN = (.015, .032)
 
 # Heads cut from the whole characters (1D). `cut`: the source's cut height, under the chin and where the
 # neck is one loop; `chin`: the source's chin height (the head's size runs from it to the top);
@@ -629,13 +642,63 @@ def body_weights(obj, neck, loop):
     print(f'{obj.name}: {int((ease > 0).sum())} vertices ease onto Neck under the cut')
 
 
+def _neck_targets(widths, radius):
+    """Per height bin: the target half width at this neck radius (see NECK_COLUMN_SPAN)."""
+    narrow = int(np.argmin(widths))
+    grown = np.maximum.accumulate(widths[narrow:])
+    target = np.full(len(widths), radius)
+    target[narrow:] = np.maximum(radius, grown)
+    return target
+
+
+def straighten_neck(obj, neck, loop):
+    """Sets the head's neck's width (|x|) to the target at every height (the loop stays). Returns per vertex
+    neck_thin's factor across (x) from the straightened neck to the thin one (1 off the neck)."""
+    co = vertex_co(obj)
+    above = co[:, 2] - neck['z']
+    out = np.linalg.norm(co[:, :2] - np.array(neck['centre']), axis=1) - neck['radius']
+    inner = (1 - brc.smoothstep(out, *NECK_COLUMN_OUT)) * (above > -1e-4) * (above < NECK_COLUMN_SPAN)
+    inner[loop] = 0
+    # The head's half width per height (every 2.5 mm, over the vertices within the neck's radius and within
+    # NECK_WIDTH_WINDOW of that height: a ring of the mesh need not have a vertex at the side, so the neighbouring
+    # rings are taken in too), smoothed.
+    step = .0025
+    mids = np.arange(step / 2, NECK_COLUMN_SPAN, step)
+    widths = []
+    for mid in mids:
+        part = (inner > .5) & (np.abs(above - mid) < NECK_WIDTH_WINDOW)
+        widths.append(float(np.abs(co[part, 0]).max()) if part.any() else np.nan)
+    widths = np.array(widths)
+    good = ~np.isnan(widths)
+    widths = np.interp(mids, mids[good], widths[good])
+    widths = np.convolve(np.pad(widths, 1, mode='edge'), np.ones(3) / 3, mode='valid')
+    thin_radius = NECK_THIN_RADIUS
+    target = _neck_targets(widths, neck['radius'])
+    thin = _neck_targets(widths, thin_radius)
+    # past the span: the head's own width (no change)
+    mids_ext = np.append(mids, NECK_COLUMN_SPAN + step)
+    width_at = np.interp(above, mids_ext, np.append(widths, widths[-1]))
+    target_at = np.interp(above, mids_ext, np.append(target, widths[-1]))
+    thin_at = np.interp(above, mids_ext, np.append(thin, widths[-1]))
+    widen = 1 + (target_at / np.maximum(width_at, 1e-4) - 1) * inner
+    co[:, 0] *= widen
+    obj.data.vertices.foreach_set('co', co.ravel())
+    obj.data.update()
+    thin_x = 1 + (thin_at / np.maximum(target_at, 1e-4) - 1) * inner
+    print(f'{obj.name}: neck straightened, {int((inner > .5).sum())} vertices; widths '
+          f'{[round(float(w), 4) for w in widths]}, target {[round(float(w), 4) for w in target]}, '
+          f'thin {[round(float(w), 4) for w in thin]}')
+    return thin_x
+
+
 def head_weights(obj, neck, loop):
-    """Neck at the loop, Head above HEAD_BLEND and beyond the neck's radius (chin, jaw, hair)."""
+    """Neck at the loop and over the neck column (HEAD_BLEND_COLUMN), Head above it and beyond the neck's
+    radius (chin, jaw, hair)."""
     names = deform_names()
     co = vertex_co(obj)
     above = co[:, 2] - neck['z']
     out = np.linalg.norm(co[:, :2] - np.array(neck['centre']), axis=1) - neck['radius']
-    t = np.maximum(brc.smoothstep(above, 0, HEAD_BLEND), brc.smoothstep(out, *HEAD_RADIAL))
+    t = np.maximum(brc.smoothstep(above, *HEAD_BLEND_COLUMN), brc.smoothstep(out, *HEAD_RADIAL))
     t[loop] = 0
     w = np.zeros((len(co), len(names)))
     w[:, names.index('Neck')] = 1 - t
@@ -738,7 +801,9 @@ NECK_THIN_RADIUS = .024
 NECK_THIN_REACH = {'body': .03, 'head': .025}
 
 
-def neck_thin_key(obj, neck, loop, reach):
+def neck_thin_key(obj, neck, loop, reach, thin_x=None):
+    """`thin_x` (a head's, from straighten_neck): per vertex the factor across (x) on its neck, used where it
+    draws in more than the pull from the loop."""
     co = vertex_co(obj)
     loop_co = co[loop]
     kd = KDTree(len(loop_co))
@@ -749,7 +814,9 @@ def neck_thin_key(obj, neck, loop, reach):
     pull = (1 - NECK_THIN_RADIUS / neck['radius']) * (1 - brc.smoothstep(distance, 0, reach))
     centre = np.array(neck['centre'])
     moved = co.copy()
-    moved[:, :2] = centre + (co[:, :2] - centre) * (1 - pull[:, None])
+    factor_x = 1 - pull if thin_x is None else np.minimum(1 - pull, thin_x)
+    moved[:, 0] = centre[0] + (co[:, 0] - centre[0]) * factor_x
+    moved[:, 1] = centre[1] + (co[:, 1] - centre[1]) * (1 - pull)
     if obj.data.shape_keys is None:
         obj.shape_key_add(name='Basis', from_mix=False)
     block = obj.shape_key_add(name='neck_thin', from_mix=False)
@@ -1009,7 +1076,8 @@ def build_base():
         'body_chin_z': chin,
         'head_scale_pivot_bone': brc.EXPORT_NAMES['Head'],
         'neck_bone': brc.EXPORT_NAMES['Neck'],
-        'head_weights': {'blend_height': HEAD_BLEND, 'radial': list(HEAD_RADIAL)},
+        'head_weights': {'blend': list(HEAD_BLEND_COLUMN), 'radial': list(HEAD_RADIAL),
+                         'neck_column': {'span': NECK_COLUMN_SPAN, 'out': list(NECK_COLUMN_OUT)}},
         'head_ratio_formula': 'head_scale = body_chin_z / ((head_ratio - 1) * head_reference.height)',
         'clips': [name for name, *_ in CLIPS],
         'body_shapes': list(BODY_SHAPES),
@@ -1035,7 +1103,10 @@ def build_base():
     }
     write_json(OUT / 'profiles/standard.json', profile)
     write_json(OUT / f'body/{BASE_ID}/normalization.json',
-               normalization('body', BASE_ID, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0]))
+               normalization('body', BASE_ID, BASE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0],
+                             # Its skin is painted more orange than the faces' (median 254/219/182 against
+                             # 253/222/192): character_toon.gdshader's skin_tint brings it to theirs.
+                             {'skin_tint': [1.0, 1.015, 1.055]}))
     return profile
 
 
@@ -1074,15 +1145,20 @@ def build_head(head_id, profile):
 
     face_id = spec.get('face')
     eyes = v2_eyes.make_eyes(head, face_id) if face_id else None
+    if face_id:
+        # Tripo's ear paint replaced by the skin and a drawn line (v2_ears.py), on the eyes' repainted texture.
+        v2_ears.paint_ears(head)
     rig = standard_rig()
     bake_rest_without_mesh(rig)
     loop_indices = snap_neck(head, cut_z, neck, neck['centre'], HEAD_ADAPT)
+    thin_x = straighten_neck(head, neck, loop_indices)
     head_weights(head, neck, loop_indices)
     seam_normals(head, neck, loop_indices)
-    neck_thin_key(head, neck, loop_indices, NECK_THIN_REACH['head'])
+    neck_thin_key(head, neck, loop_indices, NECK_THIN_REACH['head'], thin_x)
     if face_id:
         v2_eyes.add_layout_keys(head)
         eyes['face_shape'] = face_shape_keys(head, neck, loop_indices, eyes, profile['body_chin_z'])
+        eyes['ears'] = v2_ears.add_ear_key(head)
     skin_to(head, rig)
     rename_bones(rig)
     rig.data.name = 'standard_v1'

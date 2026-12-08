@@ -167,7 +167,7 @@ func run() -> void:
 	check(screen.recipe().face.eye_color == screen.default_face().eye_color, "a colour that is not one falls back to the default")
 	# A recipe saved with odd eyes: the type falls back to the default, the right eye's colour is dropped.
 	screen.apply_recipe({"face": {"eye_type": "odd", "eye_color": "red", "eye_color_odd": "blue"}})
-	check(screen.recipe().face == {"eye_type": "standard", "eye_color": "red", "contour": screen.default_face().contour, "lash_length": screen.default_face().lash_length}, "an old odd-eyed recipe loads without the odd eyes: " + str(screen.recipe().face))
+	check(screen.recipe().face == {"eye_type": "standard", "eye_color": "red", "contour": screen.default_face().contour, "ear_type": "human", "lash_length": screen.default_face().lash_length}, "an old odd-eyed recipe loads without the odd eyes: " + str(screen.recipe().face))
 
 	# A head without eye plates: the patterns are kept but do nothing, the buttons are off.
 	var character: Node3D = screen.character

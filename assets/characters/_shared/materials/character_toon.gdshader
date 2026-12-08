@@ -45,6 +45,9 @@ global uniform vec3 night_tint;
 uniform bool skin_recolor_enabled = false;
 uniform vec3 skin_reference : source_color = vec3(0.96, 0.83, 0.71);
 uniform vec3 skin_color : source_color = vec3(0.96, 0.83, 0.71);
+// Per-channel gain on the skin texels (same mask), applied before the recolor: brings a texture whose skin
+// was painted in another tone to the others' (the male base body against the faces). 1 leaves it.
+uniform vec3 skin_tint = vec3(1.0);
 
 float skin_mask(vec3 c) {
 	float high = max(c.r, max(c.g, c.b));
@@ -71,12 +74,16 @@ void vertex() {
 
 void fragment() {
 	vec4 base = texture(base_color_texture, UV);
-	if (skin_recolor_enabled) {
-		const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-		// Highlights brighter than the reference are flattened to it: on darker tones they read as blotches.
-		float brightness = min(dot(base.rgb, LUMA) / max(dot(skin_reference, LUMA), 1e-3), 1.0);
-		vec3 recolored = clamp(skin_color * brightness, 0.0, 1.0);
-		base.rgb = mix(base.rgb, recolored, skin_mask(base.rgb));
+	if (skin_recolor_enabled || skin_tint != vec3(1.0)) {
+		float mask = skin_mask(base.rgb);
+		base.rgb = mix(base.rgb, clamp(base.rgb * skin_tint, 0.0, 1.0), mask);
+		if (skin_recolor_enabled) {
+			const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+			// Highlights brighter than the reference are flattened to it: on darker tones they read as blotches.
+			float brightness = min(dot(base.rgb, LUMA) / max(dot(skin_reference, LUMA), 1e-3), 1.0);
+			vec3 recolored = clamp(skin_color * brightness, 0.0, 1.0);
+			base.rgb = mix(base.rgb, recolored, mask);
+		}
 	}
 	if (expression_enabled) {
 		vec2 feature_uv = UV * expression_uv_scale + expression_uv_offset;
