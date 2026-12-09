@@ -34,5 +34,26 @@
   "chin_z": 0.866,
   "top_z": 1.0,
   "height": 0.134,
-  "sex": "male"
+  "sex": "male",
+  "tripo_face": {
+    "source": "assets/characters/tripo/hair/007/model.glb",
+    "source_sha256": "c7defd617c7c8dc3bfb1cd1b655333ab3ce582cfcc3d1cf303f5f061c15b0a78",
+    "placement": {
+      "scale": 0.235,
+      "source_ear": [
+        0,
+        0.05,
+        0.465
+      ],
+      "target_ear": [
+        0.0,
+        0.036,
+        0.918
+      ]
+    },
+    "what": "the lower face (jaw, cheeks, chin) moved onto the Tripo head's skin, max 0.012; the ears affine-fitted to its ears and painted with its ear paint; the eye region, cranium, back of the head, neck loop, nose / mouth paint, skeleton, skin and UV unchanged",
+    "from": "the previous human_male_001 (git history, before 2026-12-10)",
+    "tool": "tools/asset_gen/character_pipeline/face_from_tripo.py",
+    "date": "2026-12-10"
+  }
 }
