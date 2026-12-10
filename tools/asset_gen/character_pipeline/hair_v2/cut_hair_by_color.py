@@ -1,7 +1,18 @@
 """Hair part v2 (colour route), step 2: cut the hair out of the placed source by its texture colour.
 
 Usage: blender -b <place .blend> -P cut_hair_by_color.py -- <out prefix> [out_d 0.0008] [deep 0.002] [front_y 0.005] [min_piece 40]
-(hair_001: out_d 0.0008, deep 1.0 = nothing deleted for depth). For a Tripo model whose hair, skin and neck are
+       [min_z 0.86] [ear_low 0.893] [keep_piece 0] [far_skin 0] [skin_v 0.45] [pink_h 0]
+(hair_001: out_d 0.0008, deep 1.0 = nothing deleted for depth). Long hair (hair_009-013, past the shoulders):
+min_z 0 (the chin cut would take the locks below it), ear_low 0 (no cut under the ear: side locks hang there),
+keep_piece 300 (a ponytail or bun that is its own piece stays), far_skin 0.004 and skin_v 0.8 (their light, reddish
+highlights pass for skin; their skin is near white, v 0.99 / s 0.15-0.2, the highlights v ~0.6 / s ~0.4: skin needs
+v > skin_v, and a skin-coloured face above z 0.885 more than far_skin outside the face base is hair, except round
+the ears; only crown faces nearer the scalp are repainted). With min_z under 0.86 a grey face (s < 0.2, the shirt)
+is never hair, and nothing below z 0.86 is pushed (under the face base's neck its nearest point is the cut ring).
+pink_h (hair_001: 0.035): a texel redder than hue pink_h (or past 0.95) with s > 0.25 is hair, never skin: the
+light pink highlights on hair_001's crown tufts (h 0.01-0.03, s ~0.35) passed for skin (s < 0.42) and the tufts went
+or were repainted dark, while Tripo's shaded skin round the ears and neck is oranger (h 0.05-0.07) and stays skin.
+For a Tripo model whose hair, skin and neck are
 painted apart (hair_001's regeneration): a face is skin / hair / dark by 5 texture samples.
 - Warp first: Tripo's face is up to ~4 mm off the face base (forehead, cheeks), so each front skin point's move
   onto the base surface is spread to the vertices near it (inverse distance of the WARP_K nearest, full within
@@ -20,7 +31,7 @@ hair_001, whose colours did not separate.
 import bpy, sys, bmesh, colorsys, numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-argv=sys.argv[sys.argv.index("--")+1:]; out=argv[0]; OUT_D=float(argv[1]) if len(argv)>1 else 0.0008; DEEP=float(argv[2]) if len(argv)>2 else 0.002; FRONT_Y=float(argv[3]) if len(argv)>3 else 0.005; MIN_PIECE=int(argv[4]) if len(argv)>4 else 40; EAR_LOW=0.893; WARP_K=8; WARP_NEAR=0.008; WARP_FAR=0.025; CROWN_Z=0.975; FACE_TOP=0.965
+argv=sys.argv[sys.argv.index("--")+1:]; out=argv[0]; OUT_D=float(argv[1]) if len(argv)>1 else 0.0008; DEEP=float(argv[2]) if len(argv)>2 else 0.002; FRONT_Y=float(argv[3]) if len(argv)>3 else 0.005; MIN_PIECE=int(argv[4]) if len(argv)>4 else 40; MIN_Z=float(argv[5]) if len(argv)>5 else 0.86; EAR_LOW=float(argv[6]) if len(argv)>6 else 0.893; KEEP_PIECE=int(argv[7]) if len(argv)>7 else 0; PUSH_MIN_Z=0.86 if MIN_Z<0.86 else -9.0; FAR_SKIN=float(argv[8]) if len(argv)>8 else 0.0; SKIN_V=float(argv[9]) if len(argv)>9 else 0.45; PINK_H=float(argv[10]) if len(argv)>10 else 0.0; WARP_K=8; WARP_NEAR=0.008; WARP_FAR=0.025; CROWN_Z=0.975; FACE_TOP=0.965
 src=bpy.data.objects["Src"]; base=[o for o in bpy.data.objects if o.name.startswith("Head_base")][0]
 dg=bpy.context.evaluated_depsgraph_get(); bvh=BVHTree.FromObject(base,dg); bw=base.matrix_world; bwi=bw.inverted()
 img=[i for i in bpy.data.images if i.size[0]>1000 and i.users and i.name not in [n.image.name for m in base.data.materials for n in m.node_tree.nodes if n.type=='TEX_IMAGE' and n.image]][0]
@@ -31,7 +42,8 @@ def classify(f):
     uvs=[l[uvl].uv.copy() for l in f.loops]; c=sum(uvs,Vector((0,0)))/len(uvs); v_={"skin":0,"hair":0,"dark":0}
     for u in [c]+[(c+u)/2 for u in uvs]:
         r,g,b=px[min(H-1,int(u.y%1*H)),min(W-1,int(u.x%1*W)),:3]; h,s,v=colorsys.rgb_to_hsv(r,g,b)
-        v_["dark" if v<0.12 else ("skin" if (s<0.42 and v>0.45) or (h>0.048 and h<0.2 and v>0.45) else "hair")]+=1
+        pink=PINK_H>0 and (h<PINK_H or h>0.95) and s>0.25
+        v_["dark" if v<0.12 or (MIN_Z<0.86 and s<0.2) else ("skin" if not pink and ((s<0.42 and v>SKIN_V) or (h>0.048 and h<0.2 and v>SKIN_V)) else "hair")]+=1
     return max(v_,key=v_.get)
 cls={f.index:classify(f) for f in bm.faces}
 # warp: Tripo's face is up to ~4 mm off the face base (forehead, cheeks). Its front skin points each move onto
@@ -55,10 +67,17 @@ for v in bm.verts:
     ws=[1.0/(d+1e-4) for _,_,d in near]; disp=sum((samples[i][1]*wi for (_,i,_),wi in zip(near,ws)),Vector())/sum(ws)
     v.co+=disp*w; moved+=1
 print("warp samples",len(samples),"verts moved",moved)
-zmin=0.86  # under the chin: shirt / neck never hair
+zmin=MIN_Z  # under the chin: shirt / neck never hair (short hair; long hair passes a lower min_z)
 hair={i for i,k in cls.items() if k=="hair" and bm.faces[i].calc_center_median().z>zmin}
 # the crown: Tripo paints the scalp inside the whorl in skin colour; above CROWN_Z it stays hair (repainted below)
 crown={i for i,k in cls.items() if k=="skin" and bm.faces[i].calc_center_median().z>CROWN_Z}
+if FAR_SKIN>0:
+    def _sd(f):
+        q=bwi@f.calc_center_median(); loc,n,i_,d=bvh.find_nearest(q)
+        return (q-loc).dot(n) if loc is not None else 1.0
+    def _ear(c): return abs(c.x)>0.05 and 0.885<c.z<0.95 and -0.01<c.y<0.065
+    far={i for i,k in cls.items() if k=="skin" and bm.faces[i].calc_center_median().z>0.885 and not _ear(bm.faces[i].calc_center_median()) and _sd(bm.faces[i])>FAR_SKIN}
+    crown-=far; hair|=far; print("far skin faces (highlights) kept as hair",len(far))
 hair|=crown; print("crown skin faces kept",len(crown))
 # dark faces mostly surrounded by hair (strand shading lines) join; repeat twice
 for _ in range(2):
@@ -91,7 +110,7 @@ for i in hair:
                 if g.index in hair and g.index not in seen: seen.add(g.index); st.append(g.index)
     comps.append(c)
 comps.sort(key=len,reverse=True); print("comps",[len(c) for c in comps[:8]])
-keep=set(comps[0])
+keep=set(comps[0])|{i for c in comps[1:] if KEEP_PIECE and len(c)>=KEEP_PIECE for i in c}
 # repaint the kept crown faces' texels in the hair's shadow tone (the median of the darker half of the hair)
 uvl=bm.loops.layers.uv.active
 hs=[]
@@ -153,7 +172,7 @@ for v in bm.verts:
     sd=(q-loc).dot(n); depths.append(sd)
     # in front of the ear nothing is pushed: a strand sunk into the face stays hidden behind its skin, as on
     # Tripo's own head (pushing crushes it and shows its dark inner side)
-    if sd<OUT_D and (v.co.y>=FRONT_Y or v.co.z>=FACE_TOP): v.co=bw@(loc+n*OUT_D); inside+=1
+    if sd<OUT_D and v.co.z>PUSH_MIN_Z and (v.co.y>=FRONT_Y or v.co.z>=FACE_TOP): v.co=bw@(loc+n*OUT_D); inside+=1
 d=np.array(depths); print("verts",len(bm.verts),"pushed",inside,"sd pct 5/25/50",np.percentile(d,[5,25,50]))
 bm.to_mesh(src.data); src.data.update(); src.name="Hair_001"
 bpy.ops.wm.save_as_mainfile(filepath=out+".blend")

@@ -23,7 +23,7 @@
   ],
   "cut": {
     "by": "texture colour per face (centre + 4 half-way samples)",
-    "skin": "s<0.42 & v>0.45, or hue 0.048-0.2 & v>0.45",
+    "skin": "s<0.42 & v>0.45, or hue 0.048-0.2 & v>0.45; never a pink texel (hue < 0.035 or > 0.95, s > 0.25)",
     "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
     "min_z": 0.86,
     "front_y": 0.005,
@@ -41,8 +41,11 @@
     "crown": {
       "crown_z": 0.975,
       "face_top": 0.965,
-      "repaint": "skin faces above crown_z kept, their texels in the hair's shadow tone [0.204, 0.11, 0.09]"
-    }
+      "repaint": "1 skin face above crown_z kept, its texels in the hair's shadow tone [0.204, 0.11, 0.09] (34 before pink_h)"
+    },
+    "pink_h": 0.035,
+    "pink_note": "2026-12-10: the crown tufts' light pink highlights (hue 0.01-0.03, s ~0.35) passed for skin and were repainted in the shadow tone (a dark lump on the crown); with pink_h they stay hair in their own colours, matching the Tripo source",
+    "command": "cut_hair_by_color.py -- <out> 0.0008 1.0 0.005 40 0.86 0.893 0 0 0.45 0.035"
   },
   "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
   "texture": "4096 source scaled to 2048 JPEG quality 92",

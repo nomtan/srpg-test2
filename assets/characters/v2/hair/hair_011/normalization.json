@@ -1,0 +1,71 @@
+{
+  "standard": "character_v2",
+  "version": 2,
+  "profile": "standard",
+  "part": "hair",
+  "id": "hair_011",
+  "sex": "unisex",
+  "style": "long straight, blunt bangs",
+  "fitted_to": "assets/characters/v2/face/human_female_001/model.glb",
+  "source_glb": "assets/characters/tripo/hair/female/003/model.glb",
+  "source_glb_sha256": "0d1f0e9b6c3138486a264d66b9e2a2f1422a66d59e4d4dd27fb96cc71220728e",
+  "coordinates": "Blender Z-up, faces -Y (the source already does), height 1.0; p' = scale * (p - source_ear) + target_ear",
+  "scale": 0.2903,
+  "source_ear": [
+    0.0,
+    0.0071,
+    0.5319
+  ],
+  "target_ear": [
+    0.0,
+    0.036,
+    0.918
+  ],
+  "cut": {
+    "by": "texture colour per face (centre + 4 half-way samples)",
+    "skin": "s<0.42 & v>0.8, or hue 0.048-0.2 & v>0.8 (the skin is near white; the highlights, v ~0.6, are not skin)",
+    "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
+    "min_z": 0.0,
+    "front_y": 0.005,
+    "deep": 1.0,
+    "ear_low": 0.0,
+    "min_piece": 40,
+    "out_d": 0.0008,
+    "warp": {
+      "from": "Tripo front skin (y<0, z>0.87) onto the face base",
+      "k": 8,
+      "near": 0.008,
+      "far": 0.025
+    },
+    "push": "behind front_y only, above z 0.86 (front strands stay as Tripo made them, the sunk parts hidden by the skin)",
+    "crown": {
+      "crown_z": 0.975,
+      "face_top": 0.965,
+      "repaint": "0 skin faces above crown_z kept, repainted in the hair's shadow tone"
+    },
+    "far_skin": "skin-coloured faces above z 0.885 more than 4 mm outside the face base (not round the ears) are hair highlights: 98 faces",
+    "grey": "s<0.2 is dark (the shirt), never hair",
+    "keep_piece": 300
+  },
+  "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
+  "texture": "4096 source scaled to 2048 JPEG quality 92",
+  "faces": 21594,
+  "bones": [
+    "head"
+  ],
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py -- 0.0008 1.0 0.005 40 0.0 0 300 0.004 0.8, hair_contour_keys.py, finalize_hair.py -- <dir> 1 0 hair_011)",
+  "shape_keys": {
+    "keys": [
+      "face_length_pos",
+      "face_length_neg",
+      "face_width_pos",
+      "face_width_neg",
+      "jaw_angle_pos",
+      "jaw_angle_neg"
+    ],
+    "from": "the face base's keys: each hair vertex moves by the inverse-distance-squared mean of its 8 nearest base vertices' moves",
+    "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
+  },
+  "hair_reference": "#674237",
+  "placement": "face landmarks, 2026-12-10: Tripo normalises each bust (hair and shirt included) to height 1, so the head size differs per model. Scaled by the chin-to-nose-tip height on the mid-line profile and moved so its midpoint lands where hair_008's placed Tripo face has it; checked on front / side overlays with the face base"
+}
