@@ -1,0 +1,135 @@
+{
+  "standard": "character_v2",
+  "version": 1,
+  "profile": "standard_v2",
+  "part": "face",
+  "id": "human_female_002",
+  "source": "assets/characters/tripo/base/standard_female/002/model.glb",
+  "source_sha256": "5ac1ad10b7ca68bc5ae721e4d19da506560ae4a21cfe9ac02348eaf0a6b0d0fb",
+  "neck_cut": {
+    "z": 0.8496,
+    "centre": [
+      0.0,
+      0.016
+    ],
+    "radius": 0.029,
+    "loop_vertices": 32
+  },
+  "scale": 1.0,
+  "offset": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "coordinates": "Blender Z-up, faces -Y, height 1.0; offset applies after scale (source -> part)",
+  "tool": "tools/asset_gen/character_pipeline/build_v2_base002.py",
+  "sex": "female",
+  "chin_z": 0.86,
+  "top_z": 0.9916,
+  "height": 0.1316,
+  "face_fit": {
+    "scale": 0.19612,
+    "offset": [
+      0.0,
+      -0.00107,
+      0.82383
+    ],
+    "source_chin": [
+      0.0027,
+      -0.2242,
+      0.2371
+    ],
+    "source_nose": [
+      0.0033,
+      -0.2943,
+      0.4008
+    ],
+    "chin": [
+      0.0006,
+      -0.045,
+      0.8703
+    ],
+    "nose": [
+      0.0003,
+      -0.0652,
+      0.9024
+    ],
+    "moved_max_mm": 3.12,
+    "moved_mean_mm": 0.98
+  },
+  "hair_fit": {
+    "from": "human_female_001",
+    "skull": {
+      "top": 0.1309,
+      "front": -0.0749,
+      "back": 0.046,
+      "width": 0.0493
+    },
+    "from_skull": {
+      "top": 0.135,
+      "front": -0.0587,
+      "back": 0.0544,
+      "width": 0.0505
+    },
+    "scale": [
+      0.9753,
+      1.0685,
+      0.9696
+    ],
+    "offset": [
+      0.0,
+      -0.0122,
+      0.0
+    ],
+    "note": "hair model space (the hair's head bone at its face base's): v' = head + scale * (v - head) + offset; godot: the same as a transform, put into the hair's skin binds (bind * T)",
+    "transform_blender": {
+      "origin": [
+        0.0,
+        -0.013526,
+        0.026272
+      ],
+      "columns": [
+        [
+          0.975293,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.068535,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.969628
+        ]
+      ]
+    },
+    "transform_godot": {
+      "origin": [
+        0.0,
+        0.026272,
+        0.013526
+      ],
+      "columns": [
+        [
+          0.975293,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.969628,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.068535
+        ]
+      ]
+    }
+  },
+  "face_source": "assets/characters/tripo/base/standard_male/002/face.glb"
+}

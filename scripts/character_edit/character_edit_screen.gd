@@ -2,9 +2,10 @@ extends Node3D
 ## Character edit screen (samples/JRPGCharacterEdit.tscn): a v2 base body (male or female) on a
 ## turntable, with UI to choose the sex and set the head-to-body ratio, height, body build (the body's
 ## shape keys slim / bulky / muscle), neck thickness (shape key neck_thin on body and head), skin tone
-## (character_toon.gdshader's skin recolor) and the face: the eye type and the eye size, picked from the patterns of
-## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes' colour, any
-## colour from a colour picker (the file's colours are its presets), the lashes' length (0 none .. 1 long; the
+## (character_toon.gdshader's skin recolor) and the face: the eye type, the eye size and the eyebrows' thickness, picked from the patterns of
+## assets/characters/v2/face_patterns.json (the buttons are built from that file), and the eyes'
+## and eyebrows' colours, any colour from a colour picker (the file's colours are its presets; the eyebrows only on a face base
+## that draws them, the 002 faces), the lashes' length (0 none .. 1 long; the
 ## face's own length until set, none on the male) and the contour (the face base's shape
 ## keys face_length / face_width / jaw_angle, -1..1) and the ears (human / pointed: the shape key ear_pointed), and the
 ## hairstyle (assets/characters/v2/hair/<id>, unisex; the buttons are built from the folders) and its colour (presets
@@ -19,11 +20,19 @@ const RATIO_RANGE := Vector2(5.0, 7.5)
 const HEIGHT_RANGE := Vector2(0.85, 1.15)
 const SHAPES := [["slim", "細さ"], ["bulky", "太さ"], ["muscle", "筋肉"]]
 const CLIPS := [["idle", "待機"], ["walk", "歩く"], ["run", "走る"]]
-## id, label, body, head (assets/characters/v2; both bodies share the standard skeleton and neck)
+## id, label (the body and head of each base set: BASES)
 const SEXES := [
-	["male", "男性", "base_standard_male_001", "human_male_001"],
-	["female", "女性", "base_standard_female_001", "human_female_001"],
+	["male", "男性"],
+	["female", "女性"],
 ]
+## The base sets (assets/characters/v2): id, label, profile. A set's body is base_standard_<sex>_<id> and
+## its head human_<sex>_<id>; the two sexes of one set share the profile's neck (001 also the skeleton).
+const BASES := [
+	["001", "001", "standard"],
+	["002", "002（Tripo）", "standard_v2"],
+]
+## The hair parts are fitted to the 001 face bases (the 002 ones are not refitted yet).
+const DEFAULT_BASE := "001"
 ## name, head ratio, height scale, {shape: value}
 const PRESETS := [
 	["標準", 6.0, 1.0, {}],
@@ -66,7 +75,10 @@ const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_co
 const DEFAULT_HAIR := "hair_001"
 ## The face pattern kinds shown, in order: kind, heading, columns.
 ## kind, label, button columns
-const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_size", "目の大きさ", 5], ["eye_color", "目の色", 3]]
+const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_size", "目の大きさ", 5], ["eye_color", "目の色", 3],
+	["brow_thickness", "眉の太さ", 5], ["brow_color", "眉の色", 3]]
+## The kinds that draw the eyebrows (only on a face base with them: Assembler.has_brows).
+const BROW_KINDS := ["brow_thickness", "brow_color"]
 ## The contour sliders (-1..1; Assembler.FACE_SHAPE_PARAMS): key, label.
 const FACE_SHAPES := [["face_length", "縦幅"], ["face_width", "横幅"], ["jaw_angle", "顎の角度"]]
 ## The ear types (Assembler.EAR_TYPES): id, label.
@@ -103,6 +115,8 @@ var closed_button: Button
 var blink_check: CheckBox
 var auto_blink := true
 var sex := "male"
+var base := DEFAULT_BASE
+var base_buttons := {}
 var current_clip := "idle"
 var yaw := deg_to_rad(-20.0)
 var zoom := 1.0
@@ -123,10 +137,13 @@ func _ready() -> void:
 		add_child(turntable)
 	character = turntable.get_node_or_null("Character") as Node3D
 	if character == null:
-		character = _make_character(SEXES[0])
+		character = _make_character(SEXES[0][0], base)
 		turntable.add_child(character)
 	for entry: Array in SEXES:
-		if entry[2] == character.body_id: sex = entry[0]
+		for base_entry: Array in BASES:
+			if body_id(entry[0], base_entry[0]) == character.body_id:
+				sex = entry[0]
+				base = base_entry[0]
 	character.auto_blink = auto_blink
 	_build_ui()
 	apply_recipe(default_recipe())
@@ -161,7 +178,7 @@ func recipe() -> Dictionary:
 	face["ear_type"] = character.ear_type
 	# -1: the face's own length (not set), so a recipe follows the face it is put on.
 	face["lash_length"] = snappedf(character.lash_length, 0.01) if character.lash_length >= 0.0 else -1.0
-	return {"profile": "standard", "sex": sex, "body": character.body_id, "head": character.head_id,
+	return {"profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face,
 		"hair": character.hair_id, "hair_color": hair_color_text()}
@@ -203,7 +220,7 @@ func skin_color_text() -> String:
 
 
 func apply_recipe(data: Dictionary) -> void:
-	if data.has("sex"): _swap_sex(str(data.sex))
+	if data.has("sex") or data.has("base"): _swap_body(str(data.get("sex", sex)), str(data.get("base", base)))
 	character.set_head_ratio(clampf(float(data.get("head_ratio", 6.0)), RATIO_RANGE.x, RATIO_RANGE.y))
 	character.set_height_scale(clampf(float(data.get("height_scale", 1.0)), HEIGHT_RANGE.x, HEIGHT_RANGE.y))
 	var shapes: Dictionary = data.get("shapes", {})
@@ -234,22 +251,51 @@ func set_sex(id: String) -> void:
 	kept.erase("sex")
 	kept.erase("neck_thin")  # the new body's own neck
 	kept.face.erase("lash_length")  # the new face's own lashes
-	_swap_sex(id)
+	_swap_body(id, base)
 	apply_recipe(kept)
 
 
-## Replaces the character with the body and head of `id` ("male" / "female"). The recipe's values are
-## not carried over here (apply_recipe sets them).
-func _swap_sex(id: String) -> void:
-	var entry := _sex_entry(id)
-	if entry.is_empty() or (id == sex and character.body_id == entry[2]): return
+## Switches to another base set (BASES), keeping the sex, build, face settings, skin tone and clip.
+func set_base(id: String) -> void:
+	if id == base or _base_entry(id).is_empty():
+		_refresh()
+		return
+	var kept := recipe()
+	kept.erase("base")
+	kept.erase("neck_thin")  # the new body's own neck
+	kept.face.erase("lash_length")  # the new face's own lashes
+	_swap_body(sex, id)
+	apply_recipe(kept)
+
+
+static func body_id(sex_id: String, base_id: String) -> String:
+	return "base_standard_%s_%s" % [sex_id, base_id]
+
+
+static func head_id(sex_id: String, base_id: String) -> String:
+	return "human_%s_%s" % [sex_id, base_id]
+
+
+## Replaces the character with the body and head of sex `id` ("male" / "female") in base set `base_id`.
+## The recipe's values are not carried over here (apply_recipe sets them).
+func _swap_body(id: String, base_id: String) -> void:
+	if _sex_entry(id).is_empty() or _base_entry(base_id).is_empty(): return
+	if character.body_id == body_id(id, base_id): return
 	var old := character
-	character = _make_character(entry)
+	character = _make_character(id, base_id)
 	turntable.remove_child(old)
 	old.queue_free()
 	turntable.add_child(character)
 	sex = id
+	base = base_id
 	character.play_animation(current_clip)
+
+
+func _base_entry(id: String) -> Array:
+	for entry: Array in BASES:
+		if entry[0] == id: return entry
+	push_error("unknown base: " + id)
+	return []
 
 
 func _sex_entry(id: String) -> Array:
@@ -259,13 +305,13 @@ func _sex_entry(id: String) -> Array:
 	return []
 
 
-func _make_character(entry: Array) -> Node3D:
+func _make_character(sex_id: String, base_id: String) -> Node3D:
 	var made: Node3D = Assembler.new()
 	made.name = "Character"
-	made.body_id = entry[2]
-	made.head_id = entry[3]
-	made.character_id = "v2_" + str(entry[2])
-	made.display_name = "素体（人間・%s）" % entry[1]
+	made.body_id = body_id(sex_id, base_id)
+	made.head_id = head_id(sex_id, base_id)
+	made.character_id = "v2_" + made.body_id
+	made.display_name = "素体（人間・%s）" % _sex_entry(sex_id)[1]
 	made.head_ratio = 6.0
 	made.auto_blink = auto_blink
 	return made
@@ -474,6 +520,17 @@ func _build_ui() -> void:
 		button.button_group = sex_group
 		sexes.add_child(button)
 		sex_buttons[entry[0]] = button
+
+	box.add_child(_heading("素体"))
+	var bases := HBoxContainer.new()
+	box.add_child(bases)
+	var base_group := ButtonGroup.new()
+	for entry: Array in BASES:
+		var button := _button(entry[1], set_base.bind(entry[0]))
+		button.toggle_mode = true
+		button.button_group = base_group
+		bases.add_child(button)
+		base_buttons[entry[0]] = button
 
 	box.add_child(_heading("プリセット"))
 	var presets := GridContainer.new()
@@ -774,7 +831,10 @@ func _refresh() -> void:
 	_syncing = true
 	for id: String in sex_buttons:
 		sex_buttons[id].set_pressed_no_signal(id == sex)
-	if base_label != null: base_label.text = "素体: 人間・%s（standard）" % _sex_entry(sex)[1]
+	for id: String in base_buttons:
+		base_buttons[id].set_pressed_no_signal(id == base)
+	if base_label != null:
+		base_label.text = "素体: 人間・%s %s（%s）" % [_sex_entry(sex)[1], base, _base_entry(base)[2]]
 	var values := {"head_ratio": character.current_ratio(), "height_scale": character.height_scale,
 		"neck_thin": character.neck_thin}
 	for shape: Array in SHAPES: values[shape[0]] = character.get_body_shape(shape[0])
@@ -795,7 +855,7 @@ func _refresh() -> void:
 	for kind: String in eye_pickers:
 		var color: Color = character.get(kind)
 		eye_pickers[kind].color = color
-		eye_pickers[kind].disabled = not eyes_ok
+		eye_pickers[kind].disabled = not (character.has_brows() if kind in BROW_KINDS else eyes_ok)
 		# (A disabled ColorPickerButton looks the same: faded out instead.)
 		eye_pickers[kind].modulate.a = 0.35 if eye_pickers[kind].disabled else 1.0
 		eye_color_labels[kind].text = "#" + color.to_html(false)
@@ -807,7 +867,7 @@ func _refresh() -> void:
 			var button: Button = face_buttons[kind][id]
 			button.set_pressed_no_signal(id == chosen)
 			# The eye size moves the eye cavities: only a face base with the layout keys.
-			button.disabled = not (character.has_eye_layout() if kind == "eye_size" else eyes_ok)
+			button.disabled = not (character.has_eye_layout() if kind == "eye_size" else character.has_brows() if kind in BROW_KINDS else eyes_ok)
 	if closed_button != null:
 		closed_button.set_pressed_no_signal(character.eye_expression == "closed")
 		closed_button.disabled = not character.has_eyes()

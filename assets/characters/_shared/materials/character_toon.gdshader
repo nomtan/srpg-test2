@@ -34,6 +34,24 @@ uniform float middle_band = 0.84;
 // 0 = flat albedo with no light bands or received shadows, for textures that
 // already paint their own shading (Tripo look). 1 = full toon bands.
 uniform float shade_strength = 1.0;
+// Half the width of the steps between the light bands (in illumination): 0 = hard toon steps; wider steps
+// shade an unpainted (untextured) surface smoothly, so its small lumps do not break into patches.
+uniform float band_softness = 0.0;
+// Cel shading baked into the mesh (the unpainted v2 002 parts, build_v2_base002.py cel_shade): COLOR.g is cut at
+// baked_shade_threshold, crisply at any distance, into lit and shadow; the shadow takes baked_shadow_tint times
+// the colour (001's painted shadow against its lit skin). A mesh without COLOR reads white, all lit.
+uniform bool baked_shade_enabled = false;
+uniform float baked_shade_threshold = 0.5;
+uniform vec3 baked_shadow_tint = vec3(0.88, 0.8, 0.78);
+// The lighter form tone (COLOR.b, cut at the same threshold) inside the lit part: the muscles and the face's planes.
+uniform vec3 baked_form_tint = vec3(0.96, 0.93, 0.92);
+// Eyebrows drawn from the head's brow coordinates (the v2 002 faces, build_v2_base002.py brow_coords): UV2.x =
+// (s + 1) / 3 along the brow (s 0 inner end .. 1 outer end), UV2.y = 0.5 - t / 100 (t mm above its centre line),
+// drawn where COLOR.r is set; brow_thickness mm at the inner end, thinning to brow_taper of it at the outer end.
+uniform bool brow_enabled = false;
+uniform vec3 brow_color : source_color = vec3(0.48, 0.23, 0.16);
+uniform float brow_thickness = 1.8;
+uniform float brow_taper = 0.45;
 // How much the time of day's night_tint (set by field_weather.gd, white by day) darkens this
 // material: 0 keeps it as bright at night (the default), 1 takes the full tint.
 uniform float night_amount = 0.0;
@@ -108,6 +126,23 @@ void fragment() {
 	if (scalp_enabled) {
 		base.rgb = mix(base.rgb, scalp_color, texture(scalp_mask, UV).r);
 	}
+	if (brow_enabled && brow_thickness > 0.0 && COLOR.r > 0.5) {
+		float s = UV2.x * 3.0 - 1.0;
+		float t = (0.5 - UV2.y) * 100.0;
+		float width = brow_thickness * mix(1.0, brow_taper, clamp(s, 0.0, 1.0))
+			* smoothstep(-0.02, 0.1, s) * (1.0 - smoothstep(0.86, 1.0, s));
+		float edge = fwidth(t) * 0.75 + 1e-4;
+		float brow = 1.0 - smoothstep(-edge, edge, abs(t) - 0.5 * width);
+		base.rgb = mix(base.rgb, brow_color, brow * step(1e-3, width));
+	}
+	if (baked_shade_enabled) {
+		float shade = COLOR.g;
+		float edge = max(fwidth(shade) * 0.75, 1e-4);
+		float lit = smoothstep(baked_shade_threshold - edge, baked_shade_threshold + edge, shade);
+		float form_edge = max(fwidth(COLOR.b) * 0.75, 1e-4);
+		float form = smoothstep(baked_shade_threshold - form_edge, baked_shade_threshold + form_edge, COLOR.b);
+		base.rgb *= mix(baked_shadow_tint, mix(baked_form_tint, vec3(1.0), form), lit);
+	}
 	if (expression_enabled) {
 		vec2 feature_uv = UV * expression_uv_scale + expression_uv_offset;
 		if (expression_projected) {
@@ -161,5 +196,9 @@ void light() {
 	float energy = clamp(max(max(LIGHT_COLOR.r, LIGHT_COLOR.g), LIGHT_COLOR.b) / PI, 0.0, 1.0);
 	float illumination = max(dot(normalize(NORMAL), LIGHT), 0.0) * ATTENUATION * energy * (2.2 / PI) + 0.045;
 	float band = illumination >= 0.60 ? 1.0 : (illumination >= 0.28 ? middle_band : shadow_band);
+	if (band_softness > 0.0) {
+		band = mix(shadow_band, middle_band, smoothstep(0.28 - band_softness, 0.28 + band_softness, illumination));
+		band = mix(band, 1.0, smoothstep(0.60 - band_softness, 0.60 + band_softness, illumination));
+	}
 	DIFFUSE_LIGHT = max(DIFFUSE_LIGHT, vec3((band - shadow_band) * shade_strength) * mix(vec3(1.0), night_tint, night_amount));
 }

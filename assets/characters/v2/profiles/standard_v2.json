@@ -1,0 +1,191 @@
+{
+  "id": "standard_v2",
+  "version": 1,
+  "standard": "character_v2",
+  "source": "assets/characters/tripo/base/standard_male/002/model.glb",
+  "source_sha256": "842e3bd4f92e9391a3c5ae5a9548d6b0b78b4f777e25bd87ea3b85279fc1752a",
+  "rig": {
+    "male": "assets/characters/v2/rigs/standard_v2_male.glb",
+    "female": "assets/characters/v2/rigs/standard_v2_female.glb"
+  },
+  "bone_names": [
+    "Root",
+    "mixamorig_Hips",
+    "mixamorig_Spine",
+    "mixamorig_Spine1",
+    "mixamorig_Spine2",
+    "mixamorig_Neck",
+    "head",
+    "mixamorig_LeftShoulder",
+    "mixamorig_LeftArm",
+    "mixamorig_LeftForeArm",
+    "mixamorig_LeftForeArmTwist1",
+    "mixamorig_LeftForeArmTwist2",
+    "mixamorig_LeftHand",
+    "mixamorig_LeftHandMiddle1",
+    "mixamorig_LeftHandMiddle2",
+    "mixamorig_LeftHandThumb1",
+    "mixamorig_LeftHandThumb2",
+    "mixamorig_LeftHandPinky1",
+    "mixamorig_LeftUpLeg",
+    "mixamorig_LeftLeg",
+    "mixamorig_LeftFoot",
+    "mixamorig_LeftToeBase",
+    "mixamorig_RightShoulder",
+    "mixamorig_RightArm",
+    "mixamorig_RightForeArm",
+    "mixamorig_RightForeArmTwist1",
+    "mixamorig_RightForeArmTwist2",
+    "mixamorig_RightHand",
+    "mixamorig_RightHandMiddle1",
+    "mixamorig_RightHandMiddle2",
+    "mixamorig_RightHandThumb1",
+    "mixamorig_RightHandThumb2",
+    "mixamorig_RightHandPinky1",
+    "mixamorig_RightUpLeg",
+    "mixamorig_RightLeg",
+    "mixamorig_RightFoot",
+    "mixamorig_RightToeBase",
+    "Cape1",
+    "Cape2",
+    "Cape3",
+    "Tabard1",
+    "Tabard2",
+    "Tail1",
+    "Tail2",
+    "Tail3",
+    "WingL",
+    "WingR",
+    "HornSocket"
+  ],
+  "bone_names_note": "build_rigged_character.EXPORT_NAMES (Mixamo style) + Cape1-3 / Tabard1-2 + attachment bones",
+  "attachment_bones": [
+    "Tail1",
+    "Tail2",
+    "Tail3",
+    "WingL",
+    "WingR",
+    "HornSocket"
+  ],
+  "neck_cut": {
+    "z": 0.8496,
+    "centre": [
+      0.0,
+      0.016
+    ],
+    "radius": 0.029,
+    "loop_vertices": 32
+  },
+  "head_reference": {
+    "chin_z": 0.861,
+    "top_z": 0.992,
+    "height": 0.131
+  },
+  "body_chin_z": 0.861,
+  "head_scale_pivot_bone": "head",
+  "neck_bone": "mixamorig_Neck",
+  "head_weights": {
+    "blend": [
+      0.015,
+      0.032
+    ],
+    "radial": [
+      0.004,
+      0.015
+    ],
+    "neck_column": {
+      "span": 0.045,
+      "out": [
+        0.002,
+        0.008
+      ]
+    }
+  },
+  "head_ratio_formula": "head_scale = body_chin_z / ((head_ratio - 1) * head_reference.height)",
+  "clips": [
+    "idle",
+    "walk",
+    "run"
+  ],
+  "body_shapes": [
+    "slim",
+    "bulky",
+    "muscle"
+  ],
+  "neck_thin": {
+    "shape_key": "neck_thin",
+    "radius": 0.024,
+    "reach": {
+      "body": 0.03,
+      "head": 0.025
+    },
+    "note": "on every body and head; the head takes the body value so the seam stays shared"
+  },
+  "faces": {
+    "male": "human_male_002",
+    "female": "human_female_002"
+  },
+  "face_shapes": {
+    "params": [
+      "face_length",
+      "face_width",
+      "jaw_angle"
+    ],
+    "extent": {
+      "face_length": {
+        "pos": 0.08,
+        "neg": 0.08
+      },
+      "face_width": {
+        "pos": 0.08,
+        "neg": 0.08
+      },
+      "jaw_angle": {
+        "pos": 0.22,
+        "neg": 0.22
+      }
+    },
+    "note": "face shape keys <p>_pos / <p>_neg (0..1), extents as scale factors: face_length about the eye line, face_width about the midline, jaw_angle the lower face across (+ sharper); the neck loop fixed, the eyes carried whole (eyes.json face_shape: the plate offsets)"
+  },
+  "eyes": {
+    "opening": {
+      "a": 0.013,
+      "b": 0.0072
+    },
+    "plate_extent": 1.3,
+    "plate_bend": 0.3,
+    "plate": "assets/characters/v2/eyes/eye_plate.glb",
+    "texture_size": [
+      512,
+      256
+    ],
+    "expressions": [
+      "open",
+      "closed"
+    ],
+    "layout": {
+      "eye_spacing": 0.004,
+      "eye_height": 0.003,
+      "eye_size": 0.15,
+      "eye_tilt_deg": 10.0,
+      "params": [
+        "eye_spacing",
+        "eye_height",
+        "eye_size",
+        "eye_tilt"
+      ],
+      "note": "extent at 1.0 (height-1.0 units; eye_size: the fraction, eye_tilt_deg: degrees); face shape keys eye_<p>_pos / eye_<p>_neg (0..1) are built at these extents",
+      "eye_size_extent": {
+        "pos": 0.08,
+        "neg": 0.35
+      }
+    },
+    "textures": "eyes/<eye_set>/<expression>.png (RGBA, alpha = the eye) + <expression>_mask.png (R = iris)"
+  },
+  "coordinates": "Blender Z-up, character faces -Y, height 1.0 (glTF / Godot: x, z, -y)",
+  "rig_note": "one rest per sex (the limbs); the torso, neck and head bones are the same",
+  "bodies": {
+    "male": "base_standard_male_002",
+    "female": "base_standard_female_002"
+  }
+}

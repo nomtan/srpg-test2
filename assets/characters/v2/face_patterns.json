@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "note": "Face patterns of the character edit (character-v2-phase2-step1.md, eye types 2026-12-08). eye_type: the eye texture set (set: eyes/<set>/<sex>/, the face's sex: the female sets have lashes; none = the face's own set, eyes.json eye_set); layout (optional): eye layout values -1..1 of eye_spacing, eye_height, eye_size, eye_tilt (profiles/standard.json eyes.layout gives the extents). eye_color tints the iris of both eyes (an id here, or any \"#rrggbb\" from the edit screen's colour picker, whose presets these colours are). eye_size: the eye size as an eye layout value (layout eye_size -1..1 = -15%..+15% on the female face, x0.6 on the male; added to the eye type's layout). The edit screen builds its eye type and eye size buttons from this file.",
+  "note": "Face patterns of the character edit (character-v2-phase2-step1.md, eye types 2026-12-08). eye_type: the eye texture set (set: eyes/<set>/<sex>/, the face's sex: the female sets have lashes; none = the face's own set, eyes.json eye_set); layout (optional): eye layout values -1..1 of eye_spacing, eye_height, eye_size, eye_tilt (profiles/standard.json eyes.layout gives the extents). eye_color tints the iris of both eyes (an id here, or any \"#rrggbb\" from the edit screen's colour picker, whose presets these colours are). eye_size: the eye size as an eye layout value (layout eye_size -1..1 = -15%..+15% on the female face, x0.6 on the male; added to the eye type's layout). brow_thickness: the eyebrows' thickness at their inner end in mm of the 1-unit-tall model (thinning to the outer end; 0 none), brow_color their colour (an id or any \"#rrggbb\", like eye_color); drawn by the shader on face bases whose eyes.json has \"brows\" (the 002 faces). The edit screen builds its eye type, eye size and brow thickness buttons from this file.",
   "eye_type": [
     {"id": "standard", "label": "標準"},
     {"id": "itome", "label": "糸目", "set": "types/itome"},
@@ -31,5 +31,20 @@
     {"id": "black", "label": "黒", "color": "#2b2b33"},
     {"id": "gold", "label": "金", "color": "#e0b23a"}
   ],
-  "defaults": {"eye_type": "standard", "eye_size": "standard", "eye_color": "blue"}
+  "brow_thickness": [
+    {"id": "none", "label": "なし", "thickness": 0.0},
+    {"id": "thin", "label": "細い", "thickness": 1.1},
+    {"id": "standard", "label": "標準", "thickness": 1.8},
+    {"id": "thick", "label": "太い", "thickness": 2.7},
+    {"id": "bold", "label": "極太", "thickness": 3.8}
+  ],
+  "brow_color": [
+    {"id": "auburn", "label": "赤茶", "color": "#7a3b2a"},
+    {"id": "dark_brown", "label": "焦げ茶", "color": "#3b2418"},
+    {"id": "brown", "label": "茶", "color": "#6b4a32"},
+    {"id": "black", "label": "黒", "color": "#1c1a1a"},
+    {"id": "blond", "label": "金", "color": "#b58a3e"},
+    {"id": "grey", "label": "灰", "color": "#8a8a8a"}
+  ],
+  "defaults": {"eye_type": "standard", "eye_size": "standard", "eye_color": "blue", "brow_thickness": "standard", "brow_color": "auburn"}
 }

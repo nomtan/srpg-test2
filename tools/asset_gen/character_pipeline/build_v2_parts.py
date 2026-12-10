@@ -962,8 +962,9 @@ def rename_bones(rig):
     print(f'Renamed {len(brc.EXPORT_NAMES)} bones; fixed {fixed} channels in clips other than the assigned one')
 
 
-def export_glb(path, rig, mesh, animations, image_format='AUTO'):
-    """image_format JPEG for a mesh whose texture was repainted here (AUTO would write a 4k PNG)."""
+def export_glb(path, rig, mesh, animations, image_format='AUTO', vertex_color='MATERIAL'):
+    """image_format JPEG for a mesh whose texture was repainted here (AUTO would write a 4k PNG). vertex_color
+    ACTIVE writes the active colour attribute as COLOR_0 even when no material reads it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action='DESELECT')
     rig.select_set(True)
@@ -972,7 +973,8 @@ def export_glb(path, rig, mesh, animations, image_format='AUTO'):
     bpy.ops.export_scene.gltf(
         filepath=str(path), use_selection=True, export_animations=animations, export_animation_mode='ACTIONS',
         export_force_sampling=True, export_frame_range=False, export_extras=True, export_yup=True,
-        export_image_format=image_format, export_image_quality=92, export_jpeg_quality=92)
+        export_image_format=image_format, export_image_quality=92, export_jpeg_quality=92,
+        export_vertex_color=vertex_color)
     print('V2_EXPORT', rel(path))
 
 

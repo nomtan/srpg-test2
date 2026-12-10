@@ -40,6 +40,8 @@ extends "res://scripts/character/rigged_character.gd"
 
 const HeadScaleModifier := preload("res://scripts/character/v2/head_scale_modifier.gd")
 const PROFILE_PATH := "res://assets/characters/v2/profiles/standard.json"
+## Profiles by id (profiles/<id>.json): a body names its own in normalization.json "profile" (002: standard_v2).
+const PROFILE_DIR := "res://assets/characters/v2/profiles"
 const FACE_DIR := "res://assets/characters/v2/face"
 const HEAD_DIR := "res://assets/characters/v2/head"
 const BODY_DIR := "res://assets/characters/v2/body"
@@ -67,6 +69,10 @@ signal hair_changed(hair_id: String)
 ## The hair part (hair/<id>); "" for none.
 @export var hair_id := ""
 @export var eye_color := Color(0.3, 0.5, 0.85)
+## The eyebrows' colour (face pattern brow_color) and thickness (brow_thickness, mm at the inner end; 0 none),
+## drawn by the head's shader on a face base whose eyes.json has "brows" (has_brows).
+@export var brow_color := Color(0.478, 0.231, 0.165)
+@export var brow_thickness := 1.8
 @export_enum("open", "closed") var eye_expression := "open"
 ## The lashes' length (0 none .. 1 long; eye_plate.gdshader draws them from the eye mask's G). Below 0: the
 ## face's default (its eyes.json "lash_length": none on the male face, the drawn length on the female).
@@ -130,7 +136,7 @@ static var _face_patterns := {}
 
 
 func _ready() -> void:
-	profile = load_profile()
+	profile = load_profile(body_profile_id(body_id))
 	_build_body()
 	set_head(head_id)
 	set_hair(hair_id)
@@ -160,10 +166,17 @@ func _next_blink_wait() -> float:
 	return randf_range(blink_interval.x, blink_interval.y)
 
 
-static func load_profile() -> Dictionary:
-	var text := FileAccess.get_file_as_string(PROFILE_PATH)
+static func load_profile(id := "standard") -> Dictionary:
+	var path := "%s/%s.json" % [PROFILE_DIR, id]
+	var text := FileAccess.get_file_as_string(path if FileAccess.file_exists(path) else PROFILE_PATH)
 	var data: Variant = JSON.parse_string(text)
 	return data if data is Dictionary else {}
+
+
+## The profile a body belongs to (its normalization.json "profile"; "standard" when it names none).
+static func body_profile_id(id: String) -> String:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/normalization.json" % [BODY_DIR, id]))
+	return str(data.get("profile", "standard")) if data is Dictionary else "standard"
 
 
 ## The heads that exist: the face bases (face/<id>) first, then the whole characters' heads (head/<id>).
@@ -246,6 +259,7 @@ func set_head(id: String) -> void:
 	head_mesh = mesh
 	head_id = id
 	_build_eyes()
+	_fit_hair()
 	_apply_neck_thin()
 	_apply_face_shape()
 	_apply_ear_type()
@@ -291,6 +305,13 @@ func set_hair(id: String) -> void:
 				bind_report["hair:" + id] = _bind_by_name(mesh, source_skeleton)
 				mesh.skeleton = mesh.get_path_to(skeleton)
 				hair_mesh = mesh
+				# Its own skin, its rest binds kept: _fit_hair puts the face's hair fit into them.
+				if mesh.skin != null:
+					mesh.skin = mesh.skin.duplicate()
+					var rest: Array[Transform3D] = []
+					for bind in mesh.skin.get_bind_count(): rest.append(mesh.skin.get_bind_pose(bind))
+					mesh.set_meta("rest_binds", rest)
+				_fit_hair()
 				_apply_hair_shape()
 				if is_node_ready():
 					_apply_flat_toon_to(mesh)
@@ -300,6 +321,25 @@ func set_hair(id: String) -> void:
 	hair_changed.emit(hair_id)
 
 
+## The current face's hair fit (its normalization.json "hair_fit": the hair parts are fitted to human_female_001,
+## other skulls map them onto theirs), in hair model space; identity on a face without one.
+func hair_fit() -> Transform3D:
+	if head_id == "" or not is_face(head_id): return Transform3D.IDENTITY
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(head_folder(head_id) + "/normalization.json"))
+	var fit: Variant = data.get("hair_fit") if data is Dictionary else null
+	if not (fit is Dictionary and fit.has("transform_godot")): return Transform3D.IDENTITY
+	return _transform_from(fit["transform_godot"])
+
+
+## The hair's binds from its rest binds and the face's hair fit (bind * fit: the fit in hair model space).
+func _fit_hair() -> void:
+	if hair_mesh == null or hair_mesh.skin == null or not hair_mesh.has_meta("rest_binds"): return
+	var rest: Array = hair_mesh.get_meta("rest_binds")
+	var fit := hair_fit()
+	for bind in mini(rest.size(), hair_mesh.skin.get_bind_count()):
+		hair_mesh.skin.set_bind_pose(bind, (rest[bind] as Transform3D) * fit)
+
+
 ## The current hair's scalp paint on the current face: {"mask": Texture2D, "color": Color}, or {} (no hair,
 ## a whole character's head, or a hair without scalp_mask.png).
 func scalp() -> Dictionary:
@@ -307,6 +347,10 @@ func scalp() -> Dictionary:
 	var folder := "%s/%s" % [HAIR_DIR, hair_id]
 	if not ResourceLoader.exists(folder + "/scalp_mask.png"): return {}
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder + "/normalization.json"))
+	# The mask is painted in the UVs of the face the hair is fitted to: only faces made from the same source
+	# mesh share them (on a 002 face it would land elsewhere).
+	var fitted := str(data.get("fitted_to", "")) if data is Dictionary else ""
+	if fitted != "" and _face_source(fitted.get_base_dir().get_file()) != _face_source(head_id): return {}
 	var rgb: Variant = data.get("scalp_color") if data is Dictionary else null
 	var color := Color(float(rgb[0]), float(rgb[1]), float(rgb[2])) if rgb is Array and rgb.size() == 3 else Color(0.36, 0.24, 0.2)
 	if has_hair_color():
@@ -314,6 +358,11 @@ func scalp() -> Dictionary:
 		var ratio := minf(color.get_luminance() / maxf(hair_reference().get_luminance(), 1e-3), 1.0)
 		color = Color(hair_color.r * ratio, hair_color.g * ratio, hair_color.b * ratio)
 	return {"mask": load(folder + "/scalp_mask.png"), "color": color}
+
+
+static func _face_source(id: String) -> String:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/normalization.json" % [FACE_DIR, id]))
+	return str(data.get("source", id)) if data is Dictionary else id
 
 
 ## Sets the hair colour. Color(0, 0, 0, 0) goes back to the hair texture's own colour.
@@ -489,6 +538,7 @@ func _apply_skin_color() -> void:
 			if scalp_here:
 				material.set_shader_parameter("scalp_mask", paint["mask"])
 				material.set_shader_parameter("scalp_color", paint["color"])
+	_apply_brows()
 
 
 ## The body texture's skin correction against the faces (normalization.json "skin_tint", per-channel
@@ -516,7 +566,9 @@ func _build_eyes() -> void:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(head_folder(head_id) + "/eyes.json"))
 	if not data is Dictionary: return
 	eyes = data
-	var plates := (load(EYE_PLATE) as PackedScene).instantiate()
+	# A face base with its eyes on the skin has its own plates (eyes.json plate.path), shaped to its face.
+	var plate_path := str(eyes.get("plate", {}).get("path", ""))
+	var plates := (load("res://" + plate_path if plate_path != "" else EYE_PLATE) as PackedScene).instantiate()
 	var bone_name: String = profile.get("head_scale_pivot_bone", "head")
 	var bone := skeleton.find_bone(bone_name)
 	if eye_material == null:
@@ -675,7 +727,7 @@ static func face_pattern_list(kind: String) -> Array:
 
 
 ## The colour kinds also take any colour as "#rrggbb" (the edit screen's colour pickers).
-const FACE_COLOR_KINDS := ["eye_color"]
+const FACE_COLOR_KINDS := ["eye_color", "brow_color"]
 
 
 ## Picks a face pattern (face_patterns.json), or for a colour kind (FACE_COLOR_KINDS) any "#rrggbb". An id
@@ -711,15 +763,41 @@ static func face_pattern_color(kind: String, id: String, fallback := Color.WHITE
 	return Color.html(str(entry.color)) if entry.has("color") else fallback
 
 
-## Whether this head can move its eyes (a face base built with the layout shape keys).
+## Whether this head draws eyebrows (a face base whose eyes.json has "brows": the 002 faces).
+func has_brows() -> bool:
+	return head_mesh != null and has_eyes() and eyes.has("brows")
+
+
+## The eyebrows on the head's own copy of its material (brow_color, brow_thickness).
+func _apply_brows() -> void:
+	if head_mesh == null or head_mesh.mesh == null: return
+	for surface in head_mesh.mesh.get_surface_count():
+		var material := head_mesh.get_surface_override_material(surface) as ShaderMaterial
+		if material == null: continue
+		if not _own_materials.has(material):
+			if not has_brows(): continue
+			material = material.duplicate() as ShaderMaterial
+			_own_materials[material] = true
+			head_mesh.set_surface_override_material(surface, material)
+		material.set_shader_parameter("brow_enabled", has_brows())
+		material.set_shader_parameter("brow_color", brow_color)
+		material.set_shader_parameter("brow_thickness", brow_thickness)
+
+
+## Whether this head can move its eyes: a face base built with the layout shape keys (its carved eye cavities
+## move with the plates), or one whose eyes lie on the uncarved skin (eyes.json "surface": the plates alone move).
 func has_eye_layout() -> bool:
-	return has_eyes() and eyes.has("layout") and head_mesh != null and head_mesh.find_blend_shape_by_name("eye_size_pos") >= 0
+	if not has_eyes() or not eyes.has("layout") or head_mesh == null: return false
+	return bool(eyes.get("surface", false)) or head_mesh.find_blend_shape_by_name("eye_size_pos") >= 0
 
 
 func _apply_face_patterns() -> void:
 	for kind: String in FACE_COLOR_KINDS:
 		if face_patterns.has(kind): set(kind, face_pattern_color(kind, str(face_patterns[kind]), get(kind)))
+	if face_patterns.has("brow_thickness"):
+		brow_thickness = float(find_face_pattern("brow_thickness", str(face_patterns["brow_thickness"])).get("thickness", brow_thickness))
 	_apply_eyes()
+	_apply_brows()
 	var layout := {}
 	for kind: String in EYE_LAYOUT_KINDS:
 		if not face_patterns.has(kind): continue

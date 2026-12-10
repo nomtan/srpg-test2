@@ -1,0 +1,90 @@
+{
+  "standard": "character_v2",
+  "version": 1,
+  "profile": "standard_v2",
+  "part": "body",
+  "id": "base_standard_female_002",
+  "source": "assets/characters/tripo/base/standard_female/002/model.glb",
+  "source_sha256": "5ac1ad10b7ca68bc5ae721e4d19da506560ae4a21cfe9ac02348eaf0a6b0d0fb",
+  "neck_cut": {
+    "z": 0.8496,
+    "centre": [
+      0.0,
+      0.016
+    ],
+    "radius": 0.029,
+    "loop_vertices": 32
+  },
+  "scale": 1.0,
+  "offset": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "coordinates": "Blender Z-up, faces -Y, height 1.0; offset applies after scale (source -> part)",
+  "tool": "tools/asset_gen/character_pipeline/build_v2_base002.py",
+  "sex": "female",
+  "rig": "assets/characters/v2/rigs/standard_v2_female.glb",
+  "skeleton": {
+    "arm": {
+      "z": 0.813,
+      "shoulder": 0.1,
+      "elbow": 0.2572,
+      "wrist": 0.3968,
+      "y": [
+        0.021,
+        0.015
+      ],
+      "pit": [
+        0.087,
+        0.792
+      ]
+    },
+    "hand": {
+      "knuckle": 0.4665,
+      "middle": 0.4905,
+      "tip": 0.5133,
+      "y": 0.02,
+      "z": 0.809,
+      "thumb_y": -0.0136,
+      "thumb": [
+        [
+          0.4149,
+          -0.0076,
+          0.8042
+        ],
+        [
+          0.4346,
+          -0.0224,
+          0.8012
+        ],
+        [
+          0.4533,
+          -0.0352,
+          0.7993
+        ]
+      ],
+      "pinky_y": 0.0332,
+      "pinky_u": 0.4425,
+      "scale": 1.2
+    },
+    "leg": {
+      "hip": [
+        0.068,
+        0.474
+      ],
+      "knee": [
+        0.058,
+        0.295
+      ],
+      "ankle": [
+        0.07,
+        0.065
+      ],
+      "foot_y": 0.022,
+      "toe_y": -0.085,
+      "foot_x": 0.078
+    }
+  },
+  "tripo_parts": "face attribute tripo_part (the source part index)"
+}
