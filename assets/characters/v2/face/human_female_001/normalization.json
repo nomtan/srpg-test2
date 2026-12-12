@@ -35,10 +35,63 @@
   "top_z": 1.0,
   "height": 0.134,
   "sex": "female",
+  "tripo_face": {
+    "source": "assets/characters/tripo/hair/001-test/model.glb",
+    "source_sha256": "6eab6dfca0091333754b33cf5d448e5674dc91f2e257184ff210576e1f5e1621",
+    "placement": {
+      "scale": 0.2257,
+      "source_ear": [
+        0,
+        0.06,
+        0.49
+      ],
+      "target_ear": [
+        0.0,
+        0.036,
+        0.918
+      ]
+    },
+    "what": "the lower face (jaw, cheeks, chin) moved onto the Tripo head's skin, max 0.0094; the ears affine-fitted to its ears and painted with its ear paint; the eye region, cranium, back of the head, neck loop, nose / mouth paint, skeleton, skin and UV unchanged",
+    "from": "the previous human_male_001 (git history, before 2026-12-10)",
+    "tool": "tools/asset_gen/character_pipeline/face_from_tripo.py",
+    "date": "2026-12-11",
+    "replaces": "the 2026-12-10 fit to assets/characters/tripo/hair/007 (scale 0.235, ear 0,0.05,0.465)",
+    "why": "hair_001 (髪型1) is finished as its Tripo source looks: the face contour follows that head"
+  },
+  "neck_thickened": {
+    "tool": "tools/asset_gen/character_pipeline/thicken_face_neck.py",
+    "date": "2026-12-12",
+    "what": "the neck column between the loop and the jaw set to the loop radius 0.035 (tapering 0.004) as it shows at the default 6 heads (head weight compensated); neck_thin key unchanged",
+    "why": "on the male body (neck_thin 0) the female head's thin neck dented in under the jaw",
+    "from": "the previous human_male_001 (git history, before 2026-12-12)"
+  },
+  "profile_fitted": {
+    "tool": "tools/asset_gen/character_pipeline/profile_face.py",
+    "date": "2026-12-12",
+    "what": "the side profile (forehead, nose, mouth, chin) moved forward / back (y only) onto a reference line traced off a side view of a male head (placed by the brow, z 0.9425, and the chin's underside, z 0.866): the nose longer (up to 0.0083) with its tip higher, the upper lip forward and the mouth set back under it, the chin forward; the eyes, cranium, back of the head, jaw's underside, neck, skeleton, skin and UV unchanged; every shape key takes the same move",
+    "residual": "within 0.0015 of the line between z 0.869 and 0.958",
+    "from": "the previous human_male_001 (git history, before this fit)"
+  },
+  "face_lines": {
+    "tool": "tools/asset_gen/character_pipeline/face_lines.py",
+    "date": "2026-12-12",
+    "what": "eyes down 0.002 (eye regions with the brow paint; eyes.json plate placements and face_shape.eye_z by the same), nose down 0.0025 (front skin, narrow in x), upper / lower lip bulging forward 0.003 / 0.0028 with the mouth line set back and a slight hollow under the lower lip, the jaw's edge seen from the side raised onto a straight line from the chin's underside (y -0.018, z 0.8675) to the jaw angle (y 0.0165, z 0.8862), up to 0.0044; the neck, cranium, ears, skeleton, skin and UV unchanged; every shape key takes the same move",
+    "from": "the previous human_male_001 (git history, after profile_fitted)"
+  },
+  "nose_root": {
+    "tool": "tools/asset_gen/character_pipeline/face_nasion.py",
+    "date": "2026-12-12",
+    "what": "seen from the side, the dip between the forehead and the nose (z 0.925, 0.003 deep) lowered to the eye line (z 0.9215) and deepened 0.0018 (y only, onto the old line re-timed); the nose down 0.0025 and the mouth 0.0015 more (z, paint following); the eyes, cranium, jaw, neck, skeleton, skin and UV unchanged; every shape key takes the same move",
+    "from": "the previous human_male_001 (git history, after face_lines)"
+  },
   "profile_reference": {
-    "tool": "tools/asset_gen/character_pipeline/face_female_ref.py",
-    "date": "2026-12-13",
-    "what": "the ears' drawn lines replaced by the ear picture tools/asset_gen/character_pipeline/reference/ear_female_001.png (v2_ears.EarPicture, projected from the side onto both ears, its skin tinted to the face's); the ears smaller to the picture's proportions (side view y 0.92, z 0.66 toward the front root at y 0.0212, z 0.9121, the skin round them following); as human_male_001 (face_lines / face_nasion / face_profile_ref) in one pass: eyes down 0.0035 (eye regions with the brow paint; eyes.json plate placements and face_shape.eye_z by the same); the nose down 0.0055 (tip at z 0.8985) and the mouth 0.0034 (z, paint following); the ears (v2_ears weights) down 0.005; the jaw's lower edge seen from the side (taken off the skin facing down) onto a line drawn on the side view (face_female_ref.USER_JAW): straight from the chin's underside (y -0.0216, z 0.8633) back to the jaw's corner (y 0.0176, z 0.8816), then steeply up to under the ear (y 0.0264, z 0.8947), down up to 0.0105; the side line (z 0.8685..0.909, y only) fitted onto the line drawn on the side view (USER_FRONT, z 0.8638..0.9209: the nose bridge, the tip, the lips, the chin), first placed from a drawn female reference profile placed by the nose tip (row 236 -> z 0.8985) and the chin's underside (row 564 -> z 0.866), 0.0000991 per pixel, tilted 0.0077 over the picture so the bridge joins the nose root: the bridge into a rounded tip, the nose's underside sloping back, the upper lip upright, a straight slope to a small chin; residual within 0.002; then lip bumps (upper lip forward 0.001, lower lip 0.0018, the mouth line back 0.0008, a hollow under the lower lip 0.0007); the cranium, neck, skeleton, skin and UV unchanged; every shape key takes the same move",
-    "from": "the previous human_female_001 (git history, before 2026-12-12)"
+    "tool": "tools/asset_gen/character_pipeline/face_profile_ref.py",
+    "date": "2026-12-12",
+    "what": "the side line (z 0.869..0.932) fitted (y only) onto a drawn reference profile placed by the nose root (row 90 -> z 0.9215, kept in depth), the nose tip (row 186 -> z 0.9005) and the chin's underside (row 431 -> z 0.866), 0.000145 per column: the upper lip upright then rounding back into the mouth, the lower lip upright then sloping back, the chin a little forward; the nose down 0.002 and the mouth 0.0016 (z, paint following); the ears (v2_ears weights) down 0.003; residual within 0.0009; every shape key takes the same move",
+    "from": "the previous human_male_001 (git history, after nose_root)"
+  },
+  "copied_from_male": {
+    "what": "temporary: the male face human_male_001 placed as-is (mesh, textures, eye geometry); eye set and lashes stay the female's",
+    "date": "2026-12-13"
   }
 }
