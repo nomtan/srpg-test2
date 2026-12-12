@@ -71,5 +71,23 @@
     "what": "the side profile (forehead, nose, mouth, chin) moved forward / back (y only) onto a reference line traced off a side view of a male head (placed by the brow, z 0.9425, and the chin's underside, z 0.866): the nose longer (up to 0.0083) with its tip higher, the upper lip forward and the mouth set back under it, the chin forward; the eyes, cranium, back of the head, jaw's underside, neck, skeleton, skin and UV unchanged; every shape key takes the same move",
     "residual": "within 0.0015 of the line between z 0.869 and 0.958",
     "from": "the previous human_male_001 (git history, before this fit)"
+  },
+  "face_lines": {
+    "tool": "tools/asset_gen/character_pipeline/face_lines.py",
+    "date": "2026-12-12",
+    "what": "eyes down 0.002 (eye regions with the brow paint; eyes.json plate placements and face_shape.eye_z by the same), nose down 0.0025 (front skin, narrow in x), upper / lower lip bulging forward 0.003 / 0.0028 with the mouth line set back and a slight hollow under the lower lip, the jaw's edge seen from the side raised onto a straight line from the chin's underside (y -0.018, z 0.8675) to the jaw angle (y 0.0165, z 0.8862), up to 0.0044; the neck, cranium, ears, skeleton, skin and UV unchanged; every shape key takes the same move",
+    "from": "the previous human_male_001 (git history, after profile_fitted)"
+  },
+  "nose_root": {
+    "tool": "tools/asset_gen/character_pipeline/face_nasion.py",
+    "date": "2026-12-12",
+    "what": "seen from the side, the dip between the forehead and the nose (z 0.925, 0.003 deep) lowered to the eye line (z 0.9215) and deepened 0.0018 (y only, onto the old line re-timed); the nose down 0.0025 and the mouth 0.0015 more (z, paint following); the eyes, cranium, jaw, neck, skeleton, skin and UV unchanged; every shape key takes the same move",
+    "from": "the previous human_male_001 (git history, after face_lines)"
+  },
+  "profile_reference": {
+    "tool": "tools/asset_gen/character_pipeline/face_profile_ref.py",
+    "date": "2026-12-12",
+    "what": "the side line (z 0.869..0.932) fitted (y only) onto a drawn reference profile placed by the nose root (row 90 -> z 0.9215, kept in depth), the nose tip (row 186 -> z 0.9005) and the chin's underside (row 431 -> z 0.866), 0.000145 per column: the upper lip upright then rounding back into the mouth, the lower lip upright then sloping back, the chin a little forward; the nose down 0.002 and the mouth 0.0016 (z, paint following); the ears (v2_ears weights) down 0.003; residual within 0.0009; every shape key takes the same move",
+    "from": "the previous human_male_001 (git history, after nose_root)"
   }
 }
