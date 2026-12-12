@@ -45,15 +45,17 @@
     },
     "far_skin": "skin-coloured faces above z 0.885 more than 4 mm outside the face base (not round the ears) are hair highlights: 98 faces",
     "grey": "s<0.2 is dark (the shirt), never hair",
-    "keep_piece": 300
+    "keep_piece": 0
   },
-  "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
+  "cleanup": "Keep the connected long hair. A detached 406-triangle strip ended below the cheek with no root.",
+  "scalp": "scalp_mask.png in the 001 face UVs fills the opening above each ear with the hair root tone.",
+  "scalp_color": [0.33, 0.21, 0.17],
   "texture": "4096 source scaled to 2048 JPEG quality 92",
-  "faces": 21594,
+  "faces": 21188,
   "bones": [
     "head"
   ],
-  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py -- 0.0008 1.0 0.005 40 0.0 0 300 0.004 0.8, hair_contour_keys.py, finalize_hair.py -- <dir> 1 0 hair_011)",
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py -- 0.0008 1.0 0.005 40 0.0 0 0 0.004 0.8, hair_contour_keys.py, finalize_hair.py -- <dir> 1 0 hair_011)",
   "shape_keys": {
     "keys": [
       "face_length_pos",

@@ -122,7 +122,7 @@ var eye_meshes: Array[MeshInstance3D] = []
 var eye_material: ShaderMaterial
 ## The current face's eyes.json ({} for a whole character's head).
 var eyes: Dictionary = {}
-var _blink_serial := 0
+var _blink_tween: Tween
 var _blink_wait := 0.0
 ## The eye layout in use (-1..1 per parameter, from face_patterns).
 var eye_layout := {}
@@ -276,6 +276,8 @@ func set_head(id: String) -> void:
 ## hair goes. "" takes the hair off.
 func set_hair(id: String) -> void:
 	if hair_mesh != null:
+		for surface in hair_mesh.mesh.get_surface_count():
+			_own_materials.erase(hair_mesh.get_surface_override_material(surface))
 		hair_mesh.get_parent().remove_child(hair_mesh)
 		hair_mesh.queue_free()
 		hair_mesh = null
@@ -562,6 +564,9 @@ func default_skin_tint() -> Vector3:
 ## skeleton's space) and skinned to the head bone alone, bound at its rest: at the rest pose it lies where
 ## eyes.json puts it, and it follows the head bone's pose (animation, HeadScaleModifier) as the face does.
 func _build_eyes() -> void:
+	if _blink_tween != null:
+		_cancel_blink()
+		eye_expression = "open"
 	for mesh in eye_meshes:
 		mesh.get_parent().remove_child(mesh)
 		mesh.queue_free()
@@ -580,6 +585,8 @@ func _build_eyes() -> void:
 	if eye_material == null:
 		eye_material = ShaderMaterial.new()
 		eye_material.shader = EYE_SHADER
+		eye_material.set_shader_parameter("lid_closure", 0.0)
+	eye_material.set_shader_parameter("soft_edges", not bool(eyes.get("surface", false)))
 	for side: String in ["left", "right"]:
 		var placement: Dictionary = eyes["sides"][side]["transform_godot"]
 		var source := plates.find_child(eyes["plate"]["mesh"][side], true, false) as MeshInstance3D
@@ -665,18 +672,36 @@ func set_eye_expression(expression: String) -> void:
 	if not expression in EXPRESSIONS:
 		push_error("v2 eye expression unknown: " + expression)
 		return
-	eye_expression = expression
-	_apply_eyes()
+	_cancel_blink()
+	_show_eye_expression(expression)
 
 
 ## Closes the eyes for `duration` seconds, then opens them again (unless the expression changed meanwhile).
 func blink(duration := 0.12) -> void:
-	if not has_eyes() or eye_expression != "open": return
-	_blink_serial += 1
-	var serial := _blink_serial
-	set_eye_expression("closed")
-	await get_tree().create_timer(duration).timeout
-	if serial == _blink_serial and eye_expression == "closed": set_eye_expression("open")
+	if not has_eyes() or eye_expression != "open" or _blink_tween != null: return
+	var painted_lids := not bool(eyes.get("surface", false)) and get_face_pattern("eye_type") != "itome"
+	_blink_tween = create_tween()
+	if painted_lids:
+		_blink_tween.tween_property(eye_material, "shader_parameter/lid_closure", 1.0, 0.055)
+	_blink_tween.tween_callback(_show_eye_expression.bind("closed"))
+	_blink_tween.tween_interval(duration)
+	_blink_tween.tween_callback(_show_eye_expression.bind("open"))
+	if painted_lids:
+		_blink_tween.tween_property(eye_material, "shader_parameter/lid_closure", 0.0, 0.085).from(1.0)
+	_blink_tween.finished.connect(func() -> void: _blink_tween = null)
+
+
+func _show_eye_expression(expression: String) -> void:
+	eye_expression = expression
+	if eye_material != null: eye_material.set_shader_parameter("lid_closure", 0.0)
+	_apply_eyes()
+
+
+func _cancel_blink() -> void:
+	if _blink_tween != null:
+		_blink_tween.kill()
+		_blink_tween = null
+	if eye_material != null: eye_material.set_shader_parameter("lid_closure", 0.0)
 
 
 ## The lashes' length in use (0..1): set_lash_length's, or the face's default.

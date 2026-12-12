@@ -825,6 +825,16 @@ def body_shape_keys(obj, neck, loop, sex='male'):
             amount += BULKY_BELLY * torso * front * np.clip(normals[:, 1] * -1, 0, 1)
         for _ in range(3):
             amount = np.array([amount[n].mean() for n in near])
+        if key == 'muscle':
+            # Let the muscle bellies grow on either side of the joint. A constant
+            # offset from shoulder to wrist or hip to ankle gives a tubular limb.
+            elbow = STANDARD_BONES['LeftForeArm'][0][0]
+            knee = STANDARD_BONES['LeftLeg'][0][2]
+            ankle = STANDARD_BONES['LeftFoot'][0][2]
+            arm = brc.smoothstep(co[:, 2], .62, .70)
+            amount *= 1 - .65 * arm * np.exp(-((np.abs(co[:, 0]) - elbow) / .036) ** 2)
+            for height, reach in ((knee, .055), (ankle, .05)):
+                amount *= 1 - .65 * np.exp(-((co[:, 2] - height) / reach) ** 2)
         amount *= fade
         amount[loop] = 0
         block = obj.shape_key_add(name=key, from_mix=False)

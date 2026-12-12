@@ -14,6 +14,7 @@ extends Node3D
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
 const Assembler := preload("res://scripts/character/v2/character_assembler_v2.gd")
+const PreviewCharacter := preload("res://scripts/character_edit/preview_character.gd")
 const RECIPE_PATH := "user://character_edit/recipe.json"
 
 const RATIO_RANGE := Vector2(5.0, 7.5)
@@ -73,6 +74,12 @@ const HAIR_COLORS := [
 const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR, "hair_color": ""}
 ## The hair a new recipe starts with ("" none; a missing part falls back to none).
 const DEFAULT_HAIR := "hair_001"
+const HAIR_LABELS := {
+	"hair_001": "束感ショート", "hair_002": "センター分け", "hair_003": "ベリーショート",
+	"hair_004": "流し前髪", "hair_006": "アップバング", "hair_007": "ウェーブ",
+	"hair_008": "マッシュ", "hair_009": "ボブ", "hair_010": "ポニーテール",
+	"hair_011": "ストレートロング", "hair_012": "編み込みシニヨン", "hair_013": "三つ編み",
+}
 ## The face pattern kinds shown, in order: kind, heading, columns.
 ## kind, label, button columns
 const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_size", "目の大きさ", 5], ["eye_color", "目の色", 3],
@@ -109,6 +116,7 @@ var hair_buttons := {}
 ## colour kind (eye_color) -> ColorPickerButton / its "#rrggbb" label
 var eye_pickers := {}
 var eye_color_labels := {}
+var brow_controls: Array[Control] = []
 var face_note: Label
 var contour_note: Label
 var closed_button: Button
@@ -122,6 +130,8 @@ var yaw := deg_to_rad(-20.0)
 var zoom := 1.0
 var framing := "full"
 var auto_turn := false
+var turn_button: CheckBox
+var framing_buttons := {}
 var _dragging := false
 var _syncing := false
 
@@ -162,7 +172,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif button.button_index == MOUSE_BUTTON_WHEEL_UP and button.pressed: zoom = clampf(zoom * 0.9, 0.35, 1.4)
 		elif button.button_index == MOUSE_BUTTON_WHEEL_DOWN and button.pressed: zoom = clampf(zoom / 0.9, 0.35, 1.4)
 	elif event is InputEventMouseMotion and _dragging:
-		yaw += (event as InputEventMouseMotion).relative.x * 0.01
+		var motion := event as InputEventMouseMotion
+		_dragging = (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+		if _dragging: yaw += motion.relative.x * 0.01
 
 
 # --- Recipe ---------------------------------------------------------------------------------------
@@ -306,7 +318,7 @@ func _sex_entry(id: String) -> Array:
 
 
 func _make_character(sex_id: String, base_id: String) -> Node3D:
-	var made: Node3D = Assembler.new()
+	var made: Node3D = PreviewCharacter.new()
 	made.name = "Character"
 	made.body_id = body_id(sex_id, base_id)
 	made.head_id = head_id(sex_id, base_id)
@@ -429,10 +441,18 @@ func load_recipe() -> void:
 func set_framing(mode: String) -> void:
 	framing = mode
 	zoom = 1.0
+	for id: String in framing_buttons:
+		framing_buttons[id].set_pressed_no_signal(id == mode)
 
 
 func face_front() -> void:
-	yaw = 0.0
+	_set_angle(0)
+
+
+func _set_angle(degrees: float) -> void:
+	yaw = deg_to_rad(degrees)
+	auto_turn = false
+	if turn_button != null: turn_button.set_pressed_no_signal(false)
 
 
 func play(id: String) -> void:
@@ -453,6 +473,7 @@ func _build_world() -> void:
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-55, 35, 0)
 	light.shadow_enabled = true
+	light.shadow_opacity = 0.55
 	add_child(light)
 	var pedestal := MeshInstance3D.new()
 	var cylinder := CylinderMesh.new()
@@ -462,12 +483,12 @@ func _build_world() -> void:
 	pedestal.mesh = cylinder
 	pedestal.position.y = -0.04
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.36, 0.38, 0.44)
+	material.albedo_color = Color(0.25, 0.27, 0.32)
 	material.roughness = 0.8
 	pedestal.material_override = material
 	add_child(pedestal)
 	camera = Camera3D.new()
-	camera.fov = 30.0
+	camera.fov = 24.0
 	add_child(camera)
 	camera.make_current()
 
@@ -476,18 +497,17 @@ func _build_world() -> void:
 func _update_camera() -> void:
 	if character == null: return
 	var height: float = character.standing_height_m()
+	var head: float = height / character.current_ratio()
 	var target := Vector3(0, height * 0.52, 0)
-	var distance := height * 2.3
+	var span := height * 1.24
 	if framing == "upper":
-		target = Vector3(0, height * 0.86, 0)
-		distance = height * 0.9
+		target.y = height * 0.82
+		span = height * 0.57
 	elif framing == "face":
-		# The eyes sit about 1 / 3 of the head down from its top.
-		target = Vector3(0, height - character.head_scale * character.head_height() * character.model_scale * character.height_scale * 0.48, 0)
-		distance = height * 0.36
-	distance *= zoom
-	# The panels stand at both sides of the screen: the character in the middle.
-	camera.look_at_from_position(target + Vector3(0, distance * 0.08, distance), target)
+		target.y = height - head * 0.31
+		span = head * 1.92
+	var distance := span * zoom / (2.0 * tan(deg_to_rad(camera.fov * 0.5)))
+	camera.look_at_from_position(target + Vector3(0, distance * 0.04, distance), target)
 
 
 # --- UI -------------------------------------------------------------------------------------------
@@ -497,8 +517,36 @@ func _build_ui() -> void:
 	layer.name = "UI"
 	add_child(layer)
 	# Two columns, one at each side of the screen: the body on the left, the face and the view on the right.
-	var box := _column(layer, false)
-	var face_box := _column(layer, true)
+	var layout := Control.new()
+	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var theme := Theme.new()
+	var selected := StyleBoxFlat.new()
+	selected.bg_color = Color("#384858")
+	selected.border_color = Color("#d8b87d")
+	selected.border_width_bottom = 2
+	selected.set_corner_radius_all(3)
+	for side in [SIDE_LEFT, SIDE_RIGHT]:
+		selected.set_content_margin(side, 5)
+	theme.set_stylebox("pressed", "Button", selected)
+	theme.set_stylebox("hover_pressed", "Button", selected)
+	theme.set_stylebox("tab_selected", "TabContainer", selected)
+	layout.theme = theme
+	layer.add_child(layout)
+	var fit_layout := func() -> void:
+		var viewport_size := get_viewport().get_visible_rect().size
+		var factor := minf(1.0, viewport_size.x / 1280.0)
+		layout.scale = Vector2.ONE * factor
+		layout.size = viewport_size / factor
+	get_viewport().size_changed.connect(fit_layout)
+	fit_layout.call()
+	var box := _scroll_column(_column(layout, false))
+	var right := _column(layout, true)
+	_build_view_controls(right)
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(tabs)
+	var hair_box := _scroll_column(tabs, "髪")
+	var face_box := _scroll_column(tabs, "顔")
 
 	var title := Label.new()
 	title.text = "キャラクターエディット"
@@ -583,10 +631,10 @@ func _build_ui() -> void:
 	status.custom_minimum_size = Vector2(320, 0)
 	box.add_child(status)
 
-	face_box.add_child(_heading("髪型"))
+	hair_box.add_child(_heading("髪型"))
 	var hairs := GridContainer.new()
-	hairs.columns = 3
-	face_box.add_child(hairs)
+	hairs.columns = 2
+	hair_box.add_child(hairs)
 	var hair_group := ButtonGroup.new()
 	var hair_ids := PackedStringArray([""])
 	hair_ids.append_array(Assembler.available_hairs())
@@ -597,17 +645,17 @@ func _build_ui() -> void:
 		hairs.add_child(button)
 		hair_buttons[id] = button
 
-	face_box.add_child(_heading("髪の色"))
+	hair_box.add_child(_heading("髪の色"))
 	var hair_tones := GridContainer.new()
 	hair_tones.columns = 4
-	face_box.add_child(hair_tones)
+	hair_box.add_child(hair_tones)
 	for tone: Array in HAIR_COLORS:
 		var swatch := _button(tone[0], set_hair_tone.bind(tone[1]))
 		_add_chip(swatch, Color.html(tone[1]) if tone[1] != "" else Color.html("#4a2920"))
 		hair_tones.add_child(swatch)
 		hair_swatches.append(swatch)
 	var hair_custom := HBoxContainer.new()
-	face_box.add_child(hair_custom)
+	hair_box.add_child(hair_custom)
 	var hair_custom_label := Label.new()
 	hair_custom_label.text = "任意の色"
 	hair_custom_label.custom_minimum_size = Vector2(56, 0)
@@ -625,19 +673,22 @@ func _build_ui() -> void:
 	hair_color_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hair_custom.add_child(hair_color_label)
 
-	face_box.add_child(_heading("顔"))
 	face_note = _note("")
 	face_box.add_child(face_note)
 	for kind: Array in FACE_KINDS:
 		var label := Label.new()
 		label.text = kind[1]
 		face_box.add_child(label)
+		if kind[0] in BROW_KINDS: brow_controls.append(label)
 		if kind[0] in Assembler.FACE_COLOR_KINDS:
-			face_box.add_child(_eye_picker(kind[0]))
+			var picker := _eye_picker(kind[0])
+			face_box.add_child(picker)
+			if kind[0] in BROW_KINDS: brow_controls.append(picker)
 			continue
 		var grid := GridContainer.new()
 		grid.columns = kind[2]
 		face_box.add_child(grid)
+		if kind[0] in BROW_KINDS: brow_controls.append(grid)
 		var group := ButtonGroup.new()
 		face_buttons[kind[0]] = {}
 		for entry: Dictionary in Assembler.face_pattern_list(kind[0]):
@@ -681,34 +732,41 @@ func _build_ui() -> void:
 	ear_note = _note("この頭は耳の変更に未対応")
 	face_box.add_child(ear_note)
 
-	face_box.add_child(_heading("アニメーション"))
+	box.add_child(_heading("アニメーション"))
 	var clips := HBoxContainer.new()
-	face_box.add_child(clips)
+	box.add_child(clips)
 	for clip: Array in CLIPS: clips.add_child(_button(clip[1], play.bind(clip[0])))
 
-	face_box.add_child(_heading("表示"))
+
+func _build_view_controls(parent: VBoxContainer) -> void:
 	var view := HBoxContainer.new()
-	face_box.add_child(view)
-	view.add_child(_button("全身", set_framing.bind("full")))
-	view.add_child(_button("上半身", set_framing.bind("upper")))
-	view.add_child(_button("顔", set_framing.bind("face")))
-	view.add_child(_button("正面", face_front))
-	var turn := CheckBox.new()
-	turn.text = "回転"
-	turn.toggled.connect(func(on: bool) -> void: auto_turn = on)
-	view.add_child(turn)
-	face_box.add_child(_note("ドラッグで回転、ホイールでズーム"))
+	parent.add_child(view)
+	var group := ButtonGroup.new()
+	for entry: Array in [["full", "全身"], ["upper", "上半身"], ["face", "顔アップ"]]:
+		var button := _button(entry[1], set_framing.bind(entry[0]))
+		button.toggle_mode = true
+		button.button_group = group
+		button.set_pressed_no_signal(entry[0] == framing)
+		framing_buttons[entry[0]] = button
+		view.add_child(button)
+	var angles := HBoxContainer.new()
+	parent.add_child(angles)
+	for entry: Array in [[0, "正面"], [90, "側面"], [180, "背面"]]:
+		angles.add_child(_button(entry[1], _set_angle.bind(entry[0])))
+	turn_button = CheckBox.new()
+	turn_button.text = "自動回転"
+	turn_button.toggled.connect(func(on: bool) -> void: auto_turn = on)
+	angles.add_child(turn_button)
+	parent.add_child(_note("ドラッグで回転　ホイールでズーム"))
 
 
-## "hair_001" -> "髪型 1"; "" -> "なし".
 static func _hair_label(id: String) -> String:
 	if id == "": return "なし"
-	var number := id.trim_prefix("hair_")
-	return "髪型 %d" % number.to_int() if number.is_valid_int() else id
+	return HAIR_LABELS.get(id, id)
 
 
 ## One scrolling column of the panel (left or right edge of the screen); returns its box.
-func _column(layer: CanvasLayer, right: bool) -> VBoxContainer:
+func _column(layout: Control, right: bool) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.anchor_bottom = 1.0
 	if right:
@@ -722,13 +780,30 @@ func _column(layer: CanvasLayer, right: bool) -> VBoxContainer:
 	panel.offset_top = 12
 	panel.offset_bottom = -12
 	panel.custom_minimum_size = Vector2(360, 0)
-	layer.add_child(panel)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#202731")
+	style.set_corner_radius_all(8)
+	style.set_border_width_all(1)
+	style.border_color = Color("#47515e")
+	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		style.set_content_margin(side, 8)
+	panel.add_theme_stylebox_override("panel", style)
+	layout.add_child(panel)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 8)
+	panel.add_child(outer)
+	return outer
+
+
+func _scroll_column(parent: Control, tab_name := "") -> VBoxContainer:
 	var scroll := ScrollContainer.new()
+	if tab_name != "": scroll.name = tab_name
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(scroll)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + side, 10)
+	for side in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + side, 4)
 	scroll.add_child(margin)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -834,7 +909,7 @@ func _refresh() -> void:
 	for id: String in base_buttons:
 		base_buttons[id].set_pressed_no_signal(id == base)
 	if base_label != null:
-		base_label.text = "素体: 人間・%s %s（%s）" % [_sex_entry(sex)[1], base, _base_entry(base)[2]]
+		base_label.text = "人間・%s　素体 %s" % [_sex_entry(sex)[1], base]
 	var values := {"head_ratio": character.current_ratio(), "height_scale": character.height_scale,
 		"neck_thin": character.neck_thin}
 	for shape: Array in SHAPES: values[shape[0]] = character.get_body_shape(shape[0])
@@ -852,6 +927,7 @@ func _refresh() -> void:
 		hair_color_label.text = hair_color_text() if character.has_hair_color() else "標準"
 	for swatch in hair_swatches: swatch.disabled = not hair_ok
 	var eyes_ok: bool = character.has_eyes()
+	for control in brow_controls: control.visible = character.has_brows()
 	for kind: String in eye_pickers:
 		var color: Color = character.get(kind)
 		eye_pickers[kind].color = color
@@ -891,4 +967,4 @@ func _refresh() -> void:
 	if ear_note != null: ear_note.visible = not ears_ok
 	for id: String in hair_buttons:
 		hair_buttons[id].set_pressed_no_signal(id == character.hair_id)
-	info.text = "身長 %.2f m ／ %.1f 頭身 ／ 頭の拡大率 %.2f" % [character.standing_height_m(), character.current_ratio(), character.head_scale]
+	info.text = "身長 %.2f m　／　%.1f 頭身" % [character.standing_height_m(), character.current_ratio()]

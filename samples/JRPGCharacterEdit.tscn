@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/character_edit/character_edit_screen.gd" id="1"]
-[ext_resource type="Script" path="res://scripts/character/v2/character_assembler_v2.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/character_edit/preview_character.gd" id="2"]
 
 [node name="JRPGCharacterEdit" type="Node3D"]
 script = ExtResource("1")

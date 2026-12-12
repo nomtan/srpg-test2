@@ -34,6 +34,8 @@ uniform float middle_band = 0.84;
 // 0 = flat albedo with no light bands or received shadows, for textures that
 // already paint their own shading (Tripo look). 1 = full toon bands.
 uniform float shade_strength = 1.0;
+// Soft camera-space modelling light for painted parts in the character editor.
+uniform float preview_form_strength : hint_range(0.0, 1.0) = 0.0;
 // Half the width of the steps between the light bands (in illumination): 0 = hard toon steps; wider steps
 // shade an unpainted (untextured) surface smoothly, so its small lumps do not break into patches.
 uniform float band_softness = 0.0;
@@ -184,6 +186,10 @@ void fragment() {
 			base.rgb = mix(base.rgb, eyebrows.rgb, eyebrows.a);
 			base.rgb = mix(base.rgb, mouth.rgb, mouth.a);
 		}
+	}
+	if (preview_form_strength > 0.0) {
+		float facing = dot(normalize(NORMAL), normalize(vec3(-0.55, 0.65, 0.65)));
+		base.rgb *= mix(1.0 - preview_form_strength, 1.0, smoothstep(-0.55, 0.85, facing));
 	}
 	ALBEDO = base.rgb;
 	METALLIC = 0.0;
