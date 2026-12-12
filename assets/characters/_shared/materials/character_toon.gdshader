@@ -75,6 +75,23 @@ uniform bool hair_recolor_enabled = false;
 uniform vec3 hair_reference : source_color = vec3(0.29, 0.16, 0.125);
 uniform vec3 hair_color : source_color = vec3(0.29, 0.16, 0.125);
 uniform float hair_highlight = 0.6;
+// Hair gradient (character edit): hair_color taken instead from five stops at 0 / 25 / 50 / 75 / 100 % from
+// the root to the tip; the position is UV2.x (character_assembler_v2.gd bakes it on the hair: 0 at the hair's
+// top, 1 at its lowest point).
+uniform bool hair_gradient_enabled = false;
+uniform vec3 hair_gradient_0 : source_color = vec3(0.29, 0.16, 0.125);
+uniform vec3 hair_gradient_1 : source_color = vec3(0.29, 0.16, 0.125);
+uniform vec3 hair_gradient_2 : source_color = vec3(0.29, 0.16, 0.125);
+uniform vec3 hair_gradient_3 : source_color = vec3(0.29, 0.16, 0.125);
+uniform vec3 hair_gradient_4 : source_color = vec3(0.29, 0.16, 0.125);
+
+vec3 hair_gradient_at(float t) {
+	float x = clamp(t, 0.0, 1.0) * 4.0;
+	vec3 c = mix(hair_gradient_0, hair_gradient_1, clamp(x, 0.0, 1.0));
+	c = mix(c, hair_gradient_2, clamp(x - 1.0, 0.0, 1.0));
+	c = mix(c, hair_gradient_3, clamp(x - 2.0, 0.0, 1.0));
+	return mix(c, hair_gradient_4, clamp(x - 3.0, 0.0, 1.0));
+}
 // The scalp under a hair part (character_assembler_v2.gd): where scalp_mask's R (the hair part's
 // scalp_mask.png, in the face base's UV) is set, the skin takes scalp_color, so the sideburns and nape
 // show no skin through the strands. After the skin recolor.
@@ -121,9 +138,10 @@ void fragment() {
 	if (hair_recolor_enabled) {
 		const vec3 HAIR_LUMA = vec3(0.2126, 0.7152, 0.0722);
 		float brightness = dot(base.rgb, HAIR_LUMA) / max(dot(hair_reference, HAIR_LUMA), 1e-4);
-		vec3 recolored = hair_color * min(brightness, 1.0);
+		vec3 tone = hair_gradient_enabled ? hair_gradient_at(UV2.x) : hair_color;
+		vec3 recolored = tone * min(brightness, 1.0);
 		float lift = clamp(log2(max(brightness, 1.0)) / 3.0, 0.0, 1.0);
-		base.rgb = mix(recolored, mix(hair_color, vec3(1.0), hair_highlight), lift);
+		base.rgb = mix(recolored, mix(tone, vec3(1.0), hair_highlight), lift);
 	}
 	if (scalp_enabled) {
 		base.rgb = mix(base.rgb, scalp_color, texture(scalp_mask, UV).r);

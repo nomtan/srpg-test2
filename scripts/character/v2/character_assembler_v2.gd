@@ -33,7 +33,9 @@ extends "res://scripts/character/rigged_character.gd"
 ## its normalization.json "scalp_color" under it (character_toon.gdshader scalp_*), so no skin shows through
 ## at the sideburns and nape. Its colour: set_hair_color (character_toon.gdshader's hair recolor against the
 ## hair's normalization.json "hair_reference"; alpha 0 keeps the texture's own), kept across hair swaps; the scalp
-## paint takes the same colour at its own brightness.
+## paint takes the same colour at its own brightness. Or a gradient (set_hair_gradient: five colours at 0 / 25 / 50 / 75 /
+## 100 % from the root to the tip; the hair's UV2.x carries that position, baked from its height when it is loaded:
+## 0 at its top, 1 at its lowest point), kept across hair swaps; the scalp takes the root's colour.
 ## Its fit by hand (set_hair_adjust: HAIR_ADJUST_PARAMS, -1..1): up / down, front / back, size and width about
 ## the head centre, on top of its fitted placement (the hair's binds), so a hair kept as Tripo made it
 ## (hair_v2/place_hair_asis.py) can be matched to the face. Kept across hair swaps (the editor resets it).
@@ -68,6 +70,8 @@ const EAR_KEY := "ear_pointed"
 const HAIR_ADJUST_PARAMS := {"hair_height": 0.008, "hair_depth": 0.008, "hair_size": 0.08, "hair_width": 0.08}
 ## The point the hair scales about (the head centre, hair model space in Godot axes: the brow's height, 2 cm back).
 const HAIR_PIVOT := Vector3(0.0, 0.935, -0.02)
+## The hair gradient's colours: at 0 / 25 / 50 / 75 / 100 % from the root to the tip.
+const HAIR_GRADIENT_STOPS := 5
 
 signal head_changed(head_id: String)
 signal hair_changed(hair_id: String)
@@ -94,6 +98,8 @@ signal hair_changed(hair_id: String)
 @export var skin_color := Color(0, 0, 0, 0)
 ## Hair colour (character_toon.gdshader's hair recolor). Alpha 0 keeps the hair texture's own colour.
 @export var hair_color := Color(0, 0, 0, 0)
+## Hair gradient, root to tip at 0 / 25 / 50 / 75 / 100 % (HAIR_GRADIENT_STOPS colours). Empty: off (hair_color).
+@export var hair_gradient := PackedColorArray()
 ## The neck's thickness: the shape key "neck_thin" on body and head alike (0 = the profile's neck
 ## circle, 1 = a thin neck, the female base's own). Below 0: the body's default (its normalization.json
 ## "neck_thin_default", else 0).
@@ -324,6 +330,7 @@ func set_hair(id: String) -> void:
 				bind_report["hair:" + id] = _bind_by_name(mesh, source_skeleton)
 				mesh.skeleton = mesh.get_path_to(skeleton)
 				hair_mesh = mesh
+				if mesh.mesh is ArrayMesh: mesh.mesh = _with_root_tip(mesh.mesh)
 				# Its own skin, its rest binds kept: _fit_hair puts the face's hair fit into them.
 				if mesh.skin != null:
 					mesh.skin = mesh.skin.duplicate()
@@ -394,10 +401,11 @@ func scalp() -> Dictionary:
 	if fitted != "" and _face_source(fitted.get_base_dir().get_file()) != _face_source(head_id): return {}
 	var rgb: Variant = data.get("scalp_color") if data is Dictionary else null
 	var color := Color(float(rgb[0]), float(rgb[1]), float(rgb[2])) if rgb is Array and rgb.size() == 3 else Color(0.36, 0.24, 0.2)
-	if has_hair_color():
-		# The chosen colour at the scalp's brightness against the hair's reference.
+	if has_hair_recolor():
+		# The chosen colour (a gradient's root) at the scalp's brightness against the hair's reference.
+		var chosen := hair_gradient[0] if has_hair_gradient() else hair_color
 		var ratio := minf(color.get_luminance() / maxf(hair_reference().get_luminance(), 1e-3), 1.0)
-		color = Color(hair_color.r * ratio, hair_color.g * ratio, hair_color.b * ratio)
+		color = Color(chosen.r * ratio, chosen.g * ratio, chosen.b * ratio)
 	return {"mask": load(folder + "/scalp_mask.png"), "color": color}
 
 
@@ -417,6 +425,54 @@ func has_hair_color() -> bool:
 	return hair_color.a > 0.0
 
 
+## Sets the hair gradient: HAIR_GRADIENT_STOPS colours from the root (0 %) to the tip (100 %). Empty turns it off
+## (back to hair_color, or the texture's own).
+func set_hair_gradient(colors: PackedColorArray) -> void:
+	hair_gradient = colors if colors.size() == HAIR_GRADIENT_STOPS else PackedColorArray()
+	_apply_hair_color()
+	_apply_skin_color()  # the scalp paint follows
+
+
+func has_hair_gradient() -> bool:
+	return hair_gradient.size() == HAIR_GRADIENT_STOPS
+
+
+## A colour or a gradient is set (the hair recolor is on).
+func has_hair_recolor() -> bool:
+	return has_hair_color() or has_hair_gradient()
+
+
+## A copy of a hair mesh with its root-to-tip position in UV2.x: its height, 0 at its top (the crown, where it
+## grows) to 1 at its lowest point (the ends hanging down). From the rest mesh, so it moves with the head.
+static func _with_root_tip(source: ArrayMesh) -> ArrayMesh:
+	var top := -INF
+	var bottom := INF
+	var surfaces: Array[Array] = []
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		surfaces.append(arrays)
+		for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+			top = maxf(top, v.y)
+			bottom = minf(bottom, v.y)
+	var span := maxf(top - bottom, 1e-5)
+	var out := ArrayMesh.new()
+	out.blend_shape_mode = source.blend_shape_mode
+	for shape in source.get_blend_shape_count(): out.add_blend_shape(source.get_blend_shape_name(shape))
+	for surface in source.get_surface_count():
+		var arrays: Array = surfaces[surface]
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var uv2 := PackedVector2Array()
+		uv2.resize(vertices.size())
+		for i in vertices.size(): uv2[i] = Vector2((top - vertices[i].y) / span, 0.0)
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2
+		var flags := source.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		out.add_surface_from_arrays(source.surface_get_primitive_type(surface), arrays,
+			source.surface_get_blend_shape_arrays(surface), {}, flags)
+		out.surface_set_material(surface, source.surface_get_material(surface))
+		out.surface_set_name(surface, source.surface_get_name(surface))
+	return out
+
+
 ## The current hair texture's median colour (its normalization.json "hair_reference"; a mid brown without one).
 func hair_reference() -> Color:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/normalization.json" % [HAIR_DIR, hair_id])) if hair_id != "" else null
@@ -432,13 +488,16 @@ func _apply_hair_color() -> void:
 		var material := hair_mesh.get_surface_override_material(surface) as ShaderMaterial
 		if material == null: continue
 		if not _own_materials.has(material):
-			if not has_hair_color(): continue
+			if not has_hair_recolor(): continue
 			material = material.duplicate() as ShaderMaterial
 			_own_materials[material] = true
 			hair_mesh.set_surface_override_material(surface, material)
-		material.set_shader_parameter("hair_recolor_enabled", has_hair_color())
+		material.set_shader_parameter("hair_recolor_enabled", has_hair_recolor())
 		material.set_shader_parameter("hair_reference", reference)
 		if has_hair_color(): material.set_shader_parameter("hair_color", hair_color)
+		material.set_shader_parameter("hair_gradient_enabled", has_hair_gradient())
+		for stop in hair_gradient.size():
+			material.set_shader_parameter("hair_gradient_%d" % stop, hair_gradient[stop])
 
 
 ## Makes every bind of the head's skin refer to its bone by name, so it resolves on the body's skeleton

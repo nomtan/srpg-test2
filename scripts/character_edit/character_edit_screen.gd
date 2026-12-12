@@ -70,7 +70,7 @@ const HAIR_COLORS := [
 	["桃", "#e897b8"],
 	["白", "#f2f0ec"],
 ]
-const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR, "hair_color": ""}
+const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR, "hair_color": "", "hair_gradient": []}
 ## The hair a new recipe starts with ("" none; a missing part falls back to none).
 const DEFAULT_HAIR := "hair_001"
 const HAIR_LABELS := {
@@ -105,6 +105,10 @@ var hair_picker: ColorPickerButton
 var hair_color_label: Label
 ## The hair colour buttons (disabled without a hair).
 var hair_swatches: Array[Button] = []
+## The hair gradient: its on/off toggle and the colour pickers at 0 / 25 / 50 / 75 / 100 % (root to tip).
+var hair_gradient_toggle: CheckButton
+var hair_gradient_pickers: Array[ColorPickerButton] = []
+var hair_gradient_rows: Array[Control] = []
 var base_label: Label
 var sex_buttons := {}
 ## kind -> {pattern id -> Button} (the pattern kinds; the colour kinds have pickers)
@@ -194,7 +198,8 @@ func recipe() -> Dictionary:
 	return {"profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face,
-		"hair": character.hair_id, "hair_color": hair_color_text(), "hair_adjust": hair_adjust()}
+		"hair": character.hair_id, "hair_color": hair_color_text(), "hair_gradient": hair_gradient_text(),
+		"hair_adjust": hair_adjust()}
 
 
 ## The hair fit by hand: {param: -1..1} (Assembler.HAIR_ADJUST_PARAMS).
@@ -234,6 +239,13 @@ func hair_color_text() -> String:
 	return "#" + character.hair_color.to_html(false) if character.has_hair_color() else ""
 
 
+## The hair gradient as "#rrggbb" root to tip, or [] when off.
+func hair_gradient_text() -> Array:
+	var out := []
+	for color in character.hair_gradient: out.append("#" + color.to_html(false))
+	return out
+
+
 ## The skin tone as "#rrggbb", or "" for the texture's own skin.
 func skin_color_text() -> String:
 	return "#" + character.skin_color.to_html(false) if character.has_skin_color() else ""
@@ -249,6 +261,9 @@ func apply_recipe(data: Dictionary) -> void:
 	if data.has("skin_color"): _set_skin(str(data.skin_color))
 	if data.has("hair"): _set_hair(str(data.hair))
 	if data.has("hair_color"): _set_hair_color(str(data.hair_color))
+	# A recipe that sets the colour without a gradient (an old one, randomize, reset): the gradient off.
+	if data.has("hair_color") or data.has("hair_gradient"):
+		_set_hair_gradient(data.get("hair_gradient", []) if data.get("hair_gradient") is Array else [])
 	# A recipe with a hair and no fit (an old one, randomize, reset): the hair as fitted.
 	if data.has("hair") or data.has("hair_adjust"):
 		var adjust: Dictionary = data.get("hair_adjust", {}) if data.get("hair_adjust") is Dictionary else {}
@@ -367,7 +382,37 @@ func _set_hair(id: String) -> void:
 ## "" (or anything that is not a colour) goes back to the hair texture's own colour.
 func set_hair_tone(html: String) -> void:
 	_set_hair_color(html)
+	character.set_hair_gradient(PackedColorArray())  # a single colour: the gradient off
 	_refresh()
+
+
+## Turns the hair gradient on (every stop starting at the current colour) or off.
+func set_hair_gradient_on(on: bool) -> void:
+	if on:
+		var start: Color = character.hair_color if character.has_hair_color() else character.hair_reference()
+		var colors := PackedColorArray()
+		for stop in Assembler.HAIR_GRADIENT_STOPS: colors.append(start)
+		character.set_hair_gradient(colors)
+	else:
+		character.set_hair_gradient(PackedColorArray())
+	_refresh()
+
+
+## One stop of the hair gradient (0 root .. 4 tip).
+func set_hair_gradient_stop(stop: int, color: Color) -> void:
+	if not character.has_hair_gradient(): return
+	var colors: PackedColorArray = character.hair_gradient.duplicate()
+	colors[stop] = color
+	character.set_hair_gradient(colors)
+	_refresh()
+
+
+## ["#rrggbb" x 5] root to tip; anything else turns the gradient off.
+func _set_hair_gradient(htmls: Array) -> void:
+	var colors := PackedColorArray()
+	for html: Variant in htmls:
+		if Color.html_is_valid(str(html)): colors.append(Color.html(str(html)))
+	character.set_hair_gradient(colors)
 
 
 func _set_hair_color(html: String) -> void:
@@ -698,6 +743,29 @@ func _build_ui() -> void:
 	hair_color_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hair_custom.add_child(hair_color_label)
 
+	hair_gradient_toggle = CheckButton.new()
+	hair_gradient_toggle.text = "グラデーション（根元→毛先）"
+	hair_gradient_toggle.toggled.connect(func(on: bool) -> void: if not _syncing: set_hair_gradient_on(on))
+	hair_box.add_child(hair_gradient_toggle)
+	var stop_names := ["根元 0%", "25%", "50%", "75%", "毛先 100%"]
+	for stop in Assembler.HAIR_GRADIENT_STOPS:
+		var row := HBoxContainer.new()
+		hair_box.add_child(row)
+		var label := Label.new()
+		label.text = stop_names[stop]
+		label.custom_minimum_size = Vector2(72, 0)
+		row.add_child(label)
+		var picker := ColorPickerButton.new()
+		picker.edit_alpha = false
+		picker.custom_minimum_size = Vector2(0, 28)
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for tone: Array in HAIR_COLORS:
+			if tone[1] != "": picker.get_picker().add_preset(Color.html(tone[1]))
+		picker.color_changed.connect(func(color: Color) -> void: if not _syncing: set_hair_gradient_stop(stop, color))
+		row.add_child(picker)
+		hair_gradient_pickers.append(picker)
+		hair_gradient_rows.append(row)
+
 	face_note = _note("")
 	face_box.add_child(face_note)
 	for kind: Array in FACE_KINDS:
@@ -950,7 +1018,15 @@ func _refresh() -> void:
 		hair_picker.color = character.hair_color if character.has_hair_color() else character.hair_reference()
 		hair_picker.disabled = not hair_ok
 		hair_picker.modulate.a = 1.0 if hair_ok else 0.35
-		hair_color_label.text = hair_color_text() if character.has_hair_color() else "標準"
+		hair_color_label.text = "グラデ" if character.has_hair_gradient() else hair_color_text() if character.has_hair_color() else "標準"
+	if hair_gradient_toggle != null:
+		var gradient_on: bool = character.has_hair_gradient()
+		hair_gradient_toggle.set_pressed_no_signal(gradient_on)
+		hair_gradient_toggle.disabled = not hair_ok
+		for stop in hair_gradient_pickers.size():
+			hair_gradient_rows[stop].visible = gradient_on
+			if gradient_on: hair_gradient_pickers[stop].color = character.hair_gradient[stop]
+			hair_gradient_pickers[stop].disabled = not hair_ok
 	for swatch in hair_swatches: swatch.disabled = not hair_ok
 	for entry: Array in HAIR_ADJUSTS:
 		sliders[entry[0]].editable = hair_ok
