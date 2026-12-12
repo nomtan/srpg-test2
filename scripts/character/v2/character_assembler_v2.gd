@@ -268,6 +268,7 @@ func set_head(id: String) -> void:
 	scene.free()
 	head_mesh = mesh
 	head_id = id
+	_prepare_head_mesh(mesh)
 	_build_eyes()
 	_fit_hair()
 	_apply_neck_thin()
@@ -280,6 +281,12 @@ func set_head(id: String) -> void:
 		_apply_hair_color()
 		_apply_face_patterns()
 	head_changed.emit(id)
+
+
+## A new head mesh on the skeleton, before its shape keys are set (head_id is the new one). Nothing here; the
+## character editor's preview (preview_character.gd) evens the normals round the eyes.
+func _prepare_head_mesh(_mesh: MeshInstance3D) -> void:
+	pass
 
 
 ## Swaps the hair: its mesh moves onto the body's skeleton (bound by bone name, like the head), the old
