@@ -292,6 +292,13 @@ LOOP_VERTICES = 32
 # other heads (other necks, rescaled) need a longer adapter.
 BASE_ADAPT = .01
 HEAD_ADAPT = .025
+# The male base's neck under the cut (2026-12-12: seen from the side it looked bent at the seam). His
+# trapezius rises to z .845, 1 cm under the cut (the neck's own column runs from there up to his chin at .90,
+# but the head above the cut is the female's short neck), so the head's neck sat straight on the shoulders.
+# The shoulders around the neck are lowered (`drop` at most, no move below z0, the most at z1, none at the cut;
+# full within `reach[0]` of the neck's centre across, none beyond `reach[1]`), stretching the column under
+# the cut to ~2.5 cm like the female's.
+MALE_NECK = {'z': (.78, .842), 'drop': .014, 'reach': (.075, .14)}
 # The body's weights ease onto the Neck bone over this depth under the cut.
 BODY_NECK_EASE = .02
 # The head's weights: Neck at the loop and over the neck column, Head from HEAD_BLEND_COLUMN above the loop
@@ -1085,6 +1092,20 @@ def measure_loop(mesh, z):
     return centre, radius, rmin, rmax
 
 
+def lower_male_shoulders(mesh, neck):
+    """MALE_NECK: the shoulders around the neck lowered, the column under the cut stretched to meet them."""
+    co = vertex_co(mesh)
+    (z0, z1), cut = MALE_NECK['z'], neck['z']
+    across = np.hypot(co[:, 0] - neck['centre'][0], co[:, 1] - neck['centre'][1])
+    near = 1 - brc.smoothstep(across, *MALE_NECK['reach'])
+    z = co[:, 2]
+    rise = brc.smoothstep(z, z0, z1) * (1 - brc.smoothstep(z, z1, cut)) * (z < cut)
+    co[:, 2] -= MALE_NECK['drop'] * rise * near
+    mesh.data.vertices.foreach_set('co', co.ravel())
+    mesh.data.update()
+    print(f'{mesh.name}: shoulders around the neck lowered {MALE_NECK["drop"] * 1000:.0f} mm at z {z1}')
+
+
 def build_base():
     mesh = import_base()
     # The T-shirt painted over: bare above the shorts, as the 002 male (v2_body_paint.py).
@@ -1094,6 +1115,8 @@ def build_base():
     neck = {'z': NECK_CUT_Z, 'centre': [0.0, round(float(centre[1]), 3)], 'radius': round(float(radius), 3),
             'loop_vertices': LOOP_VERTICES}
     print(f'Neck at z {NECK_CUT_Z}: centre {np.round(centre, 4)}, radius {radius:.4f} ({rmin:.4f}-{rmax:.4f}) -> {neck}')
+    lower_male_shoulders(mesh, neck)
+    co = vertex_co(mesh)
     # The chin: the lowest point in front of the neck above the cut. The top: the skull's crown.
     front = (co[:, 1] < neck['centre'][1] - neck['radius'] - .01) & (np.abs(co[:, 0]) < .02) & (co[:, 2] > NECK_CUT_Z)
     chin = round(float(co[front, 2].min()), 3)

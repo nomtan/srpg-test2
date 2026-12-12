@@ -1,6 +1,6 @@
 {
   "standard": "character_v2",
-  "version": 2,
+  "version": 3,
   "profile": "standard",
   "part": "hair",
   "id": "hair_009",
@@ -26,18 +26,6 @@
     "skin": "s<0.42 & v>0.8, or hue 0.048-0.2 & v>0.8 (the skin is near white; the highlights, v ~0.6, are not skin)",
     "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
     "min_z": 0.0,
-    "front_y": 0.005,
-    "deep": 1.0,
-    "ear_low": 0.0,
-    "min_piece": 40,
-    "out_d": 0.0008,
-    "warp": {
-      "from": "Tripo front skin (y<0, z>0.87) onto the face base",
-      "k": 8,
-      "near": 0.008,
-      "far": 0.025
-    },
-    "push": "behind front_y only, above z 0.86 (front strands stay as Tripo made them, the sunk parts hidden by the skin)",
     "crown": {
       "crown_z": 0.975,
       "face_top": 0.965,
@@ -45,15 +33,16 @@
     },
     "far_skin": "skin-coloured faces above z 0.885 more than 4 mm outside the face base (not round the ears) are hair highlights: 3 faces",
     "grey": "s<0.2 is dark (the shirt), never hair",
-    "keep_piece": 300
+    "keep_piece": 300,
+    "kept": "the largest hair piece and pieces of keep_piece faces or more; nothing moved"
   },
   "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
   "texture": "4096 source scaled to 2048 JPEG quality 92",
-  "faces": 16460,
+  "faces": 16477,
   "bones": [
     "head"
   ],
-  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py -- 0.0008 1.0 0.005 40 0.0 0 300 0.004 0.8, hair_contour_keys.py, finalize_hair.py -- <dir> 1 0 hair_009)",
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair_asis.py -- <src> <face base> <out> 0.2407 0,0.0237,0.4859, hair_contour_keys.py, finalize_hair.py -- <dir> 1 0 hair_009)",
   "shape_keys": {
     "keys": [
       "face_length_pos",
@@ -67,5 +56,28 @@
     "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
   },
   "hair_reference": "#4f312a",
-  "placement": "face landmarks, 2026-12-10: Tripo normalises each bust (hair and shirt included) to height 1, so the head size differs per model. Scaled by the chin-to-nose-tip height on the mid-line profile and moved so its midpoint lands where hair_008's placed Tripo face has it; checked on front / side overlays with the face base"
+  "placement": "face landmarks, 2026-12-10: Tripo normalises each bust (hair and shirt included) to height 1, so the head size differs per model. Scaled by the chin-to-nose-tip height on the mid-line profile and moved so its midpoint lands where hair_008's placed Tripo face has it; checked on front / side overlays with the face base",
+  "route": "as-is (2026-12-12): the Tripo hair kept as Tripo made it (no warp onto the face, no push out of the skull, no deep cut); only the hair faces are kept (texture colour) and the whole hair is placed by one similarity map fitted to Tripo's own face",
+  "fit": {
+    "how": "p' = scale * (p - source_ear) + target_ear (the rough ear placement), then p'' = k * p' + t by ICP of Tripo's face skin (forehead to chin, cheeks; the worst 10 % trimmed) onto the face base's surface; a per-axis scale was tried and stretched the hair 1.14 tall (Tripo's face is longer)",
+    "k": 0.94608,
+    "t": [
+      0.0,
+      0.00229,
+      0.03772
+    ],
+    "residual_mm_p50_p90": [
+      1.23,
+      5.12
+    ],
+    "inflate": 1.0,
+    "inflate_centre": [
+      0.0,
+      0.02,
+      0.935
+    ],
+    "cranium_bare": 0,
+    "check": "a ray out from the head centre through each cranium vertex of the face base (above the brow, behind the ears; not the ears) meets the hair: none bare at inflate 1.0"
+  },
+  "adjust": "by hand at run time: character_assembler_v2.gd set_hair_adjust (hair_height / hair_depth / hair_size / hair_width), the editor's 髪の位置・大きさ"
 }

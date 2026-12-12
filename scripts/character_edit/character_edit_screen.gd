@@ -9,7 +9,8 @@ extends Node3D
 ## face's own length until set, none on the male) and the contour (the face base's shape
 ## keys face_length / face_width / jaw_angle, -1..1) and the ears (human / pointed: the shape key ear_pointed), and the
 ## hairstyle (assets/characters/v2/hair/<id>, unisex; the buttons are built from the folders) and its colour (presets
-## and a picker; the hair recolor of character_toon.gdshader, kept across hairstyles). Two panels: the body on the left, the face and the view on the right.
+## and a picker; the hair recolor of character_toon.gdshader, kept across hairstyles) and its fit by hand (up / down,
+## front / back, size, width: Assembler.set_hair_adjust; a new hairstyle starts at 0). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
 
@@ -88,6 +89,8 @@ const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_size", "目の大き
 const BROW_KINDS := ["brow_thickness", "brow_color"]
 ## The contour sliders (-1..1; Assembler.FACE_SHAPE_PARAMS): key, label.
 const FACE_SHAPES := [["face_length", "縦幅"], ["face_width", "横幅"], ["jaw_angle", "顎の角度"]]
+## The hair fit sliders (-1..1; Assembler.HAIR_ADJUST_PARAMS): key, label.
+const HAIR_ADJUSTS := [["hair_height", "上下"], ["hair_depth", "前後"], ["hair_size", "大きさ"], ["hair_width", "横幅"]]
 ## The ear types (Assembler.EAR_TYPES): id, label.
 const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・悪魔）"]]
 
@@ -193,7 +196,14 @@ func recipe() -> Dictionary:
 	return {"profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face,
-		"hair": character.hair_id, "hair_color": hair_color_text()}
+		"hair": character.hair_id, "hair_color": hair_color_text(), "hair_adjust": hair_adjust()}
+
+
+## The hair fit by hand: {param: -1..1} (Assembler.HAIR_ADJUST_PARAMS).
+func hair_adjust() -> Dictionary:
+	var adjust := {}
+	for entry: Array in HAIR_ADJUSTS: adjust[entry[0]] = snappedf(character.get_hair_adjust(entry[0]), 0.01)
+	return adjust
 
 
 ## DEFAULT with the face patterns' defaults (face_patterns.json "defaults").
@@ -241,6 +251,10 @@ func apply_recipe(data: Dictionary) -> void:
 	if data.has("skin_color"): _set_skin(str(data.skin_color))
 	if data.has("hair"): _set_hair(str(data.hair))
 	if data.has("hair_color"): _set_hair_color(str(data.hair_color))
+	# A recipe with a hair and no fit (an old one, randomize, reset): the hair as fitted.
+	if data.has("hair") or data.has("hair_adjust"):
+		var adjust: Dictionary = data.get("hair_adjust", {}) if data.get("hair_adjust") is Dictionary else {}
+		for entry: Array in HAIR_ADJUSTS: character.set_hair_adjust(entry[0], clampf(float(adjust.get(entry[0], 0.0)), -1.0, 1.0))
 	# The face only when the data has one (the build presets leave it as it is).
 	if data.get("face") is Dictionary:
 		for kind: Array in FACE_KINDS:
@@ -341,9 +355,10 @@ func set_ear_type(id: String) -> void:
 	_refresh()
 
 
-## Picks the hairstyle ("" none).
+## Picks the hairstyle ("" none); its fit by hand starts at 0 (each hair is fitted on its own).
 func set_hair(id: String) -> void:
 	_set_hair(id)
+	for entry: Array in HAIR_ADJUSTS: character.set_hair_adjust(entry[0], 0.0)
 	_refresh()
 
 
@@ -359,6 +374,12 @@ func set_hair_tone(html: String) -> void:
 
 func _set_hair_color(html: String) -> void:
 	character.set_hair_color(Color.html(html) if html != "" and Color.html_is_valid(html) else Color(0, 0, 0, 0))
+
+
+## The hair back to its fitted placement.
+func reset_hair_adjust() -> void:
+	for entry: Array in HAIR_ADJUSTS: character.set_hair_adjust(entry[0], 0.0)
+	_refresh()
 
 
 ## Opens or closes the eyes (to see the layout keep with the closed texture).
@@ -390,6 +411,7 @@ func set_value(key: String, value: float) -> void:
 		"lash_length": character.set_lash_length(value)
 		_:
 			if key in Assembler.FACE_SHAPE_PARAMS: character.set_face_shape(key, value)
+			elif Assembler.HAIR_ADJUST_PARAMS.has(key): character.set_hair_adjust(key, value)
 			else: character.set_body_shape(key, value)
 	_refresh()
 
@@ -644,6 +666,11 @@ func _build_ui() -> void:
 		button.button_group = hair_group
 		hairs.add_child(button)
 		hair_buttons[id] = button
+
+	hair_box.add_child(_heading("髪の位置・大きさ"))
+	for entry: Array in HAIR_ADJUSTS:
+		_slider(hair_box, entry[0], entry[1], -1.0, 1.0, 0.01)
+	hair_box.add_child(_button("位置・大きさをリセット", reset_hair_adjust))
 
 	hair_box.add_child(_heading("髪の色"))
 	var hair_tones := GridContainer.new()
@@ -914,6 +941,7 @@ func _refresh() -> void:
 		"neck_thin": character.neck_thin}
 	for shape: Array in SHAPES: values[shape[0]] = character.get_body_shape(shape[0])
 	for shape: Array in FACE_SHAPES: values[shape[0]] = character.get_face_shape(shape[0])
+	for entry: Array in HAIR_ADJUSTS: values[entry[0]] = character.get_hair_adjust(entry[0])
 	values["lash_length"] = character.get_lash_length()
 	for key: String in sliders:
 		sliders[key].value = values[key]
@@ -926,6 +954,9 @@ func _refresh() -> void:
 		hair_picker.modulate.a = 1.0 if hair_ok else 0.35
 		hair_color_label.text = hair_color_text() if character.has_hair_color() else "標準"
 	for swatch in hair_swatches: swatch.disabled = not hair_ok
+	for entry: Array in HAIR_ADJUSTS:
+		sliders[entry[0]].editable = hair_ok
+		value_labels[entry[0]].text = "%+d" % roundi(values[entry[0]] * 100.0) if hair_ok else "－"
 	var eyes_ok: bool = character.has_eyes()
 	for control in brow_controls: control.visible = character.has_brows()
 	for kind: String in eye_pickers:

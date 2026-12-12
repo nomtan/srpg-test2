@@ -57,5 +57,12 @@
     "date": "2026-12-11",
     "replaces": "the 2026-12-10 fit to assets/characters/tripo/hair/007 (scale 0.235, ear 0,0.05,0.465)",
     "why": "hair_001 (髪型1) is finished as its Tripo source looks: the face contour follows that head"
+  },
+  "neck_thickened": {
+    "tool": "tools/asset_gen/character_pipeline/thicken_face_neck.py",
+    "date": "2026-12-12",
+    "what": "the neck column between the loop and the jaw set to the loop radius 0.035 (tapering 0.004) as it shows at the default 6 heads (head weight compensated); neck_thin key unchanged",
+    "why": "on the male body (neck_thin 0) the female head's thin neck dented in under the jaw",
+    "from": "the previous human_male_001 (git history, before 2026-12-12)"
   }
 }

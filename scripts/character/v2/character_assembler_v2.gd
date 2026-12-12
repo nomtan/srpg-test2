@@ -34,6 +34,9 @@ extends "res://scripts/character/rigged_character.gd"
 ## at the sideburns and nape. Its colour: set_hair_color (character_toon.gdshader's hair recolor against the
 ## hair's normalization.json "hair_reference"; alpha 0 keeps the texture's own), kept across hair swaps; the scalp
 ## paint takes the same colour at its own brightness.
+## Its fit by hand (set_hair_adjust: HAIR_ADJUST_PARAMS, -1..1): up / down, front / back, size and width about
+## the head centre, on top of its fitted placement (the hair's binds), so a hair kept as Tripo made it
+## (hair_v2/place_hair_asis.py) can be matched to the face. Kept across hair swaps (the editor resets it).
 ##
 ## Everything rigged_character.gd does applies: the flat toon material on both parts, the forearm twist,
 ## looping idle / walk / run, play_animation.
@@ -60,6 +63,11 @@ const FACE_SHAPE_PARAMS := ["face_length", "face_width", "jaw_angle"]
 ## The ear types: id -> the weight of the face base's shape key EAR_KEY.
 const EAR_TYPES := {"human": 0.0, "pointed": 1.0}
 const EAR_KEY := "ear_pointed"
+## The hair's fit by hand (set_hair_adjust, -1..1 each): param -> its extent at 1.0 (hair model space, profile
+## units: the head is 0.134 tall). Moves: height (+ up), depth (+ forward); scales: size (all axes), width (x).
+const HAIR_ADJUST_PARAMS := {"hair_height": 0.008, "hair_depth": 0.008, "hair_size": 0.08, "hair_width": 0.08}
+## The point the hair scales about (the head centre, hair model space in Godot axes: the brow's height, 2 cm back).
+const HAIR_PIVOT := Vector3(0.0, 0.935, -0.02)
 
 signal head_changed(head_id: String)
 signal hair_changed(hair_id: String)
@@ -128,6 +136,8 @@ var _blink_wait := 0.0
 var eye_layout := {}
 ## The face contour in use (-1..1 per parameter of FACE_SHAPE_PARAMS). Kept across head swaps.
 var face_shape := {}
+## The hair's fit by hand (-1..1 per parameter of HAIR_ADJUST_PARAMS). Kept across hair and head swaps.
+var hair_adjust := {}
 ## Per eye plate: its rest placement T0 (eyes.json transform_godot) and the head bone's rest inverse.
 var _plate_rest := {}
 ## Plate meshes by face and side: the same for every character with that face (the layout moves the bind).
@@ -345,7 +355,29 @@ func _fit_hair() -> void:
 	var rest: Array = hair_mesh.get_meta("rest_binds")
 	var fit := hair_fit()
 	for bind in mini(rest.size(), hair_mesh.skin.get_bind_count()):
-		hair_mesh.skin.set_bind_pose(bind, (rest[bind] as Transform3D) * fit)
+		hair_mesh.skin.set_bind_pose(bind, (rest[bind] as Transform3D) * fit * hair_adjust_transform())
+
+
+## Sets one hair fit parameter (-1..1; HAIR_ADJUST_PARAMS).
+func set_hair_adjust(param: String, value: float) -> void:
+	if not HAIR_ADJUST_PARAMS.has(param):
+		push_warning("v2 hair adjust unknown: " + param)
+		return
+	hair_adjust[param] = clampf(value, -1.0, 1.0)
+	_fit_hair()
+
+
+func get_hair_adjust(param: String) -> float:
+	return float(hair_adjust.get(param, 0.0))
+
+
+## The hair fit by hand as a transform in hair model space (applied before the face's hair fit).
+func hair_adjust_transform() -> Transform3D:
+	var size := 1.0 + get_hair_adjust("hair_size") * HAIR_ADJUST_PARAMS.hair_size
+	var scale := Vector3(size * (1.0 + get_hair_adjust("hair_width") * HAIR_ADJUST_PARAMS.hair_width), size, size)
+	var move := Vector3(0.0, get_hair_adjust("hair_height") * HAIR_ADJUST_PARAMS.hair_height,
+		get_hair_adjust("hair_depth") * HAIR_ADJUST_PARAMS.hair_depth)
+	return Transform3D(Basis.from_scale(scale), HAIR_PIVOT + move - scale * HAIR_PIVOT)
 
 
 ## The current hair's scalp paint on the current face: {"mask": Texture2D, "color": Color}, or {} (no hair,
