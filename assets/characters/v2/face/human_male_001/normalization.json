@@ -64,5 +64,12 @@
     "what": "the neck column between the loop and the jaw set to the loop radius 0.035 (tapering 0.004) as it shows at the default 6 heads (head weight compensated); neck_thin key unchanged",
     "why": "on the male body (neck_thin 0) the female head's thin neck dented in under the jaw",
     "from": "the previous human_male_001 (git history, before 2026-12-12)"
+  },
+  "profile_fitted": {
+    "tool": "tools/asset_gen/character_pipeline/profile_face.py",
+    "date": "2026-12-12",
+    "what": "the side profile (forehead, nose, mouth, chin) moved forward / back (y only) onto a reference line traced off a side view of a male head (placed by the brow, z 0.9425, and the chin's underside, z 0.866): the nose longer (up to 0.0083) with its tip higher, the upper lip forward and the mouth set back under it, the chin forward; the eyes, cranium, back of the head, jaw's underside, neck, skeleton, skin and UV unchanged; every shape key takes the same move",
+    "residual": "within 0.0015 of the line between z 0.869 and 0.958",
+    "from": "the previous human_male_001 (git history, before this fit)"
   }
 }
