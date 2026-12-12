@@ -365,7 +365,19 @@ FEMALE = {'neck_lift': (.80, .843), 'lift': NECK_CUT_Z - .843,
           'pinky': {'root': .41, 'scale': .72, 'y': (.046, .054)},
           'pinky_y': .031,
           'thumb': {'shift': .012, 'y': (-.008, -.016), 'from': (.35, .365)},
-          'neck': (0, .02), 'adapt': .03}
+          'neck': (0, .02), 'adapt': .03,
+          'armpit': {'lowered': 1.2, 'width': .04, 'torso': (.07, .105), 'reach': .2, 'depth': .08}}
+# Her armpit (2026-12-13). brc.skin's distance weights left the arm's root half on Arm and half on Shoulder /
+# UpperChest from |x| .09 to .13 all round the arm; in the clips only Arm lowers the arm (66 degrees in idle), so
+# those vertices were blended halfway between the level T-pose and the lowered arm: the armpit folded into a
+# crumpled web front and back, and the top of the shoulder showed a ring-shaped crease. `armpit_weights`
+# rebuilds the Arm share of the arm's root from the signed distance to the plane through the shoulder joint
+# (Arm's head) halfway between the level arm and the arm lowered by `lowered` (rad, about the clips' 1.16-1.3),
+# easing from the torso to Arm within `width` of it, the way a hinge is weighted: the underarm turns to Arm
+# close to the hollow and swings in with the arm, the top of the shoulder only past the joint, so it rounds
+# over. The plane runs on down and in under the armpit, so the share also fades out toward the torso's edge
+# (`torso`, |x|: the torso is at most .08 wide below the armpit at z .745). Only the arm's root changes
+# (|x| < `reach`, inside the elbow, and down to `depth` under the joint); the forearm's and hand's weights stay.
 # Her head, cut from the unfitted source like the 1D heads (`source`: not a tripo/characters file), is the
 # female face base (`face`: written to face/<id> with its eye cavities).
 HEADS[FEMALE_ID] = {'source': FEMALE_SOURCE, 'cut': .843, 'chin': .853, 'neck': (0, .02), 'face': FEMALE_FACE}
@@ -1286,6 +1298,39 @@ def fit_female(mesh):
           f'arm shifted {FEMALE["arm_y"]}')
 
 
+def armpit_weights(mesh, armpit):
+    """Her arm's root re-weighted between the torso and Arm (see FEMALE['armpit'])."""
+    names = deform_names()
+    w = read_weights(mesh, names)
+    co = vertex_co(mesh)
+    across = np.abs(co[:, 0])
+    for side, sign in (('Left', 1), ('Right', -1)):
+        arm = names.index(side + 'Arm')
+        lower = [names.index(n) for n in names if n.startswith(side) and n.replace(side, '').startswith(('ForeArm', 'Hand', 'Fingers', 'Thumb', 'Pinky'))]
+        pivot = np.array(STANDARD_BONES['LeftArm'][0])
+        # The signed distance from the plane through the shoulder joint halfway between the level and the
+        # lowered arm (its normal: the arm's direction turned down by half the lowering).
+        half = armpit['lowered'] / 2
+        plane = (across - pivot[0]) * math.cos(half) - (co[:, 2] - pivot[2]) * math.sin(half)
+        share = brc.smoothstep(plane, -armpit['width'], armpit['width']) * brc.smoothstep(across, *armpit['torso'])
+        mine = (co[:, 0] * sign > 0) & (across < armpit['reach']) & (co[:, 2] > pivot[2] - armpit['depth'])
+        rest = 1 - w[:, lower].sum(1)
+        torso = w.copy()
+        torso[:, lower] = 0
+        torso[:, arm] = 0
+        mass = torso.sum(1, keepdims=True)
+        # A vertex all on Arm so far takes its torso part from Shoulder.
+        torso[mass[:, 0] < 1e-6, names.index(side + 'Shoulder')] = 1
+        torso /= np.maximum(torso.sum(1, keepdims=True), 1e-9)
+        new = w.copy()
+        new[:, [k for k in range(len(names)) if k not in lower]] = 0
+        new += torso * ((1 - share) * rest)[:, None]
+        new[:, arm] += share * rest
+        w[mine] = new[mine]
+        print(f'{mesh.name}: {side} armpit re-weighted, {int(mine.sum())} vertices')
+    write_weights(mesh, names, w)
+
+
 def build_female(profile):
     """The female base body: fitted, skinned and animated exactly as the male base, cut at the profile's
     neck. Her head is a head part like the 1D heads (HEADS[FEMALE_ID])."""
@@ -1297,6 +1342,7 @@ def build_female(profile):
     rig = standard_rig()
     spec = dict(STANDARD_SPEC, hands=dict(STANDARD_HANDS, pinky_y=FEMALE['pinky_y']))
     feet = brc.skin(mesh, rig, spec)
+    armpit_weights(mesh, FEMALE['armpit'])
     bake_fists(rig, mesh)
     clips = clips_001('female')
     brc.create_animations(rig, mesh, feet, clips)
