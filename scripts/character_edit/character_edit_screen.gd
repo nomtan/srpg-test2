@@ -31,9 +31,7 @@ const SEXES := [
 ## its head human_<sex>_<id>; the two sexes of one set share the profile's neck (001 also the skeleton).
 const BASES := [
 	["001", "001", "standard"],
-	["002", "002（Tripo）", "standard_v2"],
 ]
-## The hair parts are fitted to the 001 face bases (the 002 ones are not refitted yet).
 const DEFAULT_BASE := "001"
 ## name, head ratio, height scale, {shape: value}
 const PRESETS := [

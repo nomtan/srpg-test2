@@ -43,7 +43,7 @@ extends "res://scripts/character/rigged_character.gd"
 
 const HeadScaleModifier := preload("res://scripts/character/v2/head_scale_modifier.gd")
 const PROFILE_PATH := "res://assets/characters/v2/profiles/standard.json"
-## Profiles by id (profiles/<id>.json): a body names its own in normalization.json "profile" (002: standard_v2).
+## Profiles by id (profiles/<id>.json): a body names its own in normalization.json "profile".
 const PROFILE_DIR := "res://assets/characters/v2/profiles"
 const FACE_DIR := "res://assets/characters/v2/face"
 const HEAD_DIR := "res://assets/characters/v2/head"
@@ -341,15 +341,9 @@ func set_hair(id: String) -> void:
 
 
 ## The current face's hair fit (its normalization.json "hair_fit": the hair parts are fitted to human_female_001,
-## other skulls map them onto theirs), in hair model space; identity on a face without one. A hair's own fit for
-## this face (its normalization.json "face_fits".faces[face id], hair_v2/hair_face_fits.py: hair_001 on the 002
-## faces, whose face is its Tripo head) comes first.
+## other skulls map them onto theirs), in hair model space; identity on a face without one.
 func hair_fit() -> Transform3D:
 	if head_id == "" or not is_face(head_id): return Transform3D.IDENTITY
-	if hair_id != "":
-		var hair: Variant = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/normalization.json" % [HAIR_DIR, hair_id]))
-		var own: Variant = hair.get("face_fits", {}).get("faces", {}).get(head_id) if hair is Dictionary else null
-		if own is Dictionary and own.has("transform_godot"): return _transform_from(own["transform_godot"])
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(head_folder(head_id) + "/normalization.json"))
 	var fit: Variant = data.get("hair_fit") if data is Dictionary else null
 	if not (fit is Dictionary and fit.has("transform_godot")): return Transform3D.IDENTITY

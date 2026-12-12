@@ -207,10 +207,77 @@ def _taper(p, centre, radii, arc):
     return 1 - smoothstep(u, .7, 1.05)
 
 
-def ear_texel_colour(p3, n3, skin, original, w):
+# A drawn ear picture instead of the lines (`paint_ears(..., picture=EarPicture(path))`): the picture is the left
+# ear seen from the side (the face toward the left, up up), the ear light skin on dark hair. Its ear box
+# PIC_BOX (columns, rows: the front edge, the back edge, the top, the lobe's foot) is laid onto the ear's
+# side-view box PIC_EAR (y front, y back, z top, z foot; the source head, before any move) and projected along x
+# onto both ears (the right ear's mirror image is the same in y, z). The picture's own skin (PIC_SKIN, the median
+# of its lightest texels) is tinted onto the face's skin; its hair (the dark texels joined to the picture's edge)
+# becomes skin.
+PIC_BOX = (40, 248, 89, 370)
+PIC_EAR = (.0212, .0433, .9417, .8985)
+PIC_LIGHT = .6               # red above this: the ear's skin (the hair is darker)
+PIC_OUTWARD = (-.15, .15)     # the picture shows where the surface looks out of the head by this
+
+
+class EarPicture:
+    def __init__(self, path, box=PIC_BOX, ear=PIC_EAR):
+        import bpy
+        img = bpy.data.images.load(path, check_existing=False)
+        w, h = img.size
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        bpy.data.images.remove(img)
+        self.rgb = px.reshape(h, w, 4)[::-1, :, :3].copy()    # row 0 at the top, as the picture is drawn
+        light = self.rgb[..., 0] > PIC_LIGHT
+        hair = np.zeros(light.shape, bool)
+        hair[0] = hair[-1] = True
+        hair[:, 0] = hair[:, -1] = True
+        hair &= ~light
+        while True:
+            g = hair.copy()
+            g[1:] |= hair[:-1]; g[:-1] |= hair[1:]; g[:, 1:] |= hair[:, :-1]; g[:, :-1] |= hair[:, 1:]
+            g &= ~light
+            if (g == hair).all():
+                break
+            hair = g
+        self.ear = ~hair
+        bright = self.rgb[self.ear & light]
+        self.skin = np.median(bright[bright.sum(1) > np.percentile(bright.sum(1), 50)], 0)
+        self.rgb[hair] = self.skin          # no hair colour bleeds in at the ear's edge
+        self.box, self.ear_box = box, ear
+
+    def sample(self, yz):
+        """Colour (tinted onto skin 1.0) and ear mask (0..1) at side-view points yz."""
+        c0, c1, r0, r1 = self.box
+        y0, y1, z0, z1 = self.ear_box
+        col = c0 + (yz[:, 0] - y0) / (y1 - y0) * (c1 - c0)
+        row = r0 + (yz[:, 1] - z0) / (z1 - z0) * (r1 - r0)
+        h, w = self.ear.shape
+        col = np.clip(col, 0, w - 1.001); row = np.clip(row, 0, h - 1.001)
+        ci, ri = col.astype(int), row.astype(int)
+        fc, fr = (col - ci)[:, None], (row - ri)[:, None]
+
+        def bil(a):
+            a = a.reshape(h, w, -1)
+            return (a[ri, ci] * (1 - fc) * (1 - fr) + a[ri, ci + 1] * fc * (1 - fr)
+                    + a[ri + 1, ci] * (1 - fc) * fr + a[ri + 1, ci + 1] * fc * fr)
+        return bil(self.rgb) / self.skin[None], bil(self.ear.astype(np.float32))[:, 0]
+
+
+def ear_texel_colour(p3, n3, skin, original, w, picture=None):
     """The repainted colour of ear texels: p3 / n3 their positions / normals (model space), original their old
     colour, w their ear weight. Returns the new colour."""
     yz = np.stack((p3[:, 1], p3[:, 2]), -1)
+    if picture is not None:
+        # the picture where the ear looks out of the head (+x on the left), the skin elsewhere
+        out = smoothstep(n3[:, 0] * np.sign(p3[:, 0]), *PIC_OUTWARD)
+        tint, inside = picture.sample(yz)
+        colour = np.clip(tint * skin[None], 0, 1)
+        k = (out * inside)[:, None]
+        colour = skin[None] * (1 - k) + colour * k
+        blend = smoothstep(w, .05, .6)[:, None]
+        return original * (1 - blend) + colour * blend
     facing = np.sign(p3[:, 0])[:, None] * FACING[None] * np.array((1, 0, 0))[None] + FACING[None] * np.array((0, 1, 1))[None]
     outward = smoothstep(np.sum(n3 * facing, axis=1), *OUTWARD)
     helix_radii = EAR_RADII * HELIX_SCALE
@@ -241,8 +308,9 @@ def _triangles(obj, co):
     return tris
 
 
-def paint_ears(obj, image=None):
-    """Repaints the ears on the face's base texture (materials[0]'s image, or `image`), in place."""
+def paint_ears(obj, image=None, picture=None):
+    """Repaints the ears on the face's base texture (materials[0]'s image, or `image`), in place: the drawn lines,
+    or `picture` (an EarPicture) in their place."""
     w, co = mesh_ear_weights(obj)
     _, m = _world(obj)
     normals = np.array([v.normal[:] for v in obj.data.vertices]) @ m[:3, :3].T
@@ -324,7 +392,7 @@ def paint_ears(obj, image=None):
     ty, tx = np.nonzero(ear_mask)
     n = ear_n[ty, tx]
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-    pixels[ty, tx, :3] = ear_texel_colour(ear_p[ty, tx], n, skin, pixels[ty, tx, :3], ear_w[ty, tx])
+    pixels[ty, tx, :3] = ear_texel_colour(ear_p[ty, tx], n, skin, pixels[ty, tx, :3], ear_w[ty, tx], picture)
     # The gutter round the islands painted here (texels no triangle covers, sampled by filtering): the
     # nearest painted colour, a few texels out.
     full = ear_mask | (around > 0)
