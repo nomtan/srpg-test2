@@ -4,6 +4,8 @@ its ears re-painted (2026-12-10: assets/characters/tripo/hair/007, its face cont
 Usage: blender -b -P face_from_tripo.py -- <face base model.glb (the original)> <tripo model.glb> <scale> <sx,sy,sz> <out dir> [preview 0/1]
   007: blender -b -P face_from_tripo.py -- <git HEAD human_male_001/model.glb> assets/characters/tripo/hair/007/model.glb
        0.235 0,0.05,0.465 assets/characters/v2/face/human_male_001
+  001-test (2026-12-11, in use: hair_001's head): ... assets/characters/tripo/hair/001-test/model.glb 0.2257 0,0.06,0.49
+       assets/characters/v2/face/human_male_001
 Always start from the original face base (git history), not from an earlier output.
 
 The Tripo head is placed as the hair parts are (p' = scale * (p - source_ear) + target_ear, hair_v2/place_hair.py).

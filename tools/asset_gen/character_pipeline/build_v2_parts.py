@@ -48,6 +48,7 @@ sys.dont_write_bytecode = True  # leave the tracked __pycache__ alone
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_enemy as be  # noqa: E402
 import build_rigged_character as brc  # noqa: E402
+import v2_body_paint  # noqa: E402
 import v2_ears  # noqa: E402
 import v2_eyes  # noqa: E402
 
@@ -244,7 +245,9 @@ def natural_gait(style):
             adduct = sign * style['adduct']
             pose[side + 'UpLeg'] = (-hip - pitch, adduct - roll, 0)
             pose[side + 'Leg'] = (knee, 0, 0)
-            pose[side + 'Foot'] = (-ankle, -adduct, 0)
+            # toe_in: the foot turned about the shin toward the centre line (+ in), for bodies whose feet
+            # splay out in their rest pose.
+            pose[side + 'Foot'] = (-ankle, -adduct, -sign * style.get('toe_in', 0.0))
             pose[side + 'Toe'] = (-toe, 0, 0)
         # Each arm swings with the opposite leg, bending more on the forward swing.
         swing = style['arm'] * c
@@ -265,6 +268,18 @@ CLIPS = [
     ('walk', 32, natural_gait(NATURAL_WALK), None),
     ('run', 21, natural_gait(NATURAL_RUN), brc.flight(NATURAL_RUN)),
 ]
+# The 001 bodies' feet splay out in their rest pose (male ~16 degrees, female ~5; the 002 bodies' ~3), so they
+# walked with the toes turned out: their walk / run turn the feet in by TOE_IN per body, which brings the
+# planted foot to ~0-5 degrees as the 002 bodies' (2026-12-12). CLIPS (the 002 set's) stays.
+TOE_IN = {'male': math.radians(16), 'female': math.radians(8)}
+
+
+def clips_001(sex):
+    return [
+        brc.CLIPS[0],
+        ('walk', 32, natural_gait(dict(NATURAL_WALK, toe_in=TOE_IN[sex])), None),
+        ('run', 21, natural_gait(dict(NATURAL_RUN, toe_in=TOE_IN[sex])), brc.flight(NATURAL_RUN)),
+    ]
 
 
 # --- The neck connection --------------------------------------------------------------------------
@@ -741,9 +756,29 @@ BODY_SHAPES = {
 # bulky also pushes the belly forward: this much more in front of the torso's axis (Hips / Spine / Chest).
 BULKY_BELLY = .02
 BODY_SHAPE_NECK_FADE = (.005, .04)
+# The 001 bodies take the 002 bodies' two fixes (build_v2_base002.py HAND_SHAPES / LEG_AXIS, the same values;
+# 2026-12-12): at bulky / muscle the wrist stayed thin under the thicker forearm, and the thighs grew in toward
+# each other round a crotch that stayed put, so they met below it and left a see-through gap under the crotch.
+#   - the hands thicken with the forearms (HAND_SHAPES_001),
+#   - below the hip joint (LEG_HIP_Z) the Hips weight is read as the side's UpLeg's for the shape keys (fully
+#     LEG_AXIS[0] under the joint, none LEG_AXIS[1] over it, eased in across the middle over LEG_AXIS_MID of |x|),
+#     so the crotch and the shorts' legs move out from their thigh's axis with the thighs.
+HAND_SHAPES_001 = {
+    'slim': {'Hand': -.002, 'Fingers1': -.001, 'Fingers2': -.001, 'Thumb1': -.001, 'Thumb2': -.001, 'Pinky': -.001},
+    'bulky': {'Hand': .005, 'Fingers1': .003, 'Fingers2': .003, 'Thumb1': .003, 'Thumb2': .002, 'Pinky': .003},
+    'muscle': {'Hand': .005, 'Fingers1': .003, 'Fingers2': .003, 'Thumb1': .003, 'Thumb2': .002, 'Pinky': .003},
+}
+# The hip height the leg axis is counted from, per body: the female's crotch sits ~1.5 cm higher (z .49 against
+# .475), so hers is higher too (.50; at .47 her inner thighs just under the crotch stayed half on the pelvis's axis).
+LEG_HIP_Z = {'male': .47, 'female': .50}
+LEG_AXIS = (-.05, .02)
+# The 001 crotch is narrower than 002's (the inner thighs within |x| .01-.015 just under it): eased over the 002
+# bodies' .025 those vertices stayed half on the pelvis's axis and moved out, away from the midline, opening a
+# small gap under the crotch; over .008 they go with their thigh.
+LEG_AXIS_MID = .008
 
 
-def body_shape_keys(obj, neck, loop):
+def body_shape_keys(obj, neck, loop, sex='male'):
     """The shape keys move each vertex outward from its bones' axis (the skin-weighted closest points on
     the bone segments), not along its own normal: a hem folded over the skin and the skin under it then
     move the same way and keep their order (along the normals the sleeve, shirt and shorts hems frayed
@@ -751,6 +786,13 @@ def body_shape_keys(obj, neck, loop):
     names = deform_names()
     w = read_weights(obj, names)
     co = vertex_co(obj)
+    to_leg = (1 - brc.smoothstep(co[:, 2] - LEG_HIP_Z[sex], *LEG_AXIS)) * brc.smoothstep(np.abs(co[:, 0]), 0, LEG_AXIS_MID)
+    hips = names.index('Hips')
+    moved = w[:, hips] * to_leg
+    for side, sign in (('Left', 1), ('Right', -1)):
+        mine = co[:, 0] * sign > 0
+        w[mine, names.index(side + 'UpLeg')] += moved[mine]
+    w[:, hips] -= moved
     axis = np.zeros_like(co)
     for k, name in enumerate(names):
         if not w[:, k].any():
@@ -771,6 +813,7 @@ def body_shape_keys(obj, neck, loop):
     fade = brc.smoothstep(neck['z'] - co[:, 2], *BODY_SHAPE_NECK_FADE)
     obj.shape_key_add(name='Basis', from_mix=False)
     for key, amounts in BODY_SHAPES.items():
+        amounts = dict(amounts, **HAND_SHAPES_001.get(key, {}))
         per_bone = np.zeros(len(names))
         for k, name in enumerate(names):
             part = name[4:] if name.startswith('Left') else name[5:] if name.startswith('Right') else name
@@ -1034,6 +1077,8 @@ def measure_loop(mesh, z):
 
 def build_base():
     mesh = import_base()
+    # The T-shirt painted over: bare above the shorts, as the 002 male (v2_body_paint.py).
+    v2_body_paint.paint_top(mesh, 'male')
     co = vertex_co(mesh)
     centre, radius, rmin, rmax = measure_loop(mesh, NECK_CUT_Z)
     neck = {'z': NECK_CUT_Z, 'centre': [0.0, round(float(centre[1]), 3)], 'radius': round(float(radius), 3),
@@ -1049,8 +1094,9 @@ def build_base():
     rig = standard_rig()
     feet = brc.skin(mesh, rig, STANDARD_SPEC)
     bake_fists(rig, mesh)
-    brc.create_animations(rig, mesh, feet, CLIPS)
-    rig['looping_clips'] = [name for name, *_ in CLIPS]
+    clips = clips_001('male')
+    brc.create_animations(rig, mesh, feet, clips)
+    rig['looping_clips'] = [name for name, *_ in clips]
 
     # The head above the cut is not a part: the male face base is cut from the female body (HEADS[MALE_FACE]).
     body = cut_part(mesh, NECK_CUT_Z, 'below', 'Body')
@@ -1063,8 +1109,8 @@ def build_base():
 
     rename_bones(rig)
     rig.data.name = 'standard_v1'
-    export_glb(OUT / 'rigs/standard_v1.glb', rig, mesh, True)
-    export_glb(OUT / f'body/{BASE_ID}/model.glb', rig, body, True)
+    export_glb(OUT / 'rigs/standard_v1.glb', rig, mesh, True, image_format='JPEG')
+    export_glb(OUT / f'body/{BASE_ID}/model.glb', rig, body, True, image_format='JPEG')
 
     profile = {
         'id': PROFILE_ID, 'version': PROFILE_VERSION, 'standard': STANDARD,
@@ -1081,7 +1127,7 @@ def build_base():
         'head_weights': {'blend': list(HEAD_BLEND_COLUMN), 'radial': list(HEAD_RADIAL),
                          'neck_column': {'span': NECK_COLUMN_SPAN, 'out': list(NECK_COLUMN_OUT)}},
         'head_ratio_formula': 'head_scale = body_chin_z / ((head_ratio - 1) * head_reference.height)',
-        'clips': [name for name, *_ in CLIPS],
+        'clips': [name for name, *_ in clips],
         'body_shapes': list(BODY_SHAPES),
         'neck_thin': {'shape_key': 'neck_thin', 'radius': NECK_THIN_RADIUS, 'reach': NECK_THIN_REACH,
                       'note': 'on every body and head; the head takes the body value so the seam stays shared'},
@@ -1213,23 +1259,26 @@ def build_female(profile):
     neck = profile['neck_cut']
     mesh = import_base(FEMALE_SOURCE, FEMALE_ID)
     fit_female(mesh)
+    # The T-shirt painted over: a sports bra over bare skin, as the 002 female (v2_body_paint.py).
+    v2_body_paint.paint_top(mesh, 'female')
     rig = standard_rig()
     spec = dict(STANDARD_SPEC, hands=dict(STANDARD_HANDS, pinky_y=FEMALE['pinky_y']))
     feet = brc.skin(mesh, rig, spec)
     bake_fists(rig, mesh)
-    brc.create_animations(rig, mesh, feet, CLIPS)
-    rig['looping_clips'] = [name for name, *_ in CLIPS]
+    clips = clips_001('female')
+    brc.create_animations(rig, mesh, feet, clips)
+    rig['looping_clips'] = [name for name, *_ in clips]
 
     body = cut_part(mesh, neck['z'], 'below', 'Body')
     loop = snap_neck(body, neck['z'], neck, FEMALE['neck'], FEMALE['adapt'])
     body_weights(body, neck, loop)
     seam_normals(body, neck, loop)
-    body_shape_keys(body, neck, loop)
+    body_shape_keys(body, neck, loop, 'female')
     neck_thin_key(body, neck, loop, NECK_THIN_REACH['body'])
     skin_to(body, rig)
     rename_bones(rig)
     rig.data.name = 'standard_v1'
-    export_glb(OUT / f'body/{FEMALE_ID}/model.glb', rig, body, True)
+    export_glb(OUT / f'body/{FEMALE_ID}/model.glb', rig, body, True, image_format='JPEG')
     write_json(OUT / f'body/{FEMALE_ID}/normalization.json',
                normalization('body', FEMALE_ID, FEMALE_SOURCE, neck, 1.0, [0.0, 0.0, 0.0],
                              {'sex': 'female', 'neck_thin_default': 1.0,

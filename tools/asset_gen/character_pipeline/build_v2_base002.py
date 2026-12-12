@@ -574,6 +574,20 @@ PAINT_ABOVE_CHIN = (.003, .006)
 PAINT_EYE = (1.25, 1.6)
 PAINT_BELOW_EYES = (.008, .002)
 PAINT_MATERIAL = 'skin_cel'
+# The jaw line (2026-12-11, hair_001 / 髪型1's finished look: face.glb draws a dark line along its jaw). face.glb's
+# own chin stroke is dropped (PAINT_ABOVE_CHIN: it lands on the jaw's underside here), so the jaw's rim as the front
+# view sees it is inked instead: per column within |x| JAW_SIDES[1], from JAW_FROM above the chin downwards, the
+# first pixel below which the frontmost surface steps back by over JAW_STEP (the face over the neck). The texels on
+# the frontmost surface from JAW_BELOW under that rim to JAW_WIDTH (full, none) above it, as the front view sees
+# them, take JAW_INK of PAINT_INK (seen from the front the rim itself is edge-on: the band lies on the face's front,
+# as face.glb paints it), fading out towards the ears over JAW_SIDES.
+JAW_FROM = .035
+JAW_STEP = .004
+JAW_WIDTH = (.0007, .0013)
+JAW_BELOW = .0003
+JAW_REACH = (.0016, .0026)   # and within this of the rim (y, z): where the jaw's side turns away the band stays thin
+JAW_SIDES = (.034, .044)
+JAW_INK = .85
 
 
 def _smart_uv(obj):
@@ -722,6 +736,35 @@ def _sample(image, uv):
             + (image[y1, x0] * (1 - fx) + image[y1, x1] * fx) * fy)
 
 
+def _jaw_line(points, seen, front, lo, hi, res, chin):
+    """JAW_INK along the jaw's rim seen from the front (front: the head's frontmost y per pixel, row 0 at the
+    bottom), per texel point (seen: on the frontmost surface)."""
+    cell = (hi - lo) / res
+    top = min(int((chin + JAW_FROM - lo[1]) / cell[1]), res - 1)
+    rim = np.full(res, np.nan)
+    rim_y = np.full(res, np.nan)
+    for gx in range(res):
+        if abs(lo[0] + (gx + .5) * cell[0]) > JAW_SIDES[1]:
+            continue
+        column = front[:, gx]
+        for r in range(top, 0, -1):
+            if np.isfinite(column[r]) and (not np.isfinite(column[r - 1]) or column[r - 1] - column[r] > JAW_STEP):
+                rim[gx] = lo[1] + r * cell[1]  # the rim pixel's lower edge
+                rim_y[gx] = column[r]
+                break
+    gx = np.clip(((points[:, 0] - lo[0]) / cell[0] - .5).round().astype(int), 0, res - 1)
+    above = points[:, 2] - rim[gx]
+    ok = seen & np.isfinite(above) & (above > -JAW_BELOW)
+    reach = np.hypot(np.nan_to_num(above), points[:, 1] - np.nan_to_num(rim_y[gx]))
+    ink = np.where(ok, JAW_INK * (1 - _smoothstep(np.nan_to_num(above), *JAW_WIDTH))
+                   * (1 - _smoothstep(reach, *JAW_REACH))
+                   * (1 - _smoothstep(np.abs(points[:, 0]), *JAW_SIDES)), 0.0)
+    found = rim[np.isfinite(rim)]
+    print(f'Jaw line: {len(found)} rim columns (z {found.min():.4f}..{found.max():.4f}), '
+          f'{int((ink > .5).sum())} texels inked')
+    return ink
+
+
 def paint_face(head, fit, frames, opening, neck_z_cut, chin):
     """face.glb's line art (its dark strokes: the nose, the mouth, the chin) seen from the front, projected from
     the front onto the head's front surface, in PAINT_INK over SKIN; the rest of the head plain SKIN."""
@@ -765,6 +808,7 @@ def paint_face(head, fit, frames, opening, neck_z_cut, chin):
     # face.glb's chin line falls on the jaw's underside here (the cel shadow draws that edge): from the chin up only.
     weight *= _smoothstep(points[:, 2] - chin, *PAINT_ABOVE_CHIN)
     weight *= _smoothstep(eye_z - points[:, 2], PAINT_BELOW_EYES[1], PAINT_BELOW_EYES[0])
+    weight = np.maximum(weight, _jaw_line(points, seen, front, lo, hi, res, chin))
     for frame in frames.values():
         u, v, w = frame.local(points)
         r = np.hypot(u / opening['a'], v / opening['b'])

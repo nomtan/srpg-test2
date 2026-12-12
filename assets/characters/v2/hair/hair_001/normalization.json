@@ -66,5 +66,79 @@
     "from": "the face base's keys: each hair vertex moves by the inverse-distance-squared mean of its 8 nearest base vertices' moves",
     "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
   },
-  "hair_reference": "#4a2920"
+  "hair_reference": "#4a2920",
+  "face_fits": {
+    "why": "the 002 face bases' face is this hair's Tripo head (face.glb): the hair sits on them as on that head, uniformly scaled, not stretched by the face's skull fit (hair_fit)",
+    "face_glb": "assets/characters/tripo/base/standard_male/002/face.glb",
+    "face_glb_sha256": "0d477702af650594233b9d92e168b1a038c7fd659512b36b28ebcaeffc671ce5",
+    "face_glb_to_source": {
+      "source": "assets/characters/tripo/hair/001-test/model.glb",
+      "scale": 1.0234245,
+      "offset": [
+        -0.0025924,
+        0.0,
+        0.0348844
+      ]
+    },
+    "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_face_fits.py",
+    "faces": {
+      "human_male_002": {
+        "scale": 0.907411,
+        "note": "hair model space -> the face's (its head bone at the hair's): v' = scale * v + origin; godot: the same as a transform, put into the hair's skin binds (bind * T), in place of the face's hair_fit",
+        "head_shift": [
+          -0.0,
+          -0.004,
+          -0.0043
+        ],
+        "transform_blender": {
+          "origin": [
+            0.0,
+            -0.015049,
+            0.086016
+          ],
+          "columns": [
+            [
+              0.907411,
+              0,
+              0
+            ],
+            [
+              0,
+              0.907411,
+              0
+            ],
+            [
+              0,
+              0,
+              0.907411
+            ]
+          ]
+        },
+        "transform_godot": {
+          "origin": [
+            0.0,
+            0.086016,
+            0.015049
+          ],
+          "columns": [
+            [
+              0.907411,
+              0,
+              0
+            ],
+            [
+              0,
+              0.907411,
+              0
+            ],
+            [
+              0,
+              0,
+              0.907411
+            ]
+          ]
+        }
+      }
+    }
+  }
 }

@@ -36,14 +36,14 @@
   "height": 0.134,
   "sex": "male",
   "tripo_face": {
-    "source": "assets/characters/tripo/hair/007/model.glb",
-    "source_sha256": "c7defd617c7c8dc3bfb1cd1b655333ab3ce582cfcc3d1cf303f5f061c15b0a78",
+    "source": "assets/characters/tripo/hair/001-test/model.glb",
+    "source_sha256": "6eab6dfca0091333754b33cf5d448e5674dc91f2e257184ff210576e1f5e1621",
     "placement": {
-      "scale": 0.235,
+      "scale": 0.2257,
       "source_ear": [
         0,
-        0.05,
-        0.465
+        0.06,
+        0.49
       ],
       "target_ear": [
         0.0,
@@ -51,9 +51,11 @@
         0.918
       ]
     },
-    "what": "the lower face (jaw, cheeks, chin) moved onto the Tripo head's skin, max 0.012; the ears affine-fitted to its ears and painted with its ear paint; the eye region, cranium, back of the head, neck loop, nose / mouth paint, skeleton, skin and UV unchanged",
+    "what": "the lower face (jaw, cheeks, chin) moved onto the Tripo head's skin, max 0.0094; the ears affine-fitted to its ears and painted with its ear paint; the eye region, cranium, back of the head, neck loop, nose / mouth paint, skeleton, skin and UV unchanged",
     "from": "the previous human_male_001 (git history, before 2026-12-10)",
     "tool": "tools/asset_gen/character_pipeline/face_from_tripo.py",
-    "date": "2026-12-10"
+    "date": "2026-12-11",
+    "replaces": "the 2026-12-10 fit to assets/characters/tripo/hair/007 (scale 0.235, ear 0,0.05,0.465)",
+    "why": "hair_001 (髪型1) is finished as its Tripo source looks: the face contour follows that head"
   }
 }
