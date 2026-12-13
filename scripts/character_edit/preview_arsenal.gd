@@ -1,5 +1,9 @@
 extends SkeletonModifier3D
-## Preview-only animation layer. All positions are in the standard 001 rig's space.
+## Weapon animation layer for the character edit preview and for the in-game staff (SwordCombat "staff").
+## Positions are authored in the standard 001 rig's space; another mixamo rig (the Tripo roster) takes them
+## scaled by its hip height and moved to its hips (unit, origin), so standard 001 itself is unchanged.
+## Set auto_return off when the owner plays the clips itself (the game): the layer then follows the
+## AnimationPlayer's current clip and leaves what plays after an attack to the owner.
 const Prop := preload("res://scripts/character_edit/fantasy_prop.gd")
 const Clips := preload("res://scripts/character_edit/attack_clips.gd")
 const Effects := preload("res://scripts/character_edit/preview_attack_fx.gd")
@@ -28,17 +32,30 @@ var counter := 0.0
 var guard := 0.0
 var sway := 0.0
 var breath := 0.0
+## Standard-001 lengths to this rig's, and the rig point under standard 001's hips.
+var unit := 1.0
+var origin := Vector3.ZERO
+var rest_hips := Vector3(0,0.49,0)
+var auto_return := true
+const STANDARD_HIPS := 0.49
 
 
-func setup(ap: AnimationPlayer, female_rig: bool) -> void:
+## fit: another rig than standard 001 (male or female), which takes the authored positions scaled to it.
+func setup(ap: AnimationPlayer, female_rig: bool, fit := false) -> void:
 	female = female_rig
+	var rig := get_skeleton()
+	rest_hips = rig.get_bone_global_rest(rig.find_bone("mixamorig_Hips")).origin
+	if fit:
+		unit = rest_hips.y/STANDARD_HIPS
+		origin = Vector3(rest_hips.x,0,rest_hips.z)
+	else:
+		rest_hips = Vector3(0,STANDARD_HIPS,0)
 	light = OmniLight3D.new()
 	light.visible = false
-	light.omni_range = 1.35
+	light.omni_range = 1.35*unit
 	light.shadow_enabled = false
 	get_skeleton().add_child(light)
 	player = ap
-	Clips.install(player,get_skeleton())
 	player.animation_finished.connect(_finished)
 
 
@@ -53,10 +70,14 @@ func equip(kind: String) -> void:
 	ribbons.clear()
 	weapon = kind
 	if kind.is_empty(): return
+	# The kind's clips only go on once it is equipped (see Clips.install).
+	Clips.install(player,get_skeleton(),kind)
 	for i in (2 if kind == "dual" else 1):
 		var prop := Prop.new()
 		get_skeleton().add_child(prop)
 		prop.build(kind)
+		prop.unit = unit
+		prop.ground = origin
 		props.append(prop)
 		var trail := MeshInstance3D.new()
 		get_skeleton().add_child(trail)
@@ -89,11 +110,37 @@ func cancel() -> void:
 	impact = 0.0
 	for fx in effects: fx.reset()
 	attack = -1
-	player.play(previous if previous in ["idle","walk","run","t_pose"] else "idle",0.12)
+	if auto_return:
+		player.play(previous if previous in ["idle","walk","run","t_pose"] else "idle",0.12)
 
 
 func _finished(id: StringName) -> void:
 	if String(id).begins_with("showcase/"): cancel()
+
+
+## Follow clips the owner plays itself ("showcase/<weapon>_<n>"), and an owner that moves on mid-attack.
+func _follow_player() -> void:
+	var current := String(player.current_animation)
+	var index := -1
+	if current.begins_with("showcase/"+weapon+"_"):
+		index = int(current.get_slice("_",current.get_slice_count("_")-1))-1
+	if index == attack:
+		if index < 0 and not current.is_empty(): previous = current
+		return
+	if index < 0:
+		var keep := auto_return
+		auto_return = false
+		cancel()
+		auto_return = keep
+		return
+	if attack < 0 and not current.begins_with("showcase/"): previous = current
+	for fx in effects: fx.reset()
+	attack = index
+
+
+## A point authored in standard 001's skeleton space, in this rig's.
+func _rig(point: Vector3) -> Vector3:
+	return origin+point*unit
 
 
 func _frame(seconds: float, offhand: bool) -> Transform3D:
@@ -163,7 +210,7 @@ func _frame(seconds: float, offhand: bool) -> Transform3D:
 	var across := Vector3(cos(yaw),0,-sin(yaw))
 	if weapon == "staff": across = Vector3.RIGHT
 	var normal := across.cross(axis).normalized()
-	return Transform3D(Basis(axis,roll)*Basis(axis.cross(normal),axis,normal),center)
+	return Transform3D((Basis(axis,roll)*Basis(axis.cross(normal),axis,normal)).scaled_local(Vector3.ONE*unit),_rig(center))
 
 
 func _timing(seconds: float, ready: bool) -> void:
@@ -227,6 +274,9 @@ func _footwork(rig: Skeleton3D, seconds: float, weight: float) -> Vector3:
 	var front := Vector3(width,0,stride+style[0]*1.12*(step_in-step_out))
 	front.y = 0.032*sin(PI*step_in)+0.021*sin(PI*step_out)
 	var rear := Vector3(-width,0,-stride*0.8)
+	shift *= unit
+	front *= unit
+	rear *= unit
 	# Limit pelvis height before solving, so even the far ankle stays planted.
 	for side in ["Left","Right"]:
 		var prefix := "mixamorig_"+str(side)
@@ -249,7 +299,7 @@ func _footwork(rig: Skeleton3D, seconds: float, weight: float) -> Vector3:
 	_orient(rig,"Spine",angles*0.55,weight)
 	_orient(rig,"Spine1",angles*0.45,weight)
 	_orient(rig,"Neck",-angles*0.78-Vector3.UP*deg_to_rad(twist)*0.85,weight)
-	return (shift*Vector3(1,0.74,1)+Vector3(0,0.009*breath,0.014*sway))
+	return (shift*Vector3(1,0.74,1)+Vector3(0,0.009*breath,0.014*sway)*unit)
 
 
 # Solve both segments against a fixed ankle target, keeping the sole level.
@@ -289,6 +339,7 @@ func _orient(rig: Skeleton3D, bone: String, angles: Vector3, weight: float) -> v
 
 func _process_modification() -> void:
 	if props.is_empty(): return
+	_follow_player()
 	var inspecting := player.current_animation == "t_pose"
 	for prop in props: prop.visible = not inspecting
 	for ribbon in ribbons: ribbon.visible = not inspecting
@@ -300,7 +351,7 @@ func _process_modification() -> void:
 	var rig := get_skeleton()
 	var seconds := player.current_animation_position if attack >= 0 else 0.0
 	var hips := rig.get_bone_global_pose(rig.find_bone("mixamorig_Hips")).origin
-	var offset := hips-Vector3(0,0.49,0)
+	var offset := hips-rest_hips
 	var ready := player.current_animation == "idle"
 	_timing(seconds,ready)
 	if ready or attack >= 0:
@@ -311,10 +362,10 @@ func _process_modification() -> void:
 	for i in props.size():
 		var trans := _frame(seconds,i == 1)
 		trans.origin += offset
-		var axis := trans.basis.y
+		var axis := trans.basis.y.normalized()
 		if weapon == "greatsword":
 			# Project both grip points into reach before committing either wrist.
-			var spacing := axis*0.075
+			var spacing := axis*0.075*unit
 			for iteration in 3:
 				trans.origin = _arm(rig,false,trans.origin,axis,false)
 				trans.origin = _arm(rig,true,trans.origin-spacing,axis,false)+spacing
@@ -351,7 +402,7 @@ func _free_hand(rig: Skeleton3D, offset: Vector3) -> void:
 	var x := fingers.normalized()
 	var normal := Vector3(0.8,0.12,-0.63) if casting else Vector3(0.73,0.68,0.0)
 	var back := normal.slide(x).normalized()
-	_arm(rig,true,wrist+offset,Vector3.ZERO,true,Basis(x,back,x.cross(back)))
+	_arm(rig,true,_rig(wrist)+offset,Vector3.ZERO,true,Basis(x,back,x.cross(back)))
 
 
 # Solve the elbow in the shoulder plane. For an empty hand, target is the wrist itself.
@@ -368,14 +419,14 @@ func _arm(rig: Skeleton3D, left: bool, target: Vector3, axis: Vector3, apply := 
 	if axis != Vector3.ZERO:
 		# A crossing dagger can point straight down the shoulder-to-grip line.
 		# Bias its palm towards the elbow to avoid flipping at that singularity.
-		var bias := Vector3(mirror*0.025,-0.095,0.03) if weapon=="dual" else Vector3.ZERO
+		var bias := (Vector3(mirror*0.025,-0.095,0.03) if weapon=="dual" else Vector3.ZERO)*unit
 		var along := (target-start+bias).slide(axis)
 		if along.length_squared() < 0.0001: along = Vector3(mirror,-1.0,0.5).slide(axis)
 		var x := along.normalized()*mirror
 		palm = Basis(x,axis.cross(x),axis)
-		centre = palm*Vector3(0.046*mirror,-0.025,0)
+		centre = palm*Vector3(0.046*mirror,-0.025,0)*unit
 	var line := target-centre-start
-	var distance := clampf(line.length(),0.05,upper.length()+lower.length()-0.001)
+	var distance := clampf(line.length(),0.05*unit,upper.length()+lower.length()-0.001)
 	var direction := line.normalized()
 	var wrist := start+direction*distance
 	if not apply: return wrist+centre

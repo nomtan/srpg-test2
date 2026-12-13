@@ -17,6 +17,8 @@ var arsenal := preload("res://scripts/character_edit/preview_arsenal.gd").new()
 var costume := preload("res://scripts/character_edit/costume_parts.gd").new()
 var order := preload("res://scripts/character_edit/order_costume.gd").new()
 var armored := false
+## The equipped SwordCombat loadout ("" none): its hands close round the grips.
+var held := ""
 var lining := ShaderMaterial.new()
 
 
@@ -57,7 +59,8 @@ func _install_t_pose() -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	hands.pose(animation_player != null and animation_player.current_animation == "run", delta, "" if animation_player.current_animation == "t_pose" else arsenal.weapon)
+	var grip := "" if held.is_empty() or animation_player.current_animation == "t_pose" else ("staff" if held == "staff" else "dual")
+	hands.pose(animation_player != null and animation_player.current_animation == "run", delta, grip)
 
 
 # Read the solved pose before Skeleton3D restores the base animation.

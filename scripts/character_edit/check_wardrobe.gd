@@ -53,7 +53,7 @@ func _test() -> void:
 	editor._equip("weapon","greatsword")
 	editor.play_attack(1)
 	editor.set_sex("male")
-	if editor.character.arsenal.weapon != "greatsword" or editor.character.arsenal.attack != -1:
+	if editor.combat == null or editor.combat.loadout != "greatsword" or not editor.action.is_empty():
 		push_error("Weapon transfer failed")
 		quit(1)
 		return
@@ -68,14 +68,14 @@ func _test() -> void:
 	var rig: Skeleton3D = actor.skeleton
 	for side in ["Left","Right"]:
 		var wrist := rig.get_bone_global_pose(rig.find_bone("mixamorig_"+side+"Hand")).origin
-		if absf(wrist.x)<0.34 or absf(wrist.y-0.778)>0.008 or actor.arsenal.props.front().visible:
+		if absf(wrist.x)<0.34 or absf(wrist.y-0.778)>0.008 or editor.combat.grip.is_visible_in_tree():
 			push_error("T pose regression")
 			quit(1)
 			return
 	editor.play("idle")
 	await process_frame
 	await process_frame
-	if not actor.arsenal.props.front().visible:
+	if not editor.combat.grip.is_visible_in_tree():
 		quit(1)
 		return
 	print("Wardrobe, mantle, T pose and attack checks passed")
@@ -117,43 +117,54 @@ func _check_motion(editor: Node3D) -> bool:
 	return is_zero_approx(actor.hands.parts[0].get_blend_shape_value(0))
 
 
+## Every loadout of the weapon panel is the game's (SwordCombat) and survives a recipe round trip; each attack
+## button plays its clip and hands back to the clip that was playing (the guard after its hold).
 func _check_attacks(editor: Node3D) -> bool:
-	var actor = editor.character
-	var player: AnimationPlayer = actor.animation_player
-	var layer = actor.arsenal
 	var expected: String = "run"
-	for kind in ["sword","greatsword","dual","staff"]:
+	for kind: String in editor.WARDROBE.weapon:
+		if kind.is_empty(): continue
 		editor._equip("weapon",kind)
 		var data: Dictionary = JSON.parse_string(JSON.stringify(editor.recipe()))
 		editor._equip("weapon","")
+		if editor.combat != null: return false
 		editor.apply_recipe(data)
-		if layer.weapon != kind or layer.props.size() != (2 if kind == "dual" else 1): return false
-		for i in 2:
+		if editor.combat == null or editor.combat.loadout != kind: return false
+		var actor = editor.character
+		var player: AnimationPlayer = actor.animation_player
+		var entries: Array = editor.ATTACKS[kind]
+		for i in entries.size():
+			var clip: String = editor._attack_clip(i)
+			if clip.is_empty() or not player.has_animation(clip): return false
 			editor.play(expected)
 			player.advance(0.2)
 			editor.attack_buttons[i].pressed.emit()
-			if player.current_animation != "showcase/"+kind+"_"+str(i+1): return false
+			if player.current_animation != clip or editor.action != clip: return false
 			player.advance(0.1)
 			player.seek(player.current_animation_length*0.55,true)
 			await process_frame
-			for prop in layer.props:
-				if not prop.transform.is_finite() or prop.position.y < 0.3: return false
-			if layer.ribbons[0].mesh.get_surface_count() == 0: return false
+			if kind == "staff":
+				var layer = actor.arsenal
+				if layer.attack != i or layer.ribbons[0].mesh.get_surface_count() == 0: return false
+				for prop in layer.props:
+					if not prop.transform.is_finite() or prop.position.y < 0.3: return false
+			# A hit-stop (the sword skill's) may still hold the clip slowed.
+			player.speed_scale = 1.0
 			player.advance(player.current_animation_length)
-			if player.current_animation != expected or layer.attack != -1: return false
-			expected = "walk" if i == 0 else "idle"
-	editor.play_attack(0)
-	editor.play_attack(1)
-	editor._equip("weapon","dual")
-	if layer.attack != -1 or layer.props.size() != 2: return false
+			if clip == editor.combat.guard_clip: editor._process(editor.GUARD_HOLD+0.1)
+			if player.current_animation != editor._clip(expected) or not editor.action.is_empty(): return false
+			expected = "walk" if expected != "walk" else "idle"
+	# Recipes saved with the edit's former weapon ids take the game's.
+	var old_recipe: Dictionary = editor.recipe()
+	old_recipe.wardrobe.weapon = "dual"
+	editor.apply_recipe(old_recipe)
+	if editor.wardrobe.weapon != "dual_daggers" or editor.combat.loadout != "dual_daggers": return false
 	editor.play_attack(1)
 	editor.play("walk")
-	if layer.attack != -1 or player.current_animation != "walk": return false
-	var old_recipe: Dictionary = editor.recipe()
+	if not editor.action.is_empty() or editor.character.animation_player.current_animation != editor._clip("walk"): return false
 	old_recipe.wardrobe.erase("weapon")
 	editor.apply_recipe(old_recipe)
 	editor.play_attack(0)
-	return layer.weapon == "" and layer.props.is_empty() and layer.attack == -1
+	return editor.wardrobe.weapon == "" and editor.combat == null and editor.action.is_empty()
 
 
 func _check_order(editor: Node3D) -> bool:

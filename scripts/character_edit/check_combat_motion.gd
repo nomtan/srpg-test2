@@ -1,6 +1,8 @@
 extends SceneTree
 ## godot --headless --fixed-fps 60 -s scripts/character_edit/check_combat_motion.gd
 ## Sample the modified skeleton, before Godot restores the player's source tracks.
+## The edit's own weapon layer carries the staff only (the other weapons are the game's SwordCombat loadouts:
+## check_wardrobe.gd); its sword, greatsword and dual clips stay in attack_clips.gd.
 const Clips := preload("res://scripts/character_edit/attack_clips.gd")
 var rig: Skeleton3D
 var layer: SkeletonModifier3D
@@ -61,8 +63,12 @@ func _test() -> void:
 		rig = editor.character.skeleton
 		layer.modification_processed.connect(_measure)
 		player.speed_scale = 0
-		for kind in Clips.CLIPS:
+		for kind in ["staff"]:
 			editor._equip("weapon",kind)
+			player = editor.character.animation_player
+			layer = editor.character.arsenal
+			rig = editor.character.skeleton
+			if not layer.modification_processed.is_connected(_measure): layer.modification_processed.connect(_measure)
 			for index in 2:
 				label = "%s %s %d" % [sex,kind,index+1]
 				editor.play("idle")
@@ -75,6 +81,7 @@ func _test() -> void:
 				last.clear()
 				samples = 0
 				editor.play_attack(index)
+				player.speed_scale = 0
 				var count := ceili(60*player.current_animation_length)
 				for frame in count:
 					player.seek(frame/60.0,true)
@@ -83,5 +90,5 @@ func _test() -> void:
 				editor.play("idle")
 				await process_frame
 				_require(not layer.light.visible and layer.ribbons[0].mesh.get_surface_count()==0,"residual effects")
-	if failures.is_empty(): print("Both rigs passed guard, contact and recovery checks for all eight attacks.")
+	if failures.is_empty(): print("Both rigs passed guard, contact and recovery checks for both staff attacks.")
 	quit(0 if failures.is_empty() else 1)

@@ -10,6 +10,9 @@ const GEMS := {
 const LENGTHS := {"sword":0.405,"greatsword":0.535,"dual":0.30,"staff":0.42}
 var reach: float
 var accent: Color
+## Standard 001 lengths to the carrying rig's, and the rig point under standard 001's origin (effects).
+var unit := 1.0
+var ground := Vector3.ZERO
 
 
 func build(kind: String) -> void:

@@ -3,7 +3,6 @@ extends RefCounted
 ## The imported character and equipment resources are never modified.
 const SWORD = preload("res://assets/weapons/onehand_sword/001/model.glb")
 const SHIELD = preload("res://assets/weapons/shield/001/model.glb")
-const STAFF = preload("res://assets/weapons/staff/001/model.glb")
 const GREATSWORD = preload("res://assets/weapons/gread_sword/001/model.glb")
 const GREATAXE = preload("res://assets/weapons/gread_sword/002/model.glb")
 const DAGGER = preload("res://assets/weapons/short_sword/001/model.glb")
@@ -18,6 +17,12 @@ const SkillFx = preload("res://scripts/world_jrpg/sword_skill_fx.gd")
 const TwoHandGrip = preload("res://scripts/world_jrpg/greatsword_grip.gd")
 const SwordGait = preload("res://scripts/world_jrpg/sword_gait.gd")
 const GaitCycle = preload("res://scripts/world_jrpg/gait_cycle.gd")
+# The staff is the character edit's: its prop, casting clips and spell effects (preview_arsenal.gd).
+const StaffArsenal = preload("res://scripts/character_edit/preview_arsenal.gd")
+const StaffClips = preload("res://scripts/character_edit/attack_clips.gd")
+const ST_CAST := "showcase/staff_1"
+const ST_RIPPLE := "showcase/staff_2"
+const ST_HIT := {"hit_stop": false, "hit_slow": true, "hit_hold": 0.12, "hit_scale": 1.0}
 const CHARACTER_TOON = preload("res://assets/characters/_shared/materials/character_toon.gdshader")
 const SLASH := "sword/slash"
 const OVERHEAD := "sword/overhead"
@@ -45,8 +50,6 @@ const LOADOUTS := {"charcter001": "greatsword", "charcter002": "dual_daggers", "
 # The sword stands tip-down along +Y; its handle is just above the guard.
 const GRIP := Vector3(0.0, 0.9, 0.0)
 const SWORD_SCALE := 0.9
-const STAFF_SCALE := 1.65
-const STAFF_GRIP := Vector3(0, 0.22, 0)
 const SHIELD_SCALE := 0.62 * 1.3 * 1.2 * 0.78
 const SHIELD_GRIP := Vector3(0.0, 0.56, 0.0)
 const SHIELD_WRIST_CLEARANCE := 0.08
@@ -547,6 +550,8 @@ var _sheath_rest := Transform3D.IDENTITY
 var _sheath_drawn := Transform3D.IDENTITY
 # One toon material per weapon texture (and night_shade), shared by every character carrying it.
 static var _toon_materials: Dictionary = {}
+# Staff loadout: the edit's weapon layer that moves the staff and both arms and draws the spells.
+var staff_caster: SkeletonModifier3D
 
 func install(model: Node3D, player: AnimationPlayer) -> bool:
 	loadout = model.get_meta("loadout", "")
@@ -684,7 +689,8 @@ func install(model: Node3D, player: AnimationPlayer) -> bool:
 			skeleton.add_child(holder)
 			return true
 		"staff":
-			_attach_staff()
+			_attach_staff(model, player)
+			return true
 		_:
 			if model.get_meta("sheathed", false):
 				_stow_on_back()
@@ -915,23 +921,28 @@ func _both(keys: Array) -> Array:
 		result.append(both)
 	return result
 
-func _attach_staff() -> void:
-	socket = BoneAttachment3D.new()
-	socket.name = "StaffHandSocket"
-	socket.bone_name = rig["hand.R"]
-	skeleton.add_child(socket)
-	grip = Node3D.new()
-	grip.name = "StaffGrip"
-	grip.position = Vector3(0, rig["palm"], 0)
-	var hand: Transform3D = _idle_global[rig["hand.R"]]
-	grip.basis = hand.basis.inverse()
-	socket.add_child(grip)
-	var staff := STAFF.instantiate() as Node3D
-	_apply_character_toon(staff)
-	staff.name = "EquippedStaff"
-	staff.scale = Vector3.ONE * STAFF_SCALE
-	staff.position = -STAFF_GRIP * STAFF_SCALE
-	grip.add_child(staff)
+## The character edit's staff: a model that carries the edit's weapon layer (the edit preview) equips its own, any
+## other mixamo rig gets one fitted to its size. Its clips play from this AnimationPlayer like the others.
+func _attach_staff(model: Node3D, player: AnimationPlayer) -> void:
+	var own: Variant = model.get("arsenal")
+	if own is StaffArsenal:
+		staff_caster = own
+	else:
+		staff_caster = StaffArsenal.new()
+		staff_caster.name = "StaffCaster"
+		skeleton.add_child(staff_caster)
+		staff_caster.setup(player, String(model.get_meta("body_id", "")).contains("_female_"), true)
+	# The owner (ExplorerActor, the edit screen) plays what comes after an attack.
+	staff_caster.auto_return = false
+	staff_caster.equip("staff")
+	grip = staff_caster.props[0]
+	grip.name = "EquippedStaff"
+	slash_clip = ST_CAST
+	overhead_clip = ST_RIPPLE
+	guard_clip = ""
+	impacts = {}
+	for index in 2:
+		impacts[[ST_CAST, ST_RIPPLE][index]] = ST_HIT.merged({"impact": StaffClips.CONTACT["staff"][index]})
 
 func _attach_greatsword(axe := false) -> void:
 	two_handed = true

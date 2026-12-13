@@ -13,9 +13,12 @@ extends Node3D
 ## front / back, size, width: Assembler.set_hair_adjust; a new hairstyle starts at 0). Two panels: the body on the left, the face and the view on the right.
 ## Character: scripts/character/v2/character_assembler_v2.gd (body + head on one skeleton).
 ## Drag on the view to turn the character, wheel to zoom. Recipes save to user://character_edit/.
+## Weapons are the game's (SwordCombat loadouts: the same models, stances, walks, attack clips and slash
+## effects as in the field and in battle); the staff is the edit's own, which the game uses too.
 
 const Assembler := preload("res://scripts/character/v2/character_assembler_v2.gd")
 const PreviewCharacter := preload("res://scripts/character_edit/preview_character.gd")
+const SwordCombat := preload("res://scripts/world_jrpg/sword_combat.gd")
 const RECIPE_PATH := "user://character_edit/recipe.json"
 
 const RATIO_RANGE := Vector2(5.0, 7.5)
@@ -93,23 +96,40 @@ const HAIR_ADJUSTS := [["hair_height", "上下"], ["hair_depth", "前後"], ["ha
 const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・悪魔）"]]
 
 const WARDROBE := {
-	"weapon": {"":"なし","sword":"剣","greatsword":"両手剣","dual":"双剣","staff":"杖"},
+	"weapon": {"":"なし","sword_shield":"片手剣+盾","greatsword":"両手剣","greataxe":"両手斧",
+		"dual_daggers":"短剣","katana":"刀","bow":"弓","staff":"杖"},
 	"outfit": {"": "インナー", "ranger": "旅団の戦装束"},
 	"gear": {"": "なし", "sentinel": "衛士の鎧", "order":"白銀騎士の鎧"},
 	"dye": {"#226471": "青磁", "#8e3044": "紅蓮", "#574685": "菫", "#c0ac87": "砂金"},
 	"cape": {"":"なし","mantle":"騎士のマント"},
 	"cape_color": {"#344979":"紺青","#9d3042":"深紅","#22604f":"深緑","#393649":"黒紫"}
 }
-const ATTACK_NAMES := {
-	"": ["攻撃 Ⅰ","攻撃 Ⅱ"],
-	"sword": ["流星斬","昇月斬"],
-	"greatsword": ["天墜","大旋風"],
-	"dual": ["双牙クロス","双翼開花"],
-	"staff": ["星光弾","月の波紋"],
+## Weapon ids of recipes saved before the game's loadouts.
+const OLD_WEAPONS := {"sword":"sword_shield","dual":"dual_daggers"}
+## Attack buttons per loadout: [label, the SwordCombat field naming the clip].
+const ATTACKS := {
+	"sword_shield": [["横薙ぎ","slash_clip"],["上段斬り","overhead_clip"],["蒼炎三段","skill_clip"],["防御","guard_clip"]],
+	"greatsword": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["防御","guard_clip"]],
+	"greataxe": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["防御","guard_clip"]],
+	"dual_daggers": [["右横薙ぎ","slash_clip"],["左横薙ぎ","alt_slash_clip"],["二刀振り下ろし","overhead_clip"],["十字防御","guard_clip"]],
+	"katana": [["抜刀横薙ぎ","slash_clip"],["袈裟斬り","overhead_clip"],["中段構え","guard_clip"]],
+	"bow": [["射撃","slash_clip"],["曲射","overhead_clip"],["防御","guard_clip"]],
+	"staff": [["星光弾","slash_clip"],["月の波紋","overhead_clip"]],
 }
+const ATTACK_SLOTS := 4
+## Seconds a guard holds its pose before the clip that was playing comes back.
+const GUARD_HOLD := 0.8
 const START_SET := {"weapon":"", "outfit": "ranger", "gear": "sentinel", "dye": "#226471", "cape":"", "cape_color":"#344979"}
 var cape_picker: ColorPickerButton
 var attack_buttons: Array[Button] = []
+## The equipped loadout (SwordCombat), the character it was installed on and the nodes it added to it.
+var combat: RefCounted
+var combat_owner: Node3D
+var combat_loadout := ""
+var combat_nodes: Array[Node] = []
+## The attack or guard clip playing ("" for none), and the guard's remaining hold.
+var action := ""
+var guard_hold := 0.0
 var attack_heading: Label
 var attack_progress: ProgressBar
 var camera_margin := 1.0
@@ -117,8 +137,9 @@ var camera_lift := 0.0
 var combat_view := 0.0
 ## Apparent width in standing heights, and minimum vertical framing for raised props.
 const PROP_FRAME := {
-	"sword": Vector3(0.94,1.35,1.19), "greatsword": Vector3(0.99,1.50,1.44),
-	"dual": Vector3(0.99,1.32,1.15), "staff": Vector3(0.78,1.16,1.32)
+	"sword_shield": Vector3(0.94,1.35,1.19), "greatsword": Vector3(0.99,1.50,1.44), "greataxe": Vector3(0.99,1.50,1.44),
+	"dual_daggers": Vector3(0.99,1.32,1.15), "katana": Vector3(0.99,1.42,1.30), "bow": Vector3(0.94,1.30,1.20),
+	"staff": Vector3(0.78,1.16,1.32)
 }
 var wardrobe := START_SET.duplicate()
 var wardrobe_buttons := {}
@@ -198,8 +219,11 @@ func _process(delta: float) -> void:
 	if auto_turn: yaw += delta * 0.6
 	turntable.rotation.y = yaw
 	var margin := 1.0
-	var attacking: bool = character.arsenal.attack >= 0
+	var attacking := not action.is_empty()
 	var player: AnimationPlayer = character.animation_player
+	if guard_hold > 0.0:
+		guard_hold -= delta
+		if guard_hold <= 0.0: _end_action()
 	attack_progress.value = player.current_animation_position / maxf(player.current_animation_length,0.01) if attacking else 0.0
 	if current_clip == "t_pose" and not attacking:
 		var viewport := get_viewport().get_visible_rect().size
@@ -210,7 +234,7 @@ func _process(delta: float) -> void:
 		var gap := view.x - 744.0 * minf(1.0,view.x/1280.0)
 		var bounds: Vector3 = PROP_FRAME[wardrobe.weapon]
 		var reach := lerpf(bounds.x,bounds.y,0.68 if attacking else 0.35)
-		var minimum := 1.18 if wardrobe.weapon=="greatsword" else 1.0
+		var minimum := 1.18 if wardrobe.weapon in ["greatsword","greataxe"] else 1.0
 		margin = maxf(lerpf(minimum,bounds.z,0.85 if attacking else 0.26),reach*view.y/(1.24*maxf(1,gap)))
 	# Give the raised hand headroom and show the floor under horizontal arcs.
 	var armed: bool = wardrobe.weapon != "" and (attacking or current_clip == "idle")
@@ -319,6 +343,7 @@ func apply_recipe(data: Dictionary) -> void:
 	if data.get("wardrobe") is Dictionary:
 		for slot in WARDROBE:
 			var item: Variant = data.wardrobe.get(slot)
+			if slot == "weapon": item = OLD_WEAPONS.get(item, item)
 			wardrobe[slot] = item if WARDROBE[slot].has(item) else START_SET[slot]
 			if slot == "cape_color" and item is String and Color.html_is_valid(item):
 				wardrobe[slot] = "#" + Color.html(item).to_html(false)
@@ -602,18 +627,113 @@ func _set_angle(degrees: float) -> void:
 
 
 func play(id: String) -> void:
-	character.arsenal.cancel()
+	action = ""
+	guard_hold = 0.0
 	if id == "t_pose":
 		set_framing("full")
 		face_front()
 	current_clip = id
-	character.play_animation(id)
+	_show_weapon(id != "t_pose")
+	character.play_animation(_clip(id))
 
 
+## The loadout's own stance, walk and run in place of the body's (SwordCombat idle_clip / walk_clip / run_clip).
+func _clip(id: String) -> String:
+	if combat == null or combat.idle_clip.is_empty(): return id
+	return {"idle": combat.idle_clip, "walk": combat.walk_clip, "run": combat.run_clip}.get(id, id)
+
+
+## Plays attack button `index` of the equipped loadout (ATTACKS) from its start.
 func play_attack(index: int) -> void:
-	if wardrobe.weapon == "": return
+	var clip := _attack_clip(index)
+	if clip.is_empty(): return
 	set_framing("full")
-	character.arsenal.perform(index)
+	if current_clip == "t_pose":
+		current_clip = "idle"
+		_show_weapon(true)
+	guard_hold = 0.0
+	action = clip
+	var player: AnimationPlayer = character.animation_player
+	player.speed_scale = 1.0
+	player.play(clip, 0.07)
+	player.seek(0, true)
+
+
+func _attack_clip(index: int) -> String:
+	var entries: Array = ATTACKS.get(wardrobe.weapon, [])
+	if combat == null or index >= entries.size(): return ""
+	return str(combat.get(entries[index][1]))
+
+
+func _on_clip_finished(id: StringName) -> void:
+	if String(id) != action or action.is_empty(): return
+	if action == combat.guard_clip: guard_hold = GUARD_HOLD
+	else: _end_action()
+
+
+## Back to the clip that was playing before the attack.
+func _end_action() -> void:
+	action = ""
+	guard_hold = 0.0
+	character.play_animation(_clip(current_clip))
+
+
+## The attack's contact flash for the camera: the staff's own, otherwise around the clip's impact moment.
+func _impact_pulse() -> float:
+	if action.is_empty() or combat == null: return 0.0
+	if wardrobe.weapon == "staff": return character.arsenal.impact
+	var delta: float = character.animation_player.current_animation_position - combat.impact_time(action)
+	return smoothstep(-0.042, 0.012, delta) * (1.0 - smoothstep(0.012, 0.16, delta))
+
+
+## Equips the chosen loadout with SwordCombat, as the game does. SwordCombat leaves its clips, sockets and
+## modifiers on the rig, so another loadout goes on a fresh character (the recipe carried over).
+func _arm_character() -> void:
+	var loadout: String = wardrobe.weapon
+	if combat_owner == character and combat_loadout == loadout: return
+	if combat_owner == character and not combat_loadout.is_empty():
+		_rebuild_character()
+		return
+	combat_owner = character
+	combat_loadout = loadout
+	combat = null
+	combat_nodes.clear()
+	action = ""
+	guard_hold = 0.0
+	character.held = ""
+	if loadout.is_empty(): return
+	var skeleton: Skeleton3D = character.skeleton
+	var before: Array[Node] = skeleton.get_children() + character.get_children()
+	character.set_meta("loadout", loadout)
+	var equipment := SwordCombat.new()
+	if not equipment.install(character, character.animation_player): return
+	combat = equipment
+	for node: Node in skeleton.get_children() + character.get_children():
+		if node not in before: combat_nodes.append(node)
+	character.held = loadout
+	character.animation_player.animation_finished.connect(_on_clip_finished)
+	_show_weapon(current_clip != "t_pose")
+	character.play_animation(_clip(current_clip))
+
+
+func _rebuild_character() -> void:
+	var kept := recipe()
+	var old := character
+	character = _make_character(sex, base)
+	old.hide()
+	old.queue_free()
+	turntable.add_child(character)
+	apply_recipe(kept)
+
+
+## The T-pose shows the body alone: the weapon's models hidden and its modifiers off. Only changes are set:
+## setting a modifier's active rebuilds the skeleton's modifier list (and has crashed Godot 4.6 when repeated).
+func _show_weapon(shown: bool) -> void:
+	for node in combat_nodes:
+		if node is SkeletonModifier3D:
+			if (node as SkeletonModifier3D).active != shown: (node as SkeletonModifier3D).active = shown
+		elif node is Node3D and (node as Node3D).visible != shown:
+			(node as Node3D).visible = shown
 
 
 # --- World ----------------------------------------------------------------------------------------
@@ -688,9 +808,9 @@ func _update_camera() -> void:
 	var elevation := 0.04
 	if framing == "full":
 		elevation += combat_view*0.108
-		if character.arsenal.attack >= 0:
-			var pulse: float = character.arsenal.impact
-			var kick := 0.017 if wardrobe.weapon == "greatsword" else 0.008
+		if not action.is_empty():
+			var pulse := _impact_pulse()
+			var kick := 0.017 if wardrobe.weapon in ["greatsword","greataxe"] else 0.008
 			distance *= 1.0-kick*pulse
 			target.y -= height*kick*0.36*pulse
 	camera.look_at_from_position(target + Vector3(0, distance * elevation, distance), target)
@@ -784,11 +904,13 @@ func _build_ui() -> void:
 	custom_dye.add_child(cape_picker)
 	attack_heading = _heading("")
 	weapons.add_child(attack_heading)
-	var skills := HBoxContainer.new()
+	var skills := GridContainer.new()
+	skills.columns = 2
 	weapons.add_child(skills)
-	for i in 2:
+	for i in ATTACK_SLOTS:
 		var button := _button("",play_attack.bind(i))
 		button.custom_minimum_size.y = 48
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		skills.add_child(button)
 		attack_buttons.append(button)
 	attack_progress = ProgressBar.new()
@@ -1196,11 +1318,13 @@ func _equip(slot: String, item: String) -> void:
 
 
 func _refresh() -> void:
-	character.arsenal.equip(wardrobe.weapon)
+	_arm_character()
 	attack_heading.text = "攻撃をプレビュー" if wardrobe.weapon else "武器を選択してください"
+	var entries: Array = ATTACKS.get(wardrobe.weapon, [])
 	for i in attack_buttons.size():
-		attack_buttons[i].text = ATTACK_NAMES[wardrobe.weapon][i]
-		attack_buttons[i].disabled = wardrobe.weapon == ""
+		attack_buttons[i].text = entries[i][0] if i < entries.size() else ["攻撃 Ⅰ","攻撃 Ⅱ"][i] if i < 2 else ""
+		attack_buttons[i].disabled = _attack_clip(i).is_empty()
+		attack_buttons[i].visible = i < maxi(entries.size(), 2)
 	character.dress(wardrobe.outfit, wardrobe.gear, Color.html(wardrobe.dye),wardrobe.cape,Color.html(wardrobe.cape_color))
 	_syncing = true
 	if "#" + cape_picker.color.to_html(false) != wardrobe.cape_color:

@@ -1,6 +1,7 @@
 extends RefCounted
 ## One additive mesh per prop. Work in skeleton space so orbiting the preview
 ## also rotates the entire wake. Sample actual IK frames, including the lunge.
+## Sizes are in standard 001 lengths, scaled by the prop's unit on another rig.
 const Prop := preload("res://scripts/character_edit/fantasy_prop.gd")
 const SEGMENTS := 18
 const LIFE := {"sword":0.145, "greatsword":0.205, "dual":0.124, "staff":0.138}
@@ -59,7 +60,7 @@ func draw(kind: String, index: int, seconds: float, hit: float, fallback: Callab
 	if dt < (-0.51 if magic else -life) or dt > (0.55 if magic else 0.37): return
 	var camera := prop.get_viewport().get_camera_3d()
 	var rig := prop.get_parent_node_3d() as Skeleton3D
-	focus = rig.get_bone_global_pose(rig.find_bone("mixamorig_Neck")).origin+Vector3(0,0.066,0.035)
+	focus = rig.get_bone_global_pose(rig.find_bone("mixamorig_Neck")).origin+Vector3(0,0.066,0.035)*prop.unit
 	eye = rig.to_local(camera.global_position) if camera else Vector3(0,0,4)
 	var view := Basis.IDENTITY
 	if camera:
@@ -78,16 +79,16 @@ func draw(kind: String, index: int, seconds: float, hit: float, fallback: Callab
 	else:
 		var point := _sample(minf(hit,seconds),fallback,correction)*(Vector3.UP*prop.reach*0.94)
 		var scale := 1.28 if kind=="greatsword" else (0.75 if kind=="dual" else 1.0)
-		_star(tip,0.052*scale,energy,0.55+dt*4.0)
+		_star(tip,0.052*scale*prop.unit,energy,0.55+dt*4.0)
 		if dt >= 0.0:
-			_burst(point,dt/0.37,scale)
+			_burst(point,dt/0.37,scale*prop.unit)
 	mesh.surface_end()
 
 
 # Keep the face legible as the camera orbits across the wake.
 func _visibility(point: Vector3) -> float:
 	var separation := (point-focus).slide((eye-focus).normalized()).length()
-	return lerpf(0.08,1.0,smoothstep(0.054,0.148,separation))
+	return lerpf(0.08,1.0,smoothstep(0.054*prop.unit,0.148*prop.unit,separation))
 
 
 func _arc(seconds: float, life: float, energy: float, correction: Vector3, fallback: Callable, kind: String) -> void:
@@ -147,7 +148,7 @@ func _burst(at: Vector3, t: float, scale: float) -> void:
 		var a := i*2.4
 		var dir := Vector3(cos(a),sin(a),0.65*sin(i*4.7)).normalized()
 		var speed := scale*(0.14+0.035*(i%5))
-		var p := at+dir*speed*(1-fade*fade)-Vector3.UP*t*t*0.12
+		var p := at+dir*speed*(1-fade*fade)-Vector3.UP*t*t*0.12*prop.unit
 		var width := (up*cos(a)-right*sin(a))*scale*0.006*fade
 		_vertex(p,core,fade)
 		_vertex(p-dir*speed*0.22*fade+width,tint,0.0)
@@ -158,13 +159,14 @@ func _spell(dt: float, index: int, tip: Vector3) -> void:
 	var charge := smoothstep(-0.51,-0.04,dt)
 	var release := clampf(dt/0.55,0,1)
 	var fade := 1.0-smoothstep(0.4,1,release)
-	var orb := tip+Vector3.BACK*release*0.4
-	var centre := orb if index==0 else Vector3(0,0.012,0)
+	var u := prop.unit
+	var orb := tip+Vector3.BACK*release*0.4*u
+	var centre := orb if index==0 else prop.ground+Vector3(0,0.012,0)*u
 	var vertical := Vector3.UP if index==0 else Vector3.BACK
-	var radius := (0.062+0.085*charge+0.06*release) if index==0 else (0.09+0.35*(1.0-pow(1.0-release,3)))
+	var radius := ((0.062+0.085*charge+0.06*release) if index==0 else (0.09+0.35*(1.0-pow(1.0-release,3))))*u
 	var power := charge*fade
-	_star(tip,0.048+0.065*charge,power,dt*3.4)
-	if index==0: _star(orb,0.145*fade,power,0.1-dt*2)
+	_star(tip,(0.048+0.065*charge)*u,power,dt*3.4)
+	if index==0: _star(orb,0.145*fade*u,power,0.1-dt*2)
 	# Counter-rotating broken rings, inscribed points and orbiting sparks.
 	for j in 64:
 		var a := TAU*j/64+dt*1.9
@@ -180,5 +182,5 @@ func _spell(dt: float, index: int, tip: Vector3) -> void:
 		var w := Vector3.RIGHT*cos(a+PI/2)+vertical*sin(a+PI/2)
 		_band(centre+v*radius*0.85,centre+w*radius*0.85,centre+v*radius*0.81,centre+w*radius*0.81,tint,power,power,0.1)
 		var p := centre+v*radius*1.17
-		if index==1: p.y += release*(0.08+0.04*(j%4))
-		_star(p,0.032,power,a)
+		if index==1: p.y += release*(0.08+0.04*(j%4))*u
+		_star(p,0.032*u,power,a)

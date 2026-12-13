@@ -110,10 +110,24 @@ static func sample(kind: String, index: int, seconds: float) -> Array:
 
 # AnimationPlayer owns playback, transitions and completion. Supply a neutral base
 # for the modifier so no shoulder or hip motion leaks in from the last walk/run.
-static func install(player: AnimationPlayer, rig: Skeleton3D) -> void:
-	var library := AnimationLibrary.new()
+# Only the equipped kind's two clips go on ("showcase/<kind>_1", "_2"): Godot 4.6 has crashed when a player that is
+# playing takes many more animations (several characters later), so the player keeps the count it had with the
+# game's own two attack clips. A kind already installed is left as it is.
+static func install(player: AnimationPlayer, rig: Skeleton3D, kind: String) -> void:
+	if player.has_animation("showcase/"+kind+"_1"): return
+	var library: AnimationLibrary
+	if player.has_animation_library("showcase"): library = player.get_animation_library("showcase")
+	else: library = AnimationLibrary.new()
 	var idle := player.get_animation("idle")
 	var path := String(idle.track_get_path(0)).get_slice(":",0)
+	for index in 2:
+		var anim := _neutral(path,rig)
+		anim.length = CLIPS[kind][index][0]
+		library.add_animation(kind+"_"+str(index+1),anim)
+	if not player.has_animation_library("showcase"): player.add_animation_library("showcase",library)
+
+
+static func _neutral(path: String, rig: Skeleton3D) -> Animation:
 	var base := Animation.new()
 	for name in ["Hips","Spine","Spine1","Spine2","Neck","LeftShoulder","RightShoulder",
 			"LeftUpLeg","RightUpLeg","LeftLeg","RightLeg","LeftFoot","RightFoot"]:
@@ -128,9 +142,4 @@ static func install(player: AnimationPlayer, rig: Skeleton3D) -> void:
 			var pos := base.add_track(Animation.TYPE_POSITION_3D)
 			base.track_set_path(pos,NodePath(path+":"+bone))
 			base.position_track_insert_key(pos,0,rest.origin)
-	for kind: String in CLIPS:
-		for index in 2:
-			var anim := base.duplicate() as Animation
-			anim.length = CLIPS[kind][index][0]
-			library.add_animation(kind+"_"+str(index+1),anim)
-	player.add_animation_library("showcase",library)
+	return base

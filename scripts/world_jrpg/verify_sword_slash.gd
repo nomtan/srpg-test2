@@ -6,7 +6,8 @@ extends SceneTree
 const SLASH_SCENE = preload("res://scenes/fx/sword_slash.tscn")
 const SwordCombat = preload("res://scripts/world_jrpg/sword_combat.gd")
 const SlashPlayer = preload("res://scripts/world_jrpg/sword_slash_player.gd")
-const CHARACTERS := ["charcter004", "charcter001", "charcter002", "charcter003", "charcter005", "character007"]
+# Character 003's staff casts the character edit's spells instead (verify_staff.gd).
+const CHARACTERS := ["charcter004", "charcter001", "charcter002", "charcter005", "character007"]
 var failed := false
 
 func check(ok: bool, message: String) -> void:
