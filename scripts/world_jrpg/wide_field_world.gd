@@ -40,6 +40,20 @@ const W_TOWN_RECT := Rect2(1639, 1529, 50, 54)
 const W_TOWN_PLAZA := Vector2(1664, 1561)
 ## 断崖の台地: a mesa walled by cliffs on the north-east, one ramp up from the south-west.
 const W_PLATEAU := Vector2(1920, 608)
+const W_MILL := Vector2(1158, 1978)
+const W_BEACON := Vector2(2050, 1910)
+const W_SHRINE := Vector2(1940, 593)
+const W_MAZE := [
+	"###########",
+	"#...#.....#",
+	"#.#.#.###.#",
+	"#.#...#...#",
+	"#.###.#.###",
+	"#...#...#.#",
+	"###.#.###.#",
+	"#...#.....#",
+	"#.#########",
+]
 const W_GRAVEYARD := Vector2(480, 1792)
 const W_GRAVE_HALF := Vector2(22, 16)
 const W_ANCIENT := Vector2(352, 1152)
@@ -100,9 +114,14 @@ const W_PATHS := [
 	[1.5, [Vector2(531, 880), Vector2(672, 934), Vector2(832, 960), Vector2(960, 947), Vector2(1059, 915), Vector2(1184, 947), Vector2(1344, 1018), Vector2(1504, 1088), Vector2(1616, 1126)]],
 	# 11: mountain trail up beside the 銀嶺川 falls.
 	[1.2, [Vector2(1059, 915), Vector2(1107, 800), Vector2(1107, 656), Vector2(1082, 512), Vector2(1062, 410)]],
+	[1.8, [Vector2(1536, 1915), Vector2(1690, 1940), Vector2(1830, 1880), Vector2(1960, 1892), W_BEACON]],
+	[1.5, [Vector2(986, 1754), Vector2(1050, 1640), Vector2(1030, 1540), Vector2(1056, 1490)]],
+	[1.4, [Vector2(1664, 1594), Vector2(1722, 1612), Vector2(1815, 1710), Vector2(1830, 1880)]],
+	[1.5, [Vector2(1904, 634), Vector2(1900, 633), Vector2(1900, 623)]],
 ]
 ## Crop fields outside the town walls: center, half extents.
 const W_FIELDS := [
+	[Vector2(1128, 1969), Vector2(9, 6)], [Vector2(1185, 1990), Vector2(10, 7)],
 	[Vector2(1643, 1609), Vector2(8, 6)], [Vector2(1683, 1609), Vector2(8, 6)],
 	[Vector2(1633, 1623), Vector2(6, 5)], [Vector2(1691, 1623), Vector2(7, 5)],
 ]
@@ -110,6 +129,7 @@ const W_FIELDS := [
 const W_PLAZAS := [[W_CRAG, 10.0], [W_TOWN_PLAZA, 8.0]]
 ## Open ground kept free of trees and boulders: center, radius.
 const W_CLEARINGS := [
+	[W_MILL, 24.0], [W_BEACON, 19.0], [W_PLATEAU, 37.0],
 	[W_SPAWN_HILL, 9.0], [W_SPAWN, 7.0], [W_SPAWN + Vector2(3, -9), 14.0], [W_CRAG, 22.0], [W_SHIFT + Vector2(205, 172), 40.0],
 	[W_SHIFT + Vector2(205, 228), 32.0], [W_GRAVEYARD, 30.0], [W_ANCIENT, 26.0], [W_CAVE_OUT, 10.0], [W_CAVE_MOUTH, 12.0],
 	[W_CAVE_END, 15.0], [Vector2(453, 559), 11.0], [Vector2(1059, 915), 8.0], [Vector2(1574, 1235), 8.0], [Vector2(1062, 410), 8.0],
@@ -128,6 +148,9 @@ const W_PEAKS := [
 ]
 ## Woodland regions as capsules (start, end, radius).
 const W_WOODS := [
+	[Vector2(675, 1190), Vector2(690, 1440), 86.0],
+	[Vector2(1240, 1660), Vector2(1350, 1850), 88.0],
+	[Vector2(1780, 1520), Vector2(1970, 1780), 105.0],
 	[Vector2(192, 800), Vector2(384, 1536), 240.0], [Vector2(64, 640), Vector2(896, 624), 160.0],
 	[Vector2(1216, 688), Vector2(1696, 768), 144.0], [Vector2(96, 2048), Vector2(384, 2496), 192.0],
 	[Vector2(1216, 2432), Vector2(1536, 2528), 128.0], [Vector2(-64, 288), Vector2(2496, 224), 176.0],
@@ -143,6 +166,9 @@ const W_SIGHTLINES := [
 ]
 ## Named viewpoints (from, look-at); `from` heights are above the ground or water.
 const W_SHOTS := {
+	"mill": [Vector3(1130, 3, 1997), Vector3(1158, 21, 1963)],
+	"beacon": [Vector3(2018, 5, 1924), Vector3(2050, 15, 1910)],
+	"maze": [Vector3(1902, 48, 654), Vector3(1920, 40, 608)],
 	"hero": [Vector3(1052, 5.0, 2054), Vector3(1664, 40, 1504)],
 	"plains": [Vector3(1152, 2.5, 1984), Vector3(1056, 20, 1280)],
 	"lake": [Vector3(1000, 2.2, 1515), Vector3(1056, 40, 800)],
@@ -158,9 +184,10 @@ const W_SHOTS := {
 }
 ## Place names over the landmarks: text, position, height above the ground or water.
 const W_LABELS := [
+	["麦風の村", W_MILL, 18.0], ["潮待ちの灯台", W_BEACON, 25.0],
 	["アステリア城", W_CRAG, 44.0], ["城下町アステリア", W_TOWN_PLAZA, 16.0], ["星見の湖", Vector2(960, 1344), 6.0],
 	["竜骨の洞窟", W_CAVE_MOUTH, 14.0], ["黄昏の墓地", W_GRAVEYARD, 14.0], ["古代樹ユグラ", W_ANCIENT, 12.0],
-	["断崖の台地", W_PLATEAU, 10.0], ["見晴らしの丘", W_SPAWN_HILL, 9.0], ["北嶺山脈", Vector2(1376, 128), 24.0],
+	["星環の迷宮", W_PLATEAU, 13.0], ["見晴らしの丘", W_SPAWN_HILL, 9.0], ["北嶺山脈", Vector2(1376, 128), 24.0],
 	["銀嶺川", Vector2(1018, 640), 10.0], ["蒼流川", Vector2(1888, 1184), 8.0], ["群青の海", Vector2(2368, 1920), 8.0],
 	["風の草原", Vector2(1344, 2112), 6.0],
 ]
@@ -480,6 +507,7 @@ func _build_world() -> void:
 	_build_cave(landmarks)
 	_build_ancient_tree(landmarks)
 	_build_w_roadside(landmarks)
+	_build_frontier(landmarks)
 	_index_obstacles()
 	obstacles_ready = true
 	_build_cliffs()
@@ -499,6 +527,7 @@ func _build_world() -> void:
 
 func _landmark_tiles() -> Array[Vector2i]:
 	var areas: Array = W_LANDMARK_AREAS.duplicate()
+	areas.append_array([Rect2(1890, 580, 60, 55), Rect2(1135, 1955, 46, 46), Rect2(2030, 1890, 40, 40)])
 	for entry: Array in W_LABELS: areas.append(Rect2(entry[1], Vector2.ONE))
 	var keys: Array[Vector2i] = []
 	for area: Rect2 in areas:
@@ -973,7 +1002,9 @@ func _region() -> String:
 	var p := Vector2(player.position.x, player.position.z)
 	if _mesa_mask(p, 0) > 0.5: return "アステリア城"
 	if W_TOWN_RECT.grow(1.0).has_point(p): return "城下町アステリア"
-	if _mesa_mask(p, 1) > 0.5: return "断崖の台地"
+	if p.distance_to(W_MILL) < 32: return "麦風の村"
+	if p.distance_to(W_BEACON) < 32: return "潮待ちの灯台"
+	if _mesa_mask(p, 1) > 0.5: return "星環の迷宮"
 	if _cave_mask(p) > 0.5 and _segment_t(p, W_CAVE_OUT, W_CAVE_END) > 0.3: return "竜骨の洞窟"
 	if p.distance_to(W_GRAVEYARD) < 30.0: return "黄昏の墓地"
 	if p.distance_to(W_ANCIENT) < 32.0: return "古代樹ユグラ"
@@ -987,6 +1018,117 @@ func _region() -> String:
 	if biome_id == Biomes.Biome.PLAINS: return "風の草原"
 	return REGION_NAMES.get(biome_id, "風の草原")
 
+var star_shard: Node3D
+var shrine_star: Node3D
+var star_stage := 0
+
+func _build_frontier(parent: Node3D) -> void:
+	var stone := Props.rock_material(Color("ded1b5"), 0.42)
+	var slate := Props.rock_material(Color("43566a"), 0.35)
+	var red := Props.flat(Color("b44838"))
+	var gold := Props.flat(Color("e7af59"))
+	# Striped market awnings facing the fountain, clear of the north-south street.
+	for side: float in [-1.0, 1.0]:
+		var lot := W_TOWN_PLAZA + Vector2(side * 6, 5)
+		var stall := _anchor(parent, lot, -side * PI / 2)
+		var wood := Props.flat(Color("75462e"))
+		var cloth := red if side < 0 else Props.flat(Color("247d79"))
+		for x: float in [-1.5, 1.5]:
+			for z: float in [-0.8, 0.8]:
+				_part(stall, "box", Vector3(0.12, 2.8, 0.12), Vector3(x, 1.2, z), wood)
+		for i in 7:
+			var fabric: Material = cloth if i % 2 == 0 else stone
+			_part(stall, "box", Vector3(0.5, 0.1, 2.35), Vector3((i-3)*0.5, 2.65, 0), fabric, Vector3(0.14, 0, 0))
+			_part(stall, "box", Vector3(0.5, 0.3, 0.08), Vector3((i-3)*0.5, 2.36, 1.15), fabric)
+		_part(stall, "box", Vector3(3.1, 1.2, 1), Vector3(0, 0.4, 0.35), wood)
+		for i in 3:
+			_part(stall, "box", Vector3(0.86, 0.18, 0.8), Vector3(i-1, 1.08, 0.35), gold)
+			for j in 3:
+				_part(stall, "cylinder", Vector3(0.11, 0.28, 0.14), Vector3(i-1+(j-1)*0.25, 1.29, 0.4), [red, cloth, gold][i])
+		_block(lot, Vector2(1, 1.65))
+	# Offshore stacks frame the bay, with a broken pair at the river mouth.
+	var stacks: Array[Transform3D] = []
+	for center: Vector2 in [Vector2(2142, 1900), Vector2(2175, 1880), Vector2(2298, 1110), Vector2(2318, 1210)]:
+		for i in 5:
+			var scale_x := 11.0 - i * 1.7
+			var basis := Basis(Vector3.UP, i * 2.4) * Basis.from_scale(Vector3(scale_x, scale_x * 1.7, scale_x * 0.8))
+			stacks.append(Transform3D(basis, Vector3(center.x + sin(i * 2.4) * i * 5, SEA - 1, center.y + cos(i * 2.4) * i * 5)))
+	_multimesh(parent, Props.mesh("rock", 2), stacks, slate, "SeaStacks")
+	_windmill(parent, W_MILL + Vector2(-5, -16), -0.45)
+	var lots := [Vector2(-15, -5), Vector2(10, -15), Vector2(16, 6), Vector2(2, 15), Vector2(-12, 16)]
+	for i in lots.size():
+		var offset: Vector2 = lots[i]
+		_house(parent, W_MILL + offset, atan2(-offset.x, -offset.y), TOWN_HOUSES[i % TOWN_HOUSES.size()], 5, 4)
+	for at: Vector2 in [W_MILL + Vector2(-5, 8), W_MILL + Vector2(6, -7), W_BEACON + Vector2(-9, 4), Vector2(1570, 1241), Vector2(1054, 911), Vector2(1064, 919)]:
+		_lamp(parent, at)
+	_signpost(parent, Vector2(1538, 1920), -0.6)
+	_signpost(parent, Vector2(988, 1750), 0.4)
+	# Matching pennants mark the castle approach, village road and two river fords.
+	for at: Vector2 in [Vector2(1659, 1589), Vector2(1669, 1589), Vector2(1659, 1520), Vector2(1669, 1520), Vector2(1140, 1991), Vector2(1169, 1979), Vector2(1564, 1247), Vector2(1585, 1222), Vector2(1047, 921), Vector2(1072, 916)]:
+		var post := _anchor(parent, at)
+		_part(post, "cylinder", Vector3(0.11, 5.8, 0.08), Vector3(0, 2.8, 0), slate)
+		_part(post, "cone", Vector3(0.19, 0.65, 0), Vector3(0, 6, 0), gold)
+		_part(post, "box", Vector3(1.7, 0.09, 0.09), Vector3(0, 5.3, 0), gold)
+		_part(post, "box", Vector3(1.35, 2.45, 0.06), Vector3(0, 4.05, 0), red)
+		_part(post, "box", Vector3(0.6, 0.6, 0.09), Vector3(0, 4.1, 0), gold, Vector3(0, 0, PI/4))
+		_block(at, Vector2.ONE * 0.15)
+	var tower := _anchor(parent, W_BEACON)
+	tower.name = "Tidewatch"
+	_block(W_BEACON, Vector2.ONE * 3.8)
+	_house(parent, W_BEACON + Vector2(-10, -9), 0.4, TOWN_HOUSES[0], 5, 4)
+	_part(tower, "cylinder", Vector3(4, 4, 3.5), Vector3.ZERO, slate)
+	for i in 5:
+		var radius := 3.5 - i * 0.3
+		_part(tower, "cylinder", Vector3(radius, 3, radius - 0.3), Vector3(0, 3.5 + i * 3, 0), stone if i % 2 == 0 else red)
+	for y in [17, 20]:
+		_part(tower, "cylinder", Vector3(2.9, 0.55, 2.9), Vector3(0, y, 0), slate)
+	_part(tower, "cylinder", Vector3(1.75, 2.6, 1.75), Vector3(0, 18.5, 0), lamp_material)
+	for i in 8:
+		var angle := i * TAU / 8
+		_part(tower, "cylinder", Vector3(0.12, 3, 0.12), Vector3(2*cos(angle), 18.5, 2*sin(angle)), slate)
+	_part(tower, "cone", Vector3(3, 3.7, 0), Vector3(0, 22, 0), red)
+	_part(tower, "cone", Vector3(0.35, 2, 0), Vector3(0, 24, 0), gold)
+	_build_star_maze(parent, stone, slate)
+
+func _build_star_maze(parent: Node3D, stone: Material, slate: Material) -> void:
+	var walls: Array[Transform3D] = []
+	var caps: Array[Transform3D] = []
+	for z in W_MAZE.size():
+		for x in W_MAZE[z].length():
+			if W_MAZE[z][x] != "#": continue
+			var p := W_PLATEAU + Vector2(x - 5, z - 4) * 5
+			var top: float = _height(p.x, p.y) + 3.3 + 0.25 * ((x * 7 + z * 3) % 4)
+			_block(p, Vector2.ONE * 2.5)
+			walls.append(Transform3D(Basis.IDENTITY, Vector3(p.x, top - 3, p.y)))
+			caps.append(Transform3D(Basis.IDENTITY, Vector3(p.x, top, p.y)))
+	_multimesh(parent, _shape("box", Vector3(5, 6, 5)), walls, slate, "MazeWalls")
+	_multimesh(parent, _shape("box", Vector3(4.98, 0.32, 4.98)), caps, stone, "MazeCoping")
+	for x in [1895, 1905]:
+		_round_tower(parent, Vector2(x, 628), 2.45, 8, stone, slate)
+	_lamp(parent, Vector2(1898, 631))
+	_lamp(parent, Vector2(1902, 631))
+	var glow := Props.flat(Color("9afff2"), 0.2, Color("31dacb"))
+	glow.emission_energy_multiplier = 2.5
+	for p: Vector2 in [W_CAVE_END, W_SHRINE]:
+		var altar := _anchor(parent, p)
+		_part(altar, "cylinder", Vector3(1.1, 0.5, 0.9), Vector3(0, 0.18, 0), slate)
+		_part(altar, "cylinder", Vector3(0.65, 0.65, 0.86), Vector3(0, 0.7, 0), stone)
+		_block(p, Vector2.ONE)
+		var gem := Node3D.new()
+		altar.add_child(gem)
+		gem.position.y = 2
+		for sign_y: float in [-1.0, 1.0]:
+			_part(gem, "cone", Vector3(0.46, 0.8, 0), Vector3(0, sign_y * 0.4, 0), glow, Vector3(PI if sign_y < 0 else 0.0, 0, 0))
+		var light := OmniLight3D.new()
+		light.light_color = Color("66ffdf")
+		light.omni_range = 8
+		gem.add_child(light)
+		if p == W_SHRINE:
+			shrine_star = gem
+			gem.hide()
+		else:
+			star_shard = gem
+
 func _process(delta: float) -> void:
 	super._process(delta)
 	var now := Time.get_ticks_msec() * 0.001
@@ -996,5 +1138,13 @@ func _process(delta: float) -> void:
 		node.position.y = entry[1] + sin(now * 1.3 + phase) * 0.35
 		node.position.x += cos(now * 0.7 + phase) * delta * 0.25
 		node.position.z += sin(now * 0.6 + phase * 1.7) * delta * 0.25
-	if mode == "explore" and prompt_text and not prompt_text.text.begins_with("E /"):
-		prompt_text.text = "目標 : 広大な大地を自由に旅しよう ― 城、湖、洞窟、墓地、古代樹を巡れ"
+	if mode != "explore" or not star_shard: return
+	var p := Vector2(player.position.x, player.position.z)
+	if star_stage == 0 and p.distance_to(W_CAVE_END) < 3.0:
+		star_shard.hide()
+		star_stage = 1
+	elif star_stage == 1 and p.distance_to(W_SHRINE) < 2.5:
+		shrine_star.show()
+		star_stage = 2
+	if prompt_text and not prompt_text.text.begins_with("E /"):
+		prompt_text.text = ["北西の森へ ― 竜骨の洞窟の奥で星の結晶を探そう", "星の結晶を入手 ― 北東の台地にある星環の迷宮の祭壇へ", "星環の祭壇に光が戻った ― 自由に旅を続けよう"][star_stage]

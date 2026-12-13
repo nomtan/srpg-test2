@@ -10,6 +10,70 @@ const EYE_FLAT_OUTER := 3.2
 const EYE_FLAT_DEPTH := 1.0
 ## The head meshes with their eye normals evened, by face id (shared by every preview of that face).
 static var _even_heads := {}
+const Hands := preload("res://scripts/character_edit/preview_hands.gd")
+const NECK_DROP := 0.014
+var hands := Hands.new()
+var arsenal := preload("res://scripts/character_edit/preview_arsenal.gd").new()
+var costume := preload("res://scripts/character_edit/costume_parts.gd").new()
+var order := preload("res://scripts/character_edit/order_costume.gd").new()
+var armored := false
+var lining := ShaderMaterial.new()
+
+
+func _ready() -> void:
+	super._ready()
+	preload("res://scripts/character_edit/preview_run.gd").install(animation_player,skeleton,body_mesh)
+	hands.attach(skeleton, body_id.contains("_female_"))
+	skeleton.add_child(arsenal)
+	arsenal.setup(animation_player)
+	_install_t_pose()
+	hands.tint(skin_color)
+
+
+# Standard 001 has a slight downward slope in the arms. Level both segments
+# and reset every animated bone so a previous motion cannot leak into inspection.
+func _install_t_pose() -> void:
+	var pose := Animation.new()
+	pose.loop_mode = Animation.LOOP_LINEAR
+	var path := String(animation_player.get_animation("idle").track_get_path(0)).get_slice(":",0)
+	for i in skeleton.get_bone_count():
+		var bone := String(skeleton.get_bone_name(i))
+		var rest := skeleton.get_bone_rest(i)
+		var track := pose.add_track(Animation.TYPE_ROTATION_3D)
+		pose.track_set_path(track,NodePath(path+":"+bone))
+		var rotation := rest.basis
+		if bone in ["mixamorig_LeftArm","mixamorig_RightArm","mixamorig_LeftForeArm","mixamorig_RightForeArm"]:
+			var angle := -4.4 if "ForeArm" in bone else 9.5
+			var parent := skeleton.get_bone_global_rest(skeleton.get_bone_parent(i)).basis
+			rotation = parent.inverse()*Basis(Vector3.BACK,deg_to_rad(angle if "Left" in bone else -angle))*parent*rotation
+		pose.rotation_track_insert_key(track,0,rotation.get_rotation_quaternion())
+		if bone == "mixamorig_Hips":
+			var pos := pose.add_track(Animation.TYPE_POSITION_3D)
+			pose.track_set_path(pos,NodePath(path+":"+bone))
+			pose.position_track_insert_key(pos,0,rest.origin)
+	animation_player.get_animation_library("").add_animation("t_pose",pose)
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	costume.follow_legs(skeleton)
+	order.animate(skeleton,animation_player.current_animation,delta)
+	hands.pose(animation_player != null and animation_player.current_animation == "run", delta, "" if animation_player.current_animation == "t_pose" else arsenal.weapon)
+
+
+func _apply_skin_color() -> void:
+	super._apply_skin_color()
+	hands.tint(Color("#48383a") if armored else skin_color)
+
+
+# Keep camera framing and head scaling in sync with the preview rig.
+func body_chin_z() -> float:
+	return super.body_chin_z() - NECK_DROP
+
+
+func set_neck_length(value: float) -> void:
+	super.set_neck_length(value)
+	if head_modifier != null: head_modifier.neck_offset -= NECK_DROP
 
 
 func _prepare_head_mesh(mesh: MeshInstance3D) -> void:
@@ -83,3 +147,60 @@ func _apply_flat_toon_to(mesh: MeshInstance3D) -> void:
 		elif mesh == hair_mesh: strength = 0.10
 		studio.set_shader_parameter("preview_form_strength", strength)
 		mesh.set_surface_override_material(surface, studio)
+
+
+func _prepare_neck_join(mesh: MeshInstance3D) -> void:
+	if mesh != body_mesh or not profile.has("neck_cut"):
+		super._prepare_neck_join(mesh)
+		return
+	mesh.mesh = NeckJoin.prepare(mesh.mesh, profile.neck_cut, false, _sculpt.bind(body_id.contains("_female_")), Hands.trim)
+
+
+# Change the silhouette in bind space, fading out before the shared neck loop.
+static func _sculpt(p: Vector3, female: bool) -> Vector3:
+	var x := absf(p.x)
+	if x > 0.345:
+		# Recess the cut edge inside the new palm, even on irregular wrist triangles.
+		var amount := smoothstep(0.345,0.357,x)
+		return (Vector3(signf(p.x)*0.361,0.748,-0.022)-p)*amount*0.58
+	var shoulder := smoothstep(0.045, 0.12, x) * (1.0 - smoothstep(0.13, 0.215, x)) * smoothstep(0.72, 0.81, p.y)
+	var waist := 1.0 - smoothstep(0.0, 0.095, absf(p.y - 0.60))
+	var hip := 1.0 - smoothstep(0.0, 0.092, absf(p.y - 0.485))
+	var thigh := 1.0 - smoothstep(0.0, 0.11, absf(p.y - 0.405))
+	var knee := 1.0 - smoothstep(0.0, 0.06, absf(p.y - 0.30))
+	var calf := 1.0 - smoothstep(0.0, 0.09, absf(p.y - 0.217))
+	var ankle := 1.0 - smoothstep(0.0, 0.068, absf(p.y - 0.094))
+	# Draw the knee and ankle under the hip. Fade the medial offset out at the inseam.
+	var inset := (0.026 if female else 0.020) * (1.0 - smoothstep(0.06,0.48,p.y))
+	var dx := x * ((0.025 if female else 0.06) * waist + (0.067 if female else 0.035) * hip)
+	dx -= inset * smoothstep(0.0,0.038,x)
+	dx -= 0.009 * thigh * smoothstep(0.0,0.032,x) * (1.0 - smoothstep(0.05,0.115,x))
+	dx -= (x - 0.10) * calf * 0.13 + (x - 0.118) * ankle * 0.10
+	var dz := 0.004 * knee - (p.z + 0.018) * calf * 0.10 + p.z * thigh * 0.035
+	var drop := 0.006 if female else 0.014
+	return Vector3(signf(p.x)*dx, -drop * shoulder, dz)
+
+
+func dress(outfit: String, gear: String, dye: Color, cape: String, cape_color: Color) -> void:
+	armored = gear == "order"
+	if armored:
+		lining.shader = preload("res://scripts/character_edit/armor_lining.gdshader")
+		lining.set_shader_parameter("tone",skin_color if has_skin_color() else Color("#fbdaba"))
+	body_mesh.material_override = lining if armored else null
+	var female := body_id.contains("_female_")
+	var heavy := get_body_shape("bulky")
+	var muscle := get_body_shape("muscle")
+	var slim := get_body_shape("slim")
+	var mantle := cape == "mantle"
+	hands.tint(Color("#48383a") if armored else skin_color)
+	costume.update(skeleton,outfit == "ranger" and not armored,gear == "sentinel",dye,
+		female,heavy,muscle,slim,mantle)
+	order.update(skeleton,armored,mantle,cape_color,female,heavy,muscle,slim)
+	for surface in body_mesh.mesh.get_surface_count():
+		var mat := body_mesh.get_surface_override_material(surface) as ShaderMaterial
+		if mat == null: continue
+		mat.set_shader_parameter("studio_body", true)
+
+		mat.set_shader_parameter("tunic", outfit == "ranger")
+		mat.set_shader_parameter("guards", gear == "sentinel")
+		mat.set_shader_parameter("cloth", dye)

@@ -21,7 +21,7 @@ const RECIPE_PATH := "user://character_edit/recipe.json"
 const RATIO_RANGE := Vector2(5.0, 7.5)
 const HEIGHT_RANGE := Vector2(0.85, 1.15)
 const SHAPES := [["slim", "細さ"], ["bulky", "太さ"], ["muscle", "筋肉"]]
-const CLIPS := [["idle", "待機"], ["walk", "歩く"], ["run", "走る"]]
+const CLIPS := [["idle", "待機"], ["walk", "歩く"], ["run", "走る"], ["t_pose", "Tポーズ"]]
 ## id, label (the body and head of each base set: BASES)
 const SEXES := [
 	["male", "男性"],
@@ -35,7 +35,7 @@ const BASES := [
 const DEFAULT_BASE := "001"
 ## name, head ratio, height scale, {shape: value}
 const PRESETS := [
-	["標準", 6.0, 1.0, {}],
+	["標準", 6.5, 0.94, {}],
 	["細身", 6.5, 1.02, {"slim": 0.8}],
 	["がっしり", 6.0, 1.0, {"bulky": 0.5, "muscle": 0.6}],
 	["筋肉質", 6.2, 1.03, {"muscle": 1.0}],
@@ -92,6 +92,35 @@ const HAIR_ADJUSTS := [["hair_height", "上下"], ["hair_depth", "前後"], ["ha
 ## The ear types (Assembler.EAR_TYPES): id, label.
 const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・悪魔）"]]
 
+const WARDROBE := {
+	"weapon": {"":"なし","sword":"剣","greatsword":"両手剣","dual":"双剣","staff":"杖"},
+	"outfit": {"": "インナー", "ranger": "旅団の戦装束"},
+	"gear": {"": "なし", "sentinel": "衛士の鎧", "order":"白銀騎士の鎧"},
+	"dye": {"#226471": "青磁", "#8e3044": "紅蓮", "#574685": "菫", "#c0ac87": "砂金"},
+	"cape": {"":"なし","mantle":"騎士のマント"},
+	"cape_color": {"#344979":"紺青","#9d3042":"深紅","#22604f":"深緑","#393649":"黒紫"}
+}
+const ATTACK_NAMES := {
+	"": ["攻撃 Ⅰ","攻撃 Ⅱ"],
+	"sword": ["流星斬","昇月斬"],
+	"greatsword": ["天墜","大旋風"],
+	"dual": ["双牙クロス","双翼開花"],
+	"staff": ["星光弾","月の波紋"],
+}
+const START_SET := {"weapon":"", "outfit": "ranger", "gear": "sentinel", "dye": "#226471", "cape":"", "cape_color":"#344979"}
+var cape_picker: ColorPickerButton
+var attack_buttons: Array[Button] = []
+var attack_heading: Label
+var attack_progress: ProgressBar
+var camera_margin := 1.0
+var camera_lift := 0.0
+## Apparent width in standing heights, and minimum vertical framing for raised props.
+const PROP_FRAME := {
+	"sword": Vector3(0.94,1.35,1.19), "greatsword": Vector3(0.99,1.50,1.44),
+	"dual": Vector3(0.99,1.32,1.15), "staff": Vector3(0.78,1.16,1.32)
+}
+var wardrobe := START_SET.duplicate()
+var wardrobe_buttons := {}
 var character: Node3D
 var turntable: Node3D
 var camera: Camera3D
@@ -167,6 +196,23 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if auto_turn: yaw += delta * 0.6
 	turntable.rotation.y = yaw
+	var margin := 1.0
+	var attacking: bool = character.arsenal.attack >= 0
+	var player: AnimationPlayer = character.animation_player
+	attack_progress.value = player.current_animation_position / maxf(player.current_animation_length,0.01) if attacking else 0.0
+	if current_clip == "t_pose" and not attacking:
+		var viewport := get_viewport().get_visible_rect().size
+		var available := viewport.x - 744.0 * minf(1.0,viewport.x/1280.0)
+		margin = maxf(1.0,viewport.y/maxf(1,available)*0.82)
+	elif wardrobe.weapon:
+		var view := get_viewport().get_visible_rect().size
+		var gap := view.x - 744.0 * minf(1.0,view.x/1280.0)
+		var bounds: Vector3 = PROP_FRAME[wardrobe.weapon]
+		var reach := bounds.y if attacking else bounds.x
+		var minimum := 1.18 if wardrobe.weapon=="greatsword" else 1.0
+		margin = maxf(bounds.z if attacking else minimum,reach*view.y/(1.24*maxf(1,gap)))
+	camera_margin = lerpf(camera_margin,margin,1.0-exp(-delta*12.0))
+	camera_lift = lerpf(camera_lift,0.06 if attacking else 0.0,1.0-exp(-delta*12.0))
 	_update_camera()
 
 
@@ -195,7 +241,7 @@ func recipe() -> Dictionary:
 	face["ear_type"] = character.ear_type
 	# -1: the face's own length (not set), so a recipe follows the face it is put on.
 	face["lash_length"] = snappedf(character.lash_length, 0.01) if character.lash_length >= 0.0 else -1.0
-	return {"profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
+	return {"wardrobe": wardrobe.duplicate(), "profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "neck_length": snappedf(character.neck_length, 0.01), "skin_color": skin_color_text(), "face": face,
 		"hair": character.hair_id, "hair_color": hair_color_text(), "hair_gradient": hair_gradient_text(),
@@ -212,6 +258,11 @@ func hair_adjust() -> Dictionary:
 ## DEFAULT with the face patterns' defaults (face_patterns.json "defaults").
 func default_recipe() -> Dictionary:
 	var data := DEFAULT.duplicate(true)
+	data.wardrobe = START_SET.duplicate()
+	data.head_ratio = 6.5
+	data.height_scale = 0.94
+	data.neck_length = -0.35
+	data.hair = "hair_009" if sex == "female" else DEFAULT_HAIR
 	data["face"] = default_face()
 	return data
 
@@ -222,6 +273,13 @@ func default_face() -> Dictionary:
 	for kind: Array in FACE_KINDS: face[kind[0]] = str(defaults.get(kind[0], ""))
 	var contour := {}
 	for shape: Array in FACE_SHAPES: contour[shape[0]] = 0.0
+	if sex == "female":
+		face.eye_size = "slightly_large"
+		contour.face_length = -0.18
+		contour.face_width = 0.12
+	else:
+		contour.jaw_angle = 0.2
+		contour.face_width = 0.16
 	face["contour"] = contour
 	face["ear_type"] = "human"
 	face["lash_length"] = -1.0  # the face's own
@@ -253,7 +311,13 @@ func skin_color_text() -> String:
 
 func apply_recipe(data: Dictionary) -> void:
 	if data.has("sex") or data.has("base"): _swap_body(str(data.get("sex", sex)), str(data.get("base", base)))
-	character.set_neck_length(float(data.get("neck_length", 0.0)))
+	if data.get("wardrobe") is Dictionary:
+		for slot in WARDROBE:
+			var item: Variant = data.wardrobe.get(slot)
+			wardrobe[slot] = item if WARDROBE[slot].has(item) else START_SET[slot]
+			if slot == "cape_color" and item is String and Color.html_is_valid(item):
+				wardrobe[slot] = "#" + Color.html(item).to_html(false)
+	character.set_neck_length(float(data.get("neck_length", character.neck_length)))
 	character.set_head_ratio(clampf(float(data.get("head_ratio", 6.0)), RATIO_RANGE.x, RATIO_RANGE.y))
 	character.set_height_scale(clampf(float(data.get("height_scale", 1.0)), HEIGHT_RANGE.x, HEIGHT_RANGE.y))
 	var shapes: Dictionary = data.get("shapes", {})
@@ -284,14 +348,22 @@ func apply_recipe(data: Dictionary) -> void:
 
 ## Switches to the male or female base body (and its head), keeping the build, skin tone and clip.
 func set_sex(id: String) -> void:
-	if id == sex:
+	if id == sex or _sex_entry(id).is_empty():
 		_refresh()
 		return
 	var kept := recipe()
+	if kept.hair == default_recipe().hair:
+		kept.hair = "hair_009" if id == "female" else DEFAULT_HAIR
 	kept.erase("sex")
 	kept.erase("neck_thin")  # the new body's own neck
 	kept.face.erase("lash_length")  # the new face's own lashes
+	var previous := default_face()
 	_swap_body(id, base)
+	var next := default_face()
+	if kept.face.eye_size == previous.eye_size: kept.face.eye_size = next.eye_size
+	for field in previous.contour:
+		if is_equal_approx(float(kept.face.contour[field]), float(previous.contour[field])):
+			kept.face.contour[field] = next.contour[field]
 	apply_recipe(kept)
 
 
@@ -490,7 +562,7 @@ func save_recipe() -> void:
 		status.text = "保存できませんでした"
 		return
 	file.store_string(JSON.stringify(recipe(), "  "))
-	status.text = "保存しました: " + ProjectSettings.globalize_path(RECIPE_PATH)
+	status.text = "レシピを保存しました"
 
 
 func load_recipe() -> void:
@@ -501,6 +573,8 @@ func load_recipe() -> void:
 	if data is Dictionary:
 		# A recipe saved before the face patterns: the face's defaults.
 		if not data.get("face") is Dictionary: data["face"] = default_face()
+		if not data.get("wardrobe") is Dictionary:
+			data.wardrobe = {"outfit":"","gear":"","dye":START_SET.dye}
 		apply_recipe(data)
 		status.text = "読み込みました"
 
@@ -523,8 +597,18 @@ func _set_angle(degrees: float) -> void:
 
 
 func play(id: String) -> void:
+	character.arsenal.cancel()
+	if id == "t_pose":
+		set_framing("full")
+		face_front()
 	current_clip = id
 	character.play_animation(id)
+
+
+func play_attack(index: int) -> void:
+	if wardrobe.weapon == "": return
+	set_framing("full")
+	character.arsenal.perform(index)
 
 
 # --- World ----------------------------------------------------------------------------------------
@@ -532,7 +616,26 @@ func play(id: String) -> void:
 func _build_world() -> void:
 	var environment := WorldEnvironment.new()
 	environment.environment = Environment.new()
-	environment.environment.background_mode = Environment.BG_COLOR
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	var sky := CanvasLayer.new()
+	sky.layer = -10
+	add_child(sky)
+	var backdrop := TextureRect.new()
+	var texture := GradientTexture2D.new()
+	texture.gradient = Gradient.new()
+	texture.gradient.colors = PackedColorArray([Color("#8399a2"),Color("#40556a"),Color("#101a2d")])
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5,0.65)
+	texture.fill_to = Vector2(0.84,0.88)
+	texture.width = 1024
+	texture.height = 1024
+	backdrop.texture = texture
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sky.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	environment.environment.background_mode = Environment.BG_CANVAS
+	environment.environment.background_canvas_max_layer = -10
 	environment.environment.background_color = Color(0.20, 0.22, 0.27)
 	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.environment.ambient_light_color = Color(0.75, 0.75, 0.8)
@@ -544,13 +647,13 @@ func _build_world() -> void:
 	add_child(light)
 	var pedestal := MeshInstance3D.new()
 	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = 0.75
-	cylinder.bottom_radius = 0.8
+	cylinder.top_radius = 0.52
+	cylinder.bottom_radius = 0.55
 	cylinder.height = 0.08
 	pedestal.mesh = cylinder
 	pedestal.position.y = -0.04
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.25, 0.27, 0.32)
+	material.albedo_color = Color("#343d52")
 	material.roughness = 0.8
 	pedestal.material_override = material
 	add_child(pedestal)
@@ -567,6 +670,9 @@ func _update_camera() -> void:
 	var head: float = height / character.current_ratio()
 	var target := Vector3(0, height * 0.52, 0)
 	var span := height * 1.24
+	if framing == "full":
+		span *= camera_margin
+		target.y += height*camera_lift
 	if framing == "upper":
 		target.y = height * 0.82
 		span = height * 0.57
@@ -587,16 +693,38 @@ func _build_ui() -> void:
 	var layout := Control.new()
 	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var theme := Theme.new()
+	theme.set_constant("h_separation","TabContainer",14)
 	var selected := StyleBoxFlat.new()
-	selected.bg_color = Color("#384858")
+	selected.bg_color = Color("#256064")
 	selected.border_color = Color("#d8b87d")
 	selected.border_width_bottom = 2
 	selected.set_corner_radius_all(3)
 	for side in [SIDE_LEFT, SIDE_RIGHT]:
-		selected.set_content_margin(side, 5)
+		selected.set_content_margin(side, 6)
 	theme.set_stylebox("pressed", "Button", selected)
 	theme.set_stylebox("hover_pressed", "Button", selected)
-	theme.set_stylebox("tab_selected", "TabContainer", selected)
+	var tab_style := selected.duplicate() as StyleBoxFlat
+	tab_style.content_margin_left = 15
+	tab_style.content_margin_right = 15
+	theme.set_stylebox("tab_selected", "TabContainer", tab_style)
+	for state in ["normal","hover","disabled"]:
+		var tile := selected.duplicate() as StyleBoxFlat
+		tile.bg_color = Color("#33475a") if state == "hover" else Color("#203044")
+		tile.border_width_bottom = 0
+		tile.content_margin_top = 7
+		tile.content_margin_bottom = 7
+		theme.set_stylebox(state, "Button", tile)
+		tile = tile.duplicate()
+		tile.content_margin_left = 15
+		tile.content_margin_right = 15
+		theme.set_stylebox("tab_"+("unselected" if state == "normal" else ("hovered" if state == "hover" else state)), "TabContainer", tile)
+	theme.set_stylebox("panel", "TabContainer", StyleBoxEmpty.new())
+	for state in ["slider","grabber_area","grabber_area_highlight"]:
+		var track := StyleBoxFlat.new()
+		track.bg_color = Color("#35475b") if state == "slider" else Color("#68b8b2")
+		track.content_margin_top = 4
+		track.set_corner_radius_all(2)
+		theme.set_stylebox(state,"HSlider",track)
 	layout.theme = theme
 	layer.add_child(layout)
 	var fit_layout := func() -> void:
@@ -612,6 +740,55 @@ func _build_ui() -> void:
 	var tabs := TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(tabs)
+	tabs.get_tab_bar().tab_alignment = TabBar.ALIGNMENT_CENTER
+	var wear := _scroll_column(tabs, "衣装・装備")
+	var weapons := _scroll_column(tabs, "武器")
+	for slot: String in WARDROBE:
+		var panel := weapons if slot=="weapon" else wear
+		panel.add_child(_heading({"outfit":"服", "gear":"鎧", "dye":"服の色","weapon":"武器の種類","cape":"マント","cape_color":"マントの色"}[slot]))
+		var row := GridContainer.new()
+		row.columns = 4 if slot in ["dye","cape_color"] else (3 if slot in ["weapon","gear"] else 2)
+		panel.add_child(row)
+		wardrobe_buttons[slot] = {}
+		var group := ButtonGroup.new()
+		for item: String in WARDROBE[slot]:
+			var choice := _button(WARDROBE[slot][item], _equip.bind(slot,item))
+			choice.toggle_mode = true
+			choice.button_group = group
+			choice.custom_minimum_size.y = 46 if slot=="weapon" else 36
+			if slot in ["dye","cape_color"]: _add_chip(choice, Color.html(item))
+			row.add_child(choice)
+			wardrobe_buttons[slot][item] = choice
+	cape_picker = ColorPickerButton.new()
+	cape_picker.edit_alpha = false
+	var custom_dye := HBoxContainer.new()
+	wear.add_child(custom_dye)
+	custom_dye.add_child(_note("マントの自由色"))
+	cape_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cape_picker.custom_minimum_size.y = 32
+	cape_picker.color_changed.connect(func(color: Color) -> void:
+		if not _syncing: _equip("cape_color","#" + color.to_html(false)))
+	custom_dye.add_child(cape_picker)
+	attack_heading = _heading("")
+	weapons.add_child(attack_heading)
+	var skills := HBoxContainer.new()
+	weapons.add_child(skills)
+	for i in 2:
+		var button := _button("",play_attack.bind(i))
+		button.custom_minimum_size.y = 48
+		skills.add_child(button)
+		attack_buttons.append(button)
+	attack_progress = ProgressBar.new()
+	attack_progress.max_value = 1
+	attack_progress.step = 0.001
+	attack_progress.show_percentage = false
+	attack_progress.custom_minimum_size.y = 5
+	for state in ["background","fill"]:
+		var strip := StyleBoxFlat.new()
+		strip.bg_color = Color("#68b8b2") if state == "fill" else Color("#203044")
+		attack_progress.add_theme_stylebox_override(state,strip)
+	weapons.add_child(attack_progress)
+	weapons.add_child(_note("攻撃後は元の動作に戻ります"))
 	var hair_box := _scroll_column(tabs, "髪")
 	var face_box := _scroll_column(tabs, "顔")
 
@@ -636,9 +813,10 @@ func _build_ui() -> void:
 		sexes.add_child(button)
 		sex_buttons[entry[0]] = button
 
-	box.add_child(_heading("素体"))
+
 	var bases := HBoxContainer.new()
 	box.add_child(bases)
+	bases.visible = BASES.size() > 1
 	var base_group := ButtonGroup.new()
 	for entry: Array in BASES:
 		var button := _button(entry[1], set_base.bind(entry[0]))
@@ -686,10 +864,10 @@ func _build_ui() -> void:
 	skin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	custom.add_child(skin_label)
 
-	box.add_child(_heading("レシピ"))
+	right.add_child(_heading("レシピ"))
 	var actions := GridContainer.new()
 	actions.columns = 2
-	box.add_child(actions)
+	right.add_child(actions)
 	actions.add_child(_button("ランダム", randomize_recipe))
 	actions.add_child(_button("リセット", reset_recipe))
 	actions.add_child(_button("保存", save_recipe))
@@ -697,7 +875,7 @@ func _build_ui() -> void:
 	status = _note("")
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size = Vector2(320, 0)
-	box.add_child(status)
+	right.add_child(status)
 
 	hair_box.add_child(_heading("髪型"))
 	var hairs := GridContainer.new()
@@ -828,10 +1006,11 @@ func _build_ui() -> void:
 	ear_note = _note("この頭は耳の変更に未対応")
 	face_box.add_child(ear_note)
 
-	box.add_child(_heading("アニメーション"))
-	var clips := HBoxContainer.new()
-	box.add_child(clips)
-	for clip: Array in CLIPS: clips.add_child(_button(clip[1], play.bind(clip[0])))
+	for panel in [wear,weapons]:
+		panel.add_child(_heading("アニメーション"))
+		var clips := HBoxContainer.new()
+		panel.add_child(clips)
+		for clip: Array in CLIPS: clips.add_child(_button(clip[1], play.bind(clip[0])))
 
 
 func _build_view_controls(parent: VBoxContainer) -> void:
@@ -877,10 +1056,10 @@ func _column(layout: Control, right: bool) -> VBoxContainer:
 	panel.offset_bottom = -12
 	panel.custom_minimum_size = Vector2(360, 0)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#202731")
+	style.bg_color = Color("#111e2e")
 	style.set_corner_radius_all(8)
 	style.set_border_width_all(1)
-	style.border_color = Color("#47515e")
+	style.border_color = Color("#465668")
 	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
 		style.set_content_margin(side, 8)
 	panel.add_theme_stylebox_override("panel", style)
@@ -998,8 +1177,24 @@ func _button(text: String, action: Callable) -> Button:
 	return button
 
 
+func _equip(slot: String, item: String) -> void:
+	wardrobe[slot] = item
+	_refresh()
+
+
 func _refresh() -> void:
+	character.arsenal.equip(wardrobe.weapon)
+	attack_heading.text = "攻撃をプレビュー" if wardrobe.weapon else "武器を選択してください"
+	for i in attack_buttons.size():
+		attack_buttons[i].text = ATTACK_NAMES[wardrobe.weapon][i]
+		attack_buttons[i].disabled = wardrobe.weapon == ""
+	character.dress(wardrobe.outfit, wardrobe.gear, Color.html(wardrobe.dye),wardrobe.cape,Color.html(wardrobe.cape_color))
 	_syncing = true
+	if "#" + cape_picker.color.to_html(false) != wardrobe.cape_color:
+		cape_picker.color = Color.html(wardrobe.cape_color)
+	for slot in wardrobe_buttons:
+		for item in wardrobe_buttons[slot]:
+			wardrobe_buttons[slot][item].set_pressed_no_signal(wardrobe[slot] == item)
 	for id: String in sex_buttons:
 		sex_buttons[id].set_pressed_no_signal(id == sex)
 	for id: String in base_buttons:

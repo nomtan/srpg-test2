@@ -2,7 +2,7 @@ extends RefCounted
 ## Canonicalise the two exported cut loops and carry a bind-space blend mask in CUSTOM2.
 ## The mask stays on the neck through animation, head scaling and blend shapes.
 
-static func prepare(source: ArrayMesh, cut: Dictionary, head := false) -> ArrayMesh:
+static func prepare(source: ArrayMesh, cut: Dictionary, head := false, sculpt := Callable(), filter_indices := Callable()) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.blend_shape_mode = source.blend_shape_mode
 	for shape in source.get_blend_shape_count(): mesh.add_blend_shape(source.get_blend_shape_name(shape))
@@ -13,9 +13,21 @@ static func prepare(source: ArrayMesh, cut: Dictionary, head := false) -> ArrayM
 		var arrays := source.surface_get_arrays(surface)
 		var shapes := source.surface_get_blend_shape_arrays(surface)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		if filter_indices.is_valid():
+			arrays[Mesh.ARRAY_INDEX] = filter_indices.call(vertices, arrays[Mesh.ARRAY_INDEX])
 		var mask := PackedFloat32Array()
 		mask.resize(vertices.size() * 4)
 		for index in vertices.size():
+			if sculpt.is_valid():
+				var rest := vertices[index]
+				mask[index * 4 + 1] = rest.x
+				mask[index * 4 + 2] = rest.y
+				mask[index * 4 + 3] = rest.z
+				var shift: Vector3 = sculpt.call(rest)
+				vertices[index] += shift
+				if source.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_NORMALIZED:
+					for shape: Array in shapes:
+						shape[Mesh.ARRAY_VERTEX][index] += shift
 			var p := vertices[index] - origin
 			var radial := Vector2(p.x, p.z).length()
 			var distance := Vector2(p.y, maxf(radial - float(cut["radius"]), 0.0)).length()

@@ -119,7 +119,9 @@ float skin_mask(vec3 c) {
 varying vec3 expression_rest_position;
 varying vec3 expression_rest_normal;
 
+#include "res://scripts/character_edit/wardrobe.gdshaderinc"
 void vertex() {
+	dress_position = CUSTOM2.yzw;
 	neck_join = neck_join_enabled ? CUSTOM2.r : 0.0;
 	// VERTEX is already skinned here; use the baked bind pose when available.
 	expression_rest_position = expression_rest_custom ? CUSTOM0.xyz : VERTEX;
@@ -210,6 +212,7 @@ void fragment() {
 		}
 	}
 	base.rgb = mix(base.rgb, skin_recolor_enabled ? skin_color : skin_reference, neck_join);
+	if (studio_body) base.rgb = dress_surface(base.rgb, skin_recolor_enabled ? skin_color : skin_reference, NORMAL);
 	if (preview_form_strength > 0.0) {
 		float facing = dot(normalize(NORMAL), normalize(vec3(-0.55, 0.65, 0.65)));
 		float strength = mix(preview_form_strength, 0.12, neck_join);
