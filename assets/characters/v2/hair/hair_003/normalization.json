@@ -21,35 +21,22 @@
     0.918
   ],
   "cut": {
-    "by": "texture colour per face (centre + 4 half-way samples)",
-    "skin": "s<0.42 & v>0.45, or hue 0.048-0.2 & v>0.45",
-    "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
+    "by": "texture colour per face (centre + vertex half-way samples), source geometry preserved",
+    "skin_v": 0.45,
     "min_z": 0.86,
-    "front_y": 0.005,
-    "deep": 1.0,
-    "ear_low": 0.893,
-    "min_piece": 40,
-    "out_d": 0.0008,
-    "warp": {
-      "from": "Tripo front skin (y<0, z>0.87) onto the face base",
-      "k": 8,
-      "near": 0.008,
-      "far": 0.025
-    },
-    "push": "behind front_y only (front strands stay as Tripo made them, the sunk parts hidden by the skin)",
-    "crown": {
-      "crown_z": 0.975,
-      "face_top": 0.965,
-      "repaint": "no skin faces above crown_z (nothing repainted)"
-    }
+    "keep_piece": 40,
+    "far_skin": 0,
+    "crown_z": 0.975,
+    "skin_specks": "Only complete connected skin components of at most six faces may join the hair",
+    "scalp": "source hair-coloured scalp retained; crown skin texels painted in shadow tone"
   },
   "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
   "texture": "4096 source scaled to 2048 JPEG quality 92",
-  "faces": 6969,
+  "faces": 6935,
   "bones": [
     "head"
   ],
-  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py, hair_contour_keys.py, finalize_hair.py)",
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/: place_hair_asis.py -- assets/characters/tripo/hair/003/model.glb assets/characters/v2/face/human_female_001/model.glb <out> 0.234 0,0.027,0.531 0.86 40 0.45 0; hair_contour_keys.py; finalize_hair.py -- <directory> 1 0 hair_003",
   "shape_keys": {
     "keys": [
       "face_length_pos",
@@ -63,5 +50,30 @@
     "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
   },
   "hair_reference": "#6d3d2e",
-  "placement": "ear, matched by eye on front / side overlays with the face base (the Tripo head's size differs per model), 2026-12-09"
+  "placement": "2026-12-13: preserve Tripo reference spikes, swept-back side locks, sideburns and nape; whole-hair ICP scale/translation and minimal cranium clearance only",
+  "route": "as-is: source hair cut by colour, similarity fit of source face onto base; no per-vertex warp or push",
+  "fit": {
+    "icp_scale": [
+      1.06602,
+      1.06602,
+      1.06602
+    ],
+    "icp_offset": [
+      0.0,
+      -0.00246,
+      -0.05981
+    ],
+    "icp_residual_mm_p50_p90": [
+      1.23,
+      3.64
+    ],
+    "inflate": 1.005,
+    "inflate_centre": [
+      0.0,
+      0.02,
+      0.935
+    ],
+    "cranium_bare_after": 116,
+    "faces": 6935
+  }
 }

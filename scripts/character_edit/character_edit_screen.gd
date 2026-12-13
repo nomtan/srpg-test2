@@ -70,7 +70,7 @@ const HAIR_COLORS := [
 	["桃", "#e897b8"],
 	["白", "#f2f0ec"],
 ]
-const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR, "hair_color": "", "hair_gradient": []}
+const DEFAULT := {"head_ratio": 6.0, "height_scale": 1.0, "neck_length": 0.0, "shapes": {}, "skin_color": "", "hair": DEFAULT_HAIR, "hair_color": "", "hair_gradient": []}
 ## The hair a new recipe starts with ("" none; a missing part falls back to none).
 const DEFAULT_HAIR := "hair_001"
 const HAIR_LABELS := {
@@ -197,7 +197,7 @@ func recipe() -> Dictionary:
 	face["lash_length"] = snappedf(character.lash_length, 0.01) if character.lash_length >= 0.0 else -1.0
 	return {"profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
-		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "skin_color": skin_color_text(), "face": face,
+		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "neck_length": snappedf(character.neck_length, 0.01), "skin_color": skin_color_text(), "face": face,
 		"hair": character.hair_id, "hair_color": hair_color_text(), "hair_gradient": hair_gradient_text(),
 		"hair_adjust": hair_adjust()}
 
@@ -253,6 +253,7 @@ func skin_color_text() -> String:
 
 func apply_recipe(data: Dictionary) -> void:
 	if data.has("sex") or data.has("base"): _swap_body(str(data.get("sex", sex)), str(data.get("base", base)))
+	character.set_neck_length(float(data.get("neck_length", 0.0)))
 	character.set_head_ratio(clampf(float(data.get("head_ratio", 6.0)), RATIO_RANGE.x, RATIO_RANGE.y))
 	character.set_height_scale(clampf(float(data.get("height_scale", 1.0)), HEIGHT_RANGE.x, HEIGHT_RANGE.y))
 	var shapes: Dictionary = data.get("shapes", {})
@@ -451,6 +452,7 @@ func set_value(key: String, value: float) -> void:
 		"head_ratio": character.set_head_ratio(value)
 		"height_scale": character.set_height_scale(value)
 		"neck_thin": character.set_neck_thin(value)
+		"neck_length": character.set_neck_length(value)
 		"lash_length": character.set_lash_length(value)
 		_:
 			if key in Assembler.FACE_SHAPE_PARAMS: character.set_face_shape(key, value)
@@ -659,6 +661,7 @@ func _build_ui() -> void:
 	for shape: Array in SHAPES:
 		_slider(box, shape[0], shape[1], 0.0, 1.0, 0.01)
 	_slider(box, "neck_thin", "首の細さ", 0.0, 1.0, 0.01)
+	_slider(box, "neck_length", "首の長さ", -1.0, 1.0, 0.01)
 
 	box.add_child(_heading("肌の色"))
 	var tones := GridContainer.new()
@@ -854,7 +857,7 @@ func _build_view_controls(parent: VBoxContainer) -> void:
 
 
 static func _hair_label(id: String) -> String:
-	if id == "": return "なし"
+	if id == "": return "坊主・なし"
 	return HAIR_LABELS.get(id, id)
 
 
@@ -1004,7 +1007,7 @@ func _refresh() -> void:
 	if base_label != null:
 		base_label.text = "人間・%s　素体 %s" % [_sex_entry(sex)[1], base]
 	var values := {"head_ratio": character.current_ratio(), "height_scale": character.height_scale,
-		"neck_thin": character.neck_thin}
+		"neck_thin": character.neck_thin, "neck_length": character.neck_length}
 	for shape: Array in SHAPES: values[shape[0]] = character.get_body_shape(shape[0])
 	for shape: Array in FACE_SHAPES: values[shape[0]] = character.get_face_shape(shape[0])
 	for entry: Array in HAIR_ADJUSTS: values[entry[0]] = character.get_hair_adjust(entry[0])
@@ -1014,10 +1017,11 @@ func _refresh() -> void:
 	if skin_picker != null:
 		skin_picker.color = character.skin_color if character.has_skin_color() else Color(0.96, 0.83, 0.71)
 	var hair_ok: bool = character.hair_id != ""
+	var hair_color_ok: bool = hair_ok
 	if hair_picker != null:
 		hair_picker.color = character.hair_color if character.has_hair_color() else character.hair_reference()
-		hair_picker.disabled = not hair_ok
-		hair_picker.modulate.a = 1.0 if hair_ok else 0.35
+		hair_picker.disabled = not hair_color_ok
+		hair_picker.modulate.a = 1.0 if hair_color_ok else 0.35
 		hair_color_label.text = "グラデ" if character.has_hair_gradient() else hair_color_text() if character.has_hair_color() else "標準"
 	if hair_gradient_toggle != null:
 		var gradient_on: bool = character.has_hair_gradient()
@@ -1027,7 +1031,7 @@ func _refresh() -> void:
 			hair_gradient_rows[stop].visible = gradient_on
 			if gradient_on: hair_gradient_pickers[stop].color = character.hair_gradient[stop]
 			hair_gradient_pickers[stop].disabled = not hair_ok
-	for swatch in hair_swatches: swatch.disabled = not hair_ok
+	for swatch in hair_swatches: swatch.disabled = not hair_color_ok
 	for entry: Array in HAIR_ADJUSTS:
 		sliders[entry[0]].editable = hair_ok
 		value_labels[entry[0]].text = "%+d" % roundi(values[entry[0]] * 100.0) if hair_ok else "－"
@@ -1059,6 +1063,7 @@ func _refresh() -> void:
 	value_labels["height_scale"].text = "%.2f m" % character.standing_height_m()
 	for shape: Array in SHAPES: value_labels[shape[0]].text = "%d%%" % roundi(values[shape[0]] * 100.0)
 	value_labels["neck_thin"].text = "%d%%" % roundi(values.neck_thin * 100.0)
+	value_labels["neck_length"].text = "%+d%%" % roundi(values.neck_length * 100.0)
 	value_labels["lash_length"].text = ("なし" if values.lash_length <= 0.0 else "%d%%" % roundi(values.lash_length * 100.0)) if eyes_ok else "－"
 	sliders["lash_length"].editable = eyes_ok
 	var contour_ok: bool = character.has_face_shape()

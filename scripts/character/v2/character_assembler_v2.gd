@@ -44,6 +44,8 @@ extends "res://scripts/character/rigged_character.gd"
 ## looping idle / walk / run, play_animation.
 
 const HeadScaleModifier := preload("res://scripts/character/v2/head_scale_modifier.gd")
+const NeckJoin := preload("res://scripts/character/v2/neck_join.gd")
+const NECK_LENGTH_EXTENT := 0.012
 const PROFILE_PATH := "res://assets/characters/v2/profiles/standard.json"
 ## Profiles by id (profiles/<id>.json): a body names its own in normalization.json "profile".
 const PROFILE_DIR := "res://assets/characters/v2/profiles"
@@ -104,6 +106,8 @@ signal hair_changed(hair_id: String)
 ## circle, 1 = a thin neck, the female base's own). Below 0: the body's default (its normalization.json
 ## "neck_thin_default", else 0).
 @export_range(-1.0, 1.0, 0.01) var neck_thin := -1.0
+## Neck extension in profile units: -1 short, 0 original, 1 long (about +/-2.2 cm at model_scale 1.85).
+@export_range(-1.0, 1.0, 0.01) var neck_length := 0.0
 ## The chosen face patterns by kind (eye_type, eye_color), ids of face_patterns.json (the colour also
 ## "#rrggbb"). A missing kind keeps the face as built (and eye_color as set).
 @export var face_patterns := {}
@@ -159,6 +163,7 @@ func _ready() -> void:
 	if head_ratio > 0.0: set_head_ratio(head_ratio)
 	else: set_head_scale(head_scale)
 	set_neck_thin(neck_thin if neck_thin >= 0.0 else default_neck_thin())
+	set_neck_length(neck_length)
 	super._ready()
 	_apply_skin_color()
 	_apply_hair_color()
@@ -238,9 +243,11 @@ func _build_body() -> void:
 	for node in skeleton.find_children("*", "MeshInstance3D", false, false):
 		body_mesh = node
 		break
+	_prepare_neck_join(body_mesh)
 	head_modifier = HeadScaleModifier.new()
 	head_modifier.name = "HeadScale"
 	head_modifier.bone_name = profile.get("head_scale_pivot_bone", "head")
+	head_modifier.neck_bone_name = profile.get("neck_bone", "mixamorig_Neck")
 	skeleton.add_child(head_modifier)
 
 
@@ -270,11 +277,22 @@ func set_head(id: String) -> void:
 	skeleton.add_child(mesh)
 	mesh.transform = local
 	bind_report[id] = _bind_by_name(mesh, source_skeleton)
+	# Independent glTF exports round inverse binds differently. The shared neck loop must use the
+	# body's exact bind too: even sub-micron differences can leave background pixels along the cut.
+	if body_mesh != null and body_mesh.skin != null and mesh.skin != null:
+		mesh.skin = mesh.skin.duplicate()
+		var neck_name := str(profile.get("neck_bone", "mixamorig_Neck"))
+		for bind in mesh.skin.get_bind_count():
+			if str(mesh.skin.get_bind_name(bind)) != neck_name: continue
+			for body_bind in body_mesh.skin.get_bind_count():
+				if str(body_mesh.skin.get_bind_name(body_bind)) == neck_name:
+					mesh.skin.set_bind_pose(bind, body_mesh.skin.get_bind_pose(body_bind))
 	mesh.skeleton = mesh.get_path_to(skeleton)
 	scene.free()
 	head_mesh = mesh
 	head_id = id
 	_prepare_head_mesh(mesh)
+	_prepare_neck_join(mesh)
 	_build_eyes()
 	_fit_hair()
 	_apply_neck_thin()
@@ -293,6 +311,11 @@ func set_head(id: String) -> void:
 ## character editor's preview (preview_character.gd) evens the normals round the eyes.
 func _prepare_head_mesh(_mesh: MeshInstance3D) -> void:
 	pass
+
+
+func _prepare_neck_join(mesh: MeshInstance3D) -> void:
+	if mesh != null and mesh.mesh is ArrayMesh and profile.has("neck_cut"):
+		mesh.mesh = NeckJoin.prepare(mesh.mesh, profile["neck_cut"], mesh == head_mesh)
 
 
 ## Swaps the hair: its mesh moves onto the body's skeleton (bound by bone name, like the head), the old
@@ -388,30 +411,27 @@ func hair_adjust_transform() -> Transform3D:
 	return Transform3D(Basis.from_scale(scale), HAIR_PIVOT + move - scale * HAIR_PIVOT)
 
 
-## The current hair's scalp paint on the current face: {"mask": Texture2D, "color": Color}, or {} (no hair,
-## a whole character's head, or a hair without scalp_mask.png).
+## Scalp paint on the current face: {"mask": Texture2D, "color": Color}.
+## With no hair, a chosen hair colour paints the face's shaved growth region;
+## with a hair part, a separate mask paints the sides/back and leaves the forehead clear.
 func scalp() -> Dictionary:
-	if hair_id == "" or hair_mesh == null or not is_face(head_id): return {}
-	var folder := "%s/%s" % [HAIR_DIR, hair_id]
-	if not ResourceLoader.exists(folder + "/scalp_mask.png"): return {}
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder + "/normalization.json"))
-	# The mask is painted in the UVs of the face the hair is fitted to: only faces made from the same source
-	# mesh share them (on a 002 face it would land elsewhere).
-	var fitted := str(data.get("fitted_to", "")) if data is Dictionary else ""
-	if fitted != "" and _face_source(fitted.get_base_dir().get_file()) != _face_source(head_id): return {}
-	var rgb: Variant = data.get("scalp_color") if data is Dictionary else null
-	var color := Color(float(rgb[0]), float(rgb[1]), float(rgb[2])) if rgb is Array and rgb.size() == 3 else Color(0.36, 0.24, 0.2)
-	if has_hair_recolor():
-		# The chosen colour (a gradient's root) at the scalp's brightness against the hair's reference.
-		var chosen := hair_gradient[0] if has_hair_gradient() else hair_color
-		var ratio := minf(color.get_luminance() / maxf(hair_reference().get_luminance(), 1e-3), 1.0)
-		color = Color(chosen.r * ratio, chosen.g * ratio, chosen.b * ratio)
-	return {"mask": load(folder + "/scalp_mask.png"), "color": color}
+	# Temporarily disabled at the user's request; keep the masks for later adjustment.
+	return {}
 
 
-static func _face_source(id: String) -> String:
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/normalization.json" % [FACE_DIR, id]))
-	return str(data.get("source", id)) if data is Dictionary else id
+func _scalp_paint() -> Dictionary:
+	if not is_face(head_id): return {}
+	# No hair mesh: the colour picker paints a close-shaved growth region on the
+	# face's own UVs. No chosen colour keeps the original bare skin.
+	if hair_id == "":
+		var mask_path := head_folder(head_id) + "/scalp_mask.png"
+		if not has_hair_recolor() or not ResourceLoader.exists(mask_path): return {}
+		return {"mask": load(mask_path), "color": hair_gradient[0] if has_hair_gradient() else hair_color}
+	if hair_mesh == null: return {}
+	var mask_path := head_folder(head_id) + "/scalp_undercoat.png"
+	if not ResourceLoader.exists(mask_path): return {}
+	var chosen := hair_gradient[0] if has_hair_gradient() else hair_color if has_hair_color() else hair_reference()
+	return {"mask": load(mask_path), "color": Color(chosen.r * 0.7, chosen.g * 0.7, chosen.b * 0.7)}
 
 
 ## Sets the hair colour. Color(0, 0, 0, 0) goes back to the hair texture's own colour.
@@ -529,11 +549,11 @@ func set_head_scale(value: float) -> void:
 ## Sets the head-to-body ratio (total height / head height) through the head scale.
 func set_head_ratio(value: float) -> void:
 	head_ratio = value
-	set_head_scale(HeadScaleModifier.scale_for_ratio(value, body_chin_z(), head_height()))
+	set_head_scale(HeadScaleModifier.scale_for_ratio(value, body_chin_z() + neck_length * NECK_LENGTH_EXTENT, head_height()))
 
 
 func current_ratio() -> float:
-	return HeadScaleModifier.ratio_for_scale(head_scale, body_chin_z(), head_height())
+	return HeadScaleModifier.ratio_for_scale(head_scale, body_chin_z() + neck_length * NECK_LENGTH_EXTENT, head_height())
 
 
 func body_chin_z() -> float:
@@ -546,7 +566,7 @@ func head_height() -> float:
 
 ## Standing height in profile units (the base body is 1.0): the body up to the chin plus the scaled head.
 func standing_height() -> float:
-	return body_chin_z() + head_scale * head_height()
+	return body_chin_z() + neck_length * NECK_LENGTH_EXTENT + head_scale * head_height()
 
 
 ## Standing height in metres (with model_scale and height_scale).
@@ -602,6 +622,11 @@ func _apply_neck_thin() -> void:
 		if index >= 0: mesh.set_blend_shape_value(index, maxf(neck_thin, 0.0))
 
 
+func set_neck_length(value: float) -> void:
+	neck_length = clampf(value, -1.0, 1.0)
+	if head_modifier != null: head_modifier.neck_offset = neck_length * NECK_LENGTH_EXTENT
+
+
 ## Sets the skin tone of body and head. Color(0, 0, 0, 0) goes back to the texture's own skin.
 func set_skin_color(color: Color) -> void:
 	skin_color = color
@@ -627,12 +652,12 @@ func _apply_skin_color() -> void:
 			if material == null: continue
 			var scalp_here := mesh == head_mesh and surface == 0 and not paint.is_empty()
 			if not _own_materials.has(material):
-				if not has_skin_color() and tint == Vector3.ONE and not scalp_here: continue
 				material = material.duplicate() as ShaderMaterial
 				_own_materials[material] = true
 				mesh.set_surface_override_material(surface, material)
 			material.set_shader_parameter("skin_tint", tint)
 			material.set_shader_parameter("skin_recolor_enabled", has_skin_color())
+			material.set_shader_parameter("neck_join_enabled", profile.has("neck_cut"))
 			if has_skin_color(): material.set_shader_parameter("skin_color", skin_color)
 			material.set_shader_parameter("scalp_enabled", scalp_here)
 			if scalp_here:

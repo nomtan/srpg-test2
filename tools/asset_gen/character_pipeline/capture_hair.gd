@@ -12,7 +12,7 @@ extends SceneTree
 ##   edit_{male,female}.png   the whole screen, upper-body framing, the first hair
 ## Checks: every hair binds to the body's skeleton by bone name, it sits on the head bone, it stays across
 ## the sex switch, recipes save / load it, reset gives the default hair, "" takes it off; the scalp paint is on
-## the face's skin surface with a hair (scalp_mask.png) and off without one, and a skin tone keeps it.
+## the face's skin surface under a hair or on a coloured buzz cut, and a skin tone keeps it.
 
 const SCENE := "res://samples/JRPGCharacterEdit.tscn"
 const CELL := Vector2i(320, 400)
@@ -212,10 +212,11 @@ func _check_contour(character: Node3D, what: String) -> void:
 	check(ok and keys == 6, what + ": hair contour keys follow the face (%d keys)" % keys)
 
 
-## The face's skin surface paints the scalp exactly when the hair has a scalp mask; the eye patch never.
+## Hair uses the face's forehead-free undercoat; a coloured buzz uses its full scalp mask. Never the eye patch.
 func _check_scalp(character: Node3D, what: String) -> void:
 	var head: MeshInstance3D = character.head_mesh
-	var expected: bool = character.hair_mesh != null and ResourceLoader.exists("%s/%s/scalp_mask.png" % [character.HAIR_DIR, character.hair_id])
+	var mask_file := "scalp_undercoat.png" if character.hair_mesh != null else "scalp_mask.png"
+	var expected: bool = character.is_face(character.head_id) and ResourceLoader.exists(character.head_folder(character.head_id) + "/" + mask_file) and (character.hair_mesh != null or character.has_hair_recolor())
 	var skin := head.get_active_material(0) as ShaderMaterial
 	var on: bool = skin != null and skin.get_shader_parameter("scalp_enabled") == true
 	check(on == expected, what + ": scalp paint " + ("on" if expected else "off"))

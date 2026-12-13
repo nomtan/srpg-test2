@@ -9,13 +9,23 @@ extends SkeletonModifier3D
 
 @export var bone_name := "head"
 @export_range(0.5, 2.0, 0.01) var head_scale := 1.0
+@export var neck_bone_name := "mixamorig_Neck"
+@export var neck_offset := 0.0
 
 var _bone := -2
+var _neck := -2
 
 
 func _process_modification() -> void:
 	var skeleton := get_skeleton()
 	if skeleton == null: return
+	if _neck == -2: _neck = skeleton.find_bone(neck_bone_name)
+	if _neck >= 0:
+		# Absolute rest translation avoids accumulation when the animation is paused. Rotations stay animated.
+		var parent := skeleton.get_bone_parent(_neck)
+		var basis := skeleton.get_bone_global_rest(parent).basis if parent >= 0 else Basis.IDENTITY
+		var offset := basis.inverse() * (Vector3.UP * neck_offset)
+		skeleton.set_bone_pose_position(_neck, skeleton.get_bone_rest(_neck).origin + offset)
 	if _bone == -2: _bone = skeleton.find_bone(bone_name)
 	if _bone < 0: return
 	skeleton.set_bone_pose_scale(_bone, Vector3.ONE * head_scale)

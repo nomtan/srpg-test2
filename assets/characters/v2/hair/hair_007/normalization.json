@@ -21,35 +21,23 @@
     0.918
   ],
   "cut": {
-    "by": "texture colour per face (centre + 4 half-way samples)",
-    "skin": "s<0.42 & v>0.45, or hue 0.048-0.2 & v>0.45",
-    "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
+    "by": "texture colour per face (centre + vertex half-way samples), source geometry preserved",
+    "skin_v": 0.45,
     "min_z": 0.86,
-    "front_y": 0.005,
-    "deep": 1.0,
-    "ear_low": 0.893,
-    "min_piece": 40,
-    "out_d": 0.0008,
-    "warp": {
-      "from": "Tripo front skin (y<0, z>0.87) onto the face base",
-      "k": 8,
-      "near": 0.008,
-      "far": 0.025
-    },
-    "push": "behind front_y only (front strands stay as Tripo made them, the sunk parts hidden by the skin)",
-    "crown": {
-      "crown_z": 0.975,
-      "face_top": 0.965,
-      "repaint": "189 skin faces above crown_z kept, repainted in the hair's shadow tone"
-    }
+    "keep_piece": 40,
+    "far_skin": 0,
+    "crown_z": 0.975,
+    "crown_judged": "in the fitted position: z * icp_scale + icp_offset > 0.975 and y > -0.02 (behind the forehead)",
+    "skin_specks": "Only complete connected skin components of at most six faces may join the hair",
+    "scalp": "source hair-coloured scalp retained; crown skin texels painted in shadow tone"
   },
   "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
   "texture": "4096 source scaled to 2048 JPEG quality 92",
-  "faces": 22947,
+  "faces": 22906,
   "bones": [
     "head"
   ],
-  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py, hair_contour_keys.py, finalize_hair.py)",
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/: place_hair_asis.py -- assets/characters/tripo/hair/007/model.glb assets/characters/v2/face/human_female_001/model.glb <out> 0.235 0,0.05,0.465 0.86 40 0.45 0 0.0015 0 both 0.0136 0 0 0 0; hair_contour_keys.py; finalize_hair.py -- <directory> 1 0 hair_007",
   "shape_keys": {
     "keys": [
       "face_length_pos",
@@ -63,5 +51,32 @@
     "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
   },
   "hair_reference": "#5d372b",
-  "placement": "ear, matched by eye on front / side overlays with the face base (the face base's outline drawn over the placed Tripo head), 2026-12-09"
+  "placement": "2026-12-13: preserve the Tripo reference wave (M-shaped bangs, crown curls and ahoge, layered wavy back and nape); whole-hair ICP scale/translation, clearance inflation 1.025 (the remaining 'bare' cranium points are the forehead top under the bangs, as in the source); 2026-12-13: baked 13.6 mm lower (drop 0.0136: first the edit's hair_height slider at -1 = 8 mm, then a further -0.7 = 5.6 mm), the fitted place sat too high; crown rule (fitted z > 0.965, y > -2 cm) and the drop's scalp hold-out applied (rebuilt 2026-12-13); 2026-12-13: the side bangs no longer bend inward toward the eyes (as in the Tripo source): the drop's push-out uses a ray from the head centre for the inside test (the nearest-face normal read strands in front of the eye socket as inside), spreads the push over 8 mm so a strand moves out whole, and keeps the temple/cheek strands 1.5 mm off the face base (face_clear 0.0015); 2026-12-13 (user's instruction): the hair model is no longer altered: the drop is a plain move of the whole hair (drop_hold 0), no side fill, no inner lining (cap), no sideburn, no strand push (face_clear); only the cut, the crown whorl's repaint and the one similarity fit remain",
+  "route": "as-is: source hair cut by colour, similarity fit of source face onto base; no per-vertex warp or push",
+  "fit": {
+    "icp_scale": [
+      1.04333,
+      1.04333,
+      1.04333
+    ],
+    "icp_offset": [
+      0.0,
+      0.00206,
+      -0.04488
+    ],
+    "icp_residual_mm_p50_p90": [
+      0.96,
+      4.41
+    ],
+    "inflate": 1.025,
+    "inflate_centre": [
+      0.0,
+      0.02,
+      0.935
+    ],
+    "cranium_bare_after": 53,
+    "drop": 0.0136,
+    "drop_hold": 0,
+    "faces": 22906
+  }
 }

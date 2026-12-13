@@ -36,6 +36,9 @@ uniform float middle_band = 0.84;
 uniform float shade_strength = 1.0;
 // Soft camera-space modelling light for painted parts in the character editor.
 uniform float preview_form_strength : hint_range(0.0, 1.0) = 0.0;
+// CUSTOM2.r is the v2 bind-space neck join mask; both parts converge on the same skin and studio tone.
+uniform bool neck_join_enabled = false;
+varying float neck_join;
 // Half the width of the steps between the light bands (in illumination): 0 = hard toon steps; wider steps
 // shade an unpainted (untextured) surface smoothly, so its small lumps do not break into patches.
 uniform float band_softness = 0.0;
@@ -117,6 +120,7 @@ varying vec3 expression_rest_position;
 varying vec3 expression_rest_normal;
 
 void vertex() {
+	neck_join = neck_join_enabled ? CUSTOM2.r : 0.0;
 	// VERTEX is already skinned here; use the baked bind pose when available.
 	expression_rest_position = expression_rest_custom ? CUSTOM0.xyz : VERTEX;
 	expression_rest_normal = expression_rest_custom ? CUSTOM1.xyz : NORMAL;
@@ -205,9 +209,11 @@ void fragment() {
 			base.rgb = mix(base.rgb, mouth.rgb, mouth.a);
 		}
 	}
+	base.rgb = mix(base.rgb, skin_recolor_enabled ? skin_color : skin_reference, neck_join);
 	if (preview_form_strength > 0.0) {
 		float facing = dot(normalize(NORMAL), normalize(vec3(-0.55, 0.65, 0.65)));
-		base.rgb *= mix(1.0 - preview_form_strength, 1.0, smoothstep(-0.55, 0.85, facing));
+		float strength = mix(preview_form_strength, 0.12, neck_join);
+		base.rgb *= mix(1.0 - strength, 1.0, smoothstep(-0.55, 0.85, facing));
 	}
 	ALBEDO = base.rgb;
 	METALLIC = 0.0;
