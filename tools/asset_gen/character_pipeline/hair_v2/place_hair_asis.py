@@ -1,7 +1,7 @@
 """Hair part v2 ("as-is" route): the Tripo hair kept as Tripo made it, fitted to the face base by its own face.
 
 Usage: blender -b -P place_hair_asis.py -- <tripo model.glb> <face base model.glb> <out prefix> <scale> <sx,sy,sz>
-       [min_z 0.0] [keep_piece 300] [skin_v 0.8] [far_skin 0.004] [clear 0.0015] [side_fill 0] [fill_side both] [drop 0] [cap 0] [face_clear 0] [sideburn 0] [drop_hold 1]
+       [min_z 0.0] [keep_piece 300] [skin_v 0.8] [far_skin 0.004] [clear 0.0015] [side_fill 0] [fill_side both] [drop 0] [cap 0] [face_clear 0] [sideburn 0] [drop_hold 1] [max_inflate 1.1]
 (<scale> <sx,sy,sz>: the rough ear placement of place_hair.py, p' = scale * (p - source_ear) + target_ear; it only
 starts the fit.)
 (side_fill z: Tripo's own skin on the sides of the head (|x| > 3 cm, -8 mm < y < 5 cm, fitted z above side_fill), not
@@ -14,6 +14,8 @@ its +x side is the undercut, painted by Tripo, which a fill would edge with a da
 "hair_height" slider (8 mm at -1), but the scalp that would sink into the base's skull is held out of it (no
 bald spots on the crown). 0: none. drop_hold 0: no hold, the drop is a plain move of the whole hair (hair_006 /
 hair_007: the hair model is kept as Tripo made it; side_fill, cap, face_clear, sideburn are off for them too).)
+(max_inflate: the cranium check's inflation goes no further than this (1.0: none, the similarity fit alone; hair_011,
+whose long hair hangs behind the nape so the base's back of the head shows along the radius at any size).)
 (face_clear m: the drop's strand mode (hair_007 0.0015). The inside test is a ray out from the head centre (the
 nearest-face normal read the strands in front of the eye socket as inside and bent the side bangs inwards), the
 pushes are spread over 8 mm so a strand moves out whole, and the strands at the temples and cheeks keep this far
@@ -68,6 +70,7 @@ DROP_SPREAD = 0.008
 SIDEBURN = float(argv[15]) if len(argv) > 15 else 0.0  # visible lining on the fill side above this z (0 = off)
 SIDEBURN_LOW = SIDEBURN - 0.018  # behind the ear (y > 4.5 cm) the sideburn lining goes down to here
 SIDEBURN_EAR = 0.0008  # the sideburn lining keeps this far from the ear's vertices
+MAX_INFLATE = float(argv[17]) if len(argv) > 17 else 1.1  # the cranium check inflates no further than this
 DROP_HOLD = int(argv[16]) if len(argv) > 16 else 1  # 0: the drop is a plain move (the hair model as Tripo made it)
 FACE_CLEAR = float(argv[14]) if len(argv) > 14 else 0.0  # temple/cheek strand clearance (0 = off)
 CAP_OUT = 0.0004
@@ -266,7 +269,7 @@ def pokes(g):
 # the smallest inflation that bares no more cranium than any up to +10 % does (some vertices, e.g. in a gap between
 # locks, stay bare at any size: inflating for them only makes a helmet)
 trial = {}
-for k in range(21):
+for k in range(int(round((MAX_INFLATE - 1.0) / 0.005)) + 1):
     g = round(1.0 + 0.005 * k, 4); trial[g] = pokes(g); print("inflate %.4f: bare %d near %d" % (g, len(trial[g][0]), trial[g][1]))
 floor = min(len(b) for b, _ in trial.values())
 g = min(g for g, (b, _) in trial.items() if len(b) <= floor)

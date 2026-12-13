@@ -21,35 +21,20 @@
     0.918
   ],
   "cut": {
-    "by": "texture colour per face (centre + 4 half-way samples)",
-    "skin": "s<0.42 & v>0.45, or hue 0.048-0.2 & v>0.45",
-    "dark": "v<0.12, joins where half its neighbours are hair (2 passes)",
+    "by": "texture colour per face (centre + vertex half-way samples), source geometry preserved",
+    "skin_v": 0.45,
     "min_z": 0.86,
-    "front_y": 0.005,
-    "deep": 1.0,
-    "ear_low": 0.893,
-    "min_piece": 40,
-    "out_d": 0.0008,
-    "warp": {
-      "from": "Tripo front skin (y<0, z>0.87) onto the face base",
-      "k": 8,
-      "near": 0.008,
-      "far": 0.025
-    },
-    "push": "behind front_y only (front strands stay as Tripo made them, the sunk parts hidden by the skin)",
-    "crown": {
-      "crown_z": 0.975,
-      "face_top": 0.965,
-      "repaint": "62 skin faces above crown_z kept, repainted in the hair's shadow tone"
-    }
+    "keep_piece": 40,
+    "far_skin": 0,
+    "crown_z": 0.975
   },
   "scalp": "none: the hair carries its own scalp (Tripo paints it in hair colour), so no scalp_mask.png",
   "texture": "4096 source scaled to 2048 JPEG quality 92",
-  "faces": 14309,
+  "faces": 14142,
   "bones": [
     "head"
   ],
-  "tool": "tools/asset_gen/character_pipeline/hair_v2/ (place_hair.py, cut_hair_by_color.py, hair_contour_keys.py, finalize_hair.py)",
+  "tool": "tools/asset_gen/character_pipeline/hair_v2/: place_hair_asis.py -- assets/characters/tripo/hair/008/model.glb assets/characters/v2/face/human_female_001/model.glb <out> 0.232 0,0.06,0.445 0.86 40 0.45 0 0.0015 0 both 0 0 0 0 0; hair_contour_keys.py; finalize_hair.py -- <directory> 1 0 hair_008",
   "shape_keys": {
     "keys": [
       "face_length_pos",
@@ -63,5 +48,30 @@
     "tool": "tools/asset_gen/character_pipeline/hair_v2/hair_contour_keys.py"
   },
   "hair_reference": "#663c2f",
-  "placement": "ear, matched by eye on front / side overlays with the face base (the face base's outline drawn over the placed Tripo head), 2026-12-09"
+  "placement": "2026-12-13 (user's instruction, the Tripo screen as the correct look): rebuilt on the as-is route; the colour route's warp of the bangs onto the face and push of the strands out of the skull are gone; only the cut and the one similarity fit, no drop",
+  "route": "as-is: source hair cut by colour, similarity fit of source face onto base; no per-vertex warp or push",
+  "fit": {
+    "icp_scale": [
+      0.86832,
+      0.86832,
+      0.86832
+    ],
+    "icp_offset": [
+      0.0,
+      -0.00275,
+      0.10886
+    ],
+    "icp_residual_mm_p50_p90": [
+      0.88,
+      3.58
+    ],
+    "inflate": 1.0,
+    "inflate_centre": [
+      0.0,
+      0.02,
+      0.935
+    ],
+    "cranium_bare_after": 7,
+    "faces": 14142
+  }
 }
