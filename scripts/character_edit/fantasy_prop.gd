@@ -10,7 +10,6 @@ const GEMS := {
 const LENGTHS := {"sword":0.405,"greatsword":0.535,"dual":0.30,"staff":0.42}
 var reach: float
 var accent: Color
-var flash: MeshInstance3D
 
 
 func build(kind: String) -> void:
@@ -43,11 +42,6 @@ func build(kind: String) -> void:
 			_part(wing,Vector3(wing.size.x*side*0.48,0.067,0),GOLD).rotation.z = side*0.32
 		_crystal(Vector3.UP*0.064,0.023,0.032,accent)
 		_crystal(Vector3.UP*bottom,0.013,0.018,accent)
-	var star := SphereMesh.new()
-	star.radius = 0.035
-	star.height = 0.07
-	flash = _part(star,Vector3.UP*reach,accent)
-	flash.visible = false
 
 
 func _blade(width: float) -> void:

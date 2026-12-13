@@ -2,16 +2,41 @@ extends SkeletonModifier3D
 ## Preview-only animation layer. All positions are in the standard 001 rig's space.
 const Prop := preload("res://scripts/character_edit/fantasy_prop.gd")
 const Clips := preload("res://scripts/character_edit/attack_clips.gd")
+const Effects := preload("res://scripts/character_edit/preview_attack_fx.gd")
+# Travel, lateral transfer, crouch depth, half-width adjustment, lead, hip angle.
+const MOTION := {
+	"sword":[0.078,0.039,0.030,0.017,0.075,-16.0],
+	"greatsword":[0.066,0.036,0.044,0.044,0.060,-21.0],
+	"dual":[0.088,0.050,0.055,0.031,0.086,-12.0],
+	"staff":[0.045,0.022,0.019,0.002,0.044,-14.0],
+}
+
 var weapon := ""
 var player: AnimationPlayer
 var props: Array[Node3D] = []
 var ribbons: Array[MeshInstance3D] = []
 var previous := "idle"
 var attack := -1
-var spell: MeshInstance3D
+var guard_phase := 0.0
+var effects: Array[Effects] = []
+var light: OmniLight3D
+var female := false
+var drive := 0.0
+var load_up := 0.0
+var impact := 0.0
+var counter := 0.0
+var guard := 0.0
+var sway := 0.0
+var breath := 0.0
 
 
-func setup(ap: AnimationPlayer) -> void:
+func setup(ap: AnimationPlayer, female_rig: bool) -> void:
+	female = female_rig
+	light = OmniLight3D.new()
+	light.visible = false
+	light.omni_range = 1.35
+	light.shadow_enabled = false
+	get_skeleton().add_child(light)
 	player = ap
 	Clips.install(player,get_skeleton())
 	player.animation_finished.connect(_finished)
@@ -20,9 +45,8 @@ func setup(ap: AnimationPlayer) -> void:
 func equip(kind: String) -> void:
 	if kind == weapon: return
 	cancel()
-	if spell != null:
-		spell.free()
-		spell = null
+	light.visible = false
+	effects.clear()
 	for node in props: node.free()
 	for node in ribbons: node.free()
 	props.clear()
@@ -46,18 +70,13 @@ func equip(kind: String) -> void:
 		trail.material_override = mat
 		trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ribbons.append(trail)
-		if kind == "staff":
-			spell = MeshInstance3D.new()
-			get_skeleton().add_child(spell)
-			spell.mesh = ImmediateMesh.new()
-			spell.material_override = mat
-			spell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			spell.visible = false
+		effects.append(Effects.new(trail, prop))
 
 
 func perform(index: int) -> void:
 	if weapon.is_empty() or index not in [0,1]: return
 	if attack < 0: previous = player.current_animation
+	for fx in effects: fx.reset()
 	attack = index
 	player.play("showcase/"+weapon+"_"+str(index+1),0.08)
 	player.seek(0,true)
@@ -65,6 +84,10 @@ func perform(index: int) -> void:
 
 func cancel() -> void:
 	if attack < 0: return
+	light.visible = false
+	drive = 0.0
+	impact = 0.0
+	for fx in effects: fx.reset()
 	attack = -1
 	player.play(previous if previous in ["idle","walk","run","t_pose"] else "idle",0.12)
 
@@ -74,23 +97,194 @@ func _finished(id: StringName) -> void:
 
 
 func _frame(seconds: float, offhand: bool) -> Transform3D:
+	if offhand and attack >= 0:
+		# Delay the second arc through the crossing, then settle both hands together.
+		var t := seconds/player.current_animation_length
+		seconds -= Clips.SECOND_CUT*smoothstep(0,0.28,t)*(1.0-smoothstep(0.65,1,t))
 	var pose := Clips.sample(weapon,attack,seconds)
 	var center := Vector3(pose[1],pose[2],pose[3])
-	var yaw := deg_to_rad(pose[4])
-	var pitch := deg_to_rad(pose[5])
-	if weapon == "dual":
-		# Stagger crossed paths vertically and in depth.
-		var cross_weight := smoothstep(-0.17,-0.04,center.x)
-		center.y += (-0.042 if offhand else 0.042)*cross_weight
-		center.z += (-0.014 if offhand else 0.014)*cross_weight
+	var yaw: float = pose[4]
+	var pitch: float = pose[5]
+	var ready := guard if attack >= 0 else 1.0
+	if attack >= 0 and previous != "idle":
+		ready = 1.0-smoothstep(0,0.18,minf(seconds,player.current_animation_length-seconds))
+	var roll := 0.0
+	match weapon:
+		"sword":
+			yaw += (15.0 if female else -5.0)*ready
+			pitch += (10.0 if female else -5.0)*ready
+			center.y += (0.029 if female else -0.008)*ready
+			roll = 0.31
+		"greatsword":
+			yaw -= (20.0 if female else 4.0)*ready
+			pitch += (7.0 if female else -6.0)*ready
+			center.x -= 0.017*ready
+			roll = 0.78*ready+0.22*(1.0-ready)
+		"dual":
+			# A high checking hand and a low, trailing hand. Separate the crossed paths.
+			var high := 1.0 if offhand != female else -1.0
+			var cross_weight := smoothstep(-0.17,-0.04,center.x)
+			center.y += (-0.043 if offhand else 0.043)*cross_weight + high*0.051*ready
+			center.z += (-0.022 if offhand else 0.022)*cross_weight + high*0.039*ready
+			yaw += high*16.0*ready
+			pitch += high*28.0*ready
+			roll = 0.56
+		"staff":
+			pitch += (5.0 if female else -3.0)*ready
+			center.y += (0.025 if female else -0.020)*ready
+	# The two body presets use different lines into and out of the same beat.
+	if female and attack >= 0:
+		match weapon:
+			"sword":
+				pitch += (13.0 if attack==0 else -9.0)*load_up-8.0*drive
+				center.y += 0.028*drive
+			"greatsword":
+				yaw -= 19.0*load_up
+				pitch += 12.0*drive if attack==1 else 4.0*drive
+			"dual":
+				pitch += (14.0 if offhand else -12.0)*drive
+			"staff":
+				yaw -= 15.0*load_up
+				center.x += 0.03*drive
 	if offhand:
 		center.x = -center.x
 		yaw = -yaw
+		roll = -roll
+	if guard > 0.0:
+		var pulse := sin(guard_phase*2.0+(1.3 if offhand else 0.0))
+		var heft := 0.48 if weapon in ["greatsword","staff"] else 1.0
+		pitch += (4.5*pulse+3.0*cos(guard_phase))*heft*ready
+		yaw += 6.0*sin(guard_phase-0.7)*ready
+		center.z += 0.017*pulse*heft*ready
+		center.y += 0.009*sin(guard_phase-0.55)*ready
+	yaw = deg_to_rad(yaw)
+	pitch = deg_to_rad(pitch)
 	var axis := Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
 	var across := Vector3(cos(yaw),0,-sin(yaw))
 	if weapon == "staff": across = Vector3.RIGHT
 	var normal := across.cross(axis).normalized()
-	return Transform3D(Basis(axis.cross(normal),axis,normal),center)
+	return Transform3D(Basis(axis,roll)*Basis(axis.cross(normal),axis,normal),center)
+
+
+func _timing(seconds: float, ready: bool) -> void:
+	drive = 0.0
+	load_up = 0.0
+	impact = 0.0
+	counter = 0.0
+	guard = 0.0
+	if ready:
+		guard_phase = TAU*player.current_animation_position/player.current_animation_length
+		guard = 1.0
+	elif attack >= 0:
+		var contact: float = Clips.CONTACT[weapon][attack]
+		var delta := seconds-contact
+		var heavy := weapon == "greatsword"
+		var wind := 0.26 if heavy else 0.17
+		var follow := 0.22 if heavy or weapon == "dual" else 0.14
+		var push := smoothstep(-wind,0.008,delta)
+		load_up = smoothstep(0,contact-wind,seconds)*(1.0-push)
+		drive = push-smoothstep(contact+follow,player.current_animation_length-0.04,seconds)
+		impact = smoothstep(-0.042,0.012,delta)*(1.0-smoothstep(0.012,0.16,delta))
+		if weapon == "dual":
+			counter = smoothstep(0,Clips.SECOND_CUT,delta)*drive
+			impact += smoothstep(0.062,0.115,delta)*(1.0-smoothstep(0.115,0.235,delta))
+		if previous == "idle":
+			guard = 1.0-smoothstep(0,0.18,seconds)
+			if seconds > contact:
+				guard_phase = 0.0
+				guard = smoothstep(contact+follow,player.current_animation_length,seconds)
+	sway = (sin(guard_phase)-0.32*sin(2*guard_phase))*guard
+	breath = (sin(2*guard_phase)+0.55*sin(guard_phase))*guard
+
+
+func _footwork(rig: Skeleton3D, seconds: float, weight: float) -> Vector3:
+	var style: Array = MOTION[weapon]
+	var step_in := 0.0
+	var step_out := 0.0
+	var pose := Clips.sample(weapon,attack,seconds)
+	var turn: float = pose[6]
+	if attack >= 0:
+		var contact: float = Clips.CONTACT[weapon][attack]
+		var lead := (0.055 if weapon == "greatsword" else 0.032)*smoothstep(0,0.12,seconds)
+		turn = Clips.sample(weapon,attack,seconds+lead)[6]
+		step_in = smoothstep(contact-0.24,contact-0.045,seconds)
+		step_out = smoothstep(contact+0.19,player.current_animation_length-0.045,seconds)
+	var heave: float = pose[7]-Clips.POSES[weapon][7]
+	var shift := Vector3(style[1]*(drive-0.82*load_up+0.46*sway-0.62*counter),
+		-style[2]-0.018*load_up-0.034*drive-0.022*heave+0.009*breath,
+		style[0]*(drive-0.52*load_up+0.24*sway))
+	if weapon == "greatsword": shift.y -= 0.012*impact
+	var hips := rig.find_bone("mixamorig_Hips")
+	var goal := rig.get_bone_global_rest(hips)
+	var twist: float = style[5]-13.0*load_up+26.0*drive+4.0*sway-19.0*counter
+	if female:
+		twist -= 7.0*(1.0-drive)
+		shift.x -= 0.012*(1.0-drive)
+		shift.z += 0.008*drive
+	goal.basis = Basis(Vector3.UP,deg_to_rad(twist))*goal.basis
+	var width: float = style[3]-(0.012 if female else 0.0)
+	var stride: float = style[4]+(0.012 if female else 0.0)
+	var front := Vector3(width,0,stride+style[0]*1.12*(step_in-step_out))
+	front.y = 0.032*sin(PI*step_in)+0.021*sin(PI*step_out)
+	var rear := Vector3(-width,0,-stride*0.8)
+	# Limit pelvis height before solving, so even the far ankle stays planted.
+	for side in ["Left","Right"]:
+		var prefix := "mixamorig_"+str(side)
+		var thigh := rig.get_bone_global_rest(rig.find_bone(prefix+"UpLeg")).origin
+		var knee := rig.get_bone_global_rest(rig.find_bone(prefix+"Leg")).origin
+		var ankle := rig.get_bone_global_rest(rig.find_bone(prefix+"Foot")).origin
+		var span := thigh.distance_to(knee)+knee.distance_to(ankle)-0.002
+		var socket := goal*(rig.get_bone_global_rest(hips).affine_inverse()*thigh)
+		var delta := socket+shift-ankle-(front if side=="Left" else rear)
+		shift.y -= maxf(0.0,delta.y-sqrt(maxf(0.0,span*span-delta.x*delta.x-delta.z*delta.z)))
+	goal.origin += shift
+	rig.set_bone_global_pose(hips,rig.get_bone_global_pose(hips).interpolate_with(goal,weight))
+	_plant(rig,"Left",front,weight)
+	_plant(rig,"Right",rear,weight)
+	var tilt: float = 4.0+8.0*pose[7]+7.0*drive-4.0*load_up+1.9*breath
+	var bank := 5.0*load_up-6.0*drive+6.0*counter-2.0*sway
+	if female: bank += 4.0*drive-3.0*load_up
+	if attack == 1 and weapon=="sword": tilt -= 13.0*drive
+	var angles := Vector3(tilt,turn+3.5*sway,bank)*PI/180.0
+	_orient(rig,"Spine",angles*0.55,weight)
+	_orient(rig,"Spine1",angles*0.45,weight)
+	_orient(rig,"Neck",-angles*0.78-Vector3.UP*deg_to_rad(twist)*0.85,weight)
+	return (shift*Vector3(1,0.74,1)+Vector3(0,0.009*breath,0.014*sway))
+
+
+# Solve both segments against a fixed ankle target, keeping the sole level.
+func _plant(rig: Skeleton3D, side: String, stride: Vector3, weight: float) -> void:
+	var prefix := "mixamorig_"+side
+	var thigh := rig.find_bone(prefix+"UpLeg")
+	var shin := rig.find_bone(prefix+"Leg")
+	var foot := rig.find_bone(prefix+"Foot")
+	var hip := rig.get_bone_global_pose(thigh).origin
+	var a := rig.get_bone_global_rest(thigh)
+	var b := rig.get_bone_global_rest(shin)
+	var c := rig.get_bone_global_rest(foot)
+	var upper := b.origin-a.origin
+	var lower := c.origin-b.origin
+	c.origin += stride
+	c.basis = Basis(Vector3.UP,0.06 if side == "Left" else -0.41)*c.basis
+	c = rig.get_bone_global_pose(foot).interpolate_with(c,weight)
+	var line := c.origin-hip
+	var axis := line.normalized()
+	var d := minf(line.length(),upper.length()+lower.length()-0.0001)
+	var reach := (upper.length_squared()-lower.length_squared()+d*d)/(2*d)
+	var pole := Vector3(0.22 if side=="Left" else -0.56,0,1).slide(axis).normalized()
+	var knee := hip+axis*reach+pole*sqrt(maxf(0,upper.length_squared()-reach*reach))
+	c.origin = hip+axis*d
+	a.basis = Basis(Quaternion(upper.normalized(),(knee-hip).normalized()))*a.basis
+	b.basis = Basis(Quaternion(lower.normalized(),(c.origin-knee).normalized()))*b.basis
+	rig.set_bone_global_pose(thigh,Transform3D(a.basis,hip))
+	rig.set_bone_global_pose(shin,Transform3D(b.basis,knee))
+	rig.set_bone_global_pose(foot,c)
+
+
+func _orient(rig: Skeleton3D, bone: String, angles: Vector3, weight: float) -> void:
+	var idx := rig.find_bone("mixamorig_"+bone)
+	var goal := rig.get_bone_rest(idx).basis.get_rotation_quaternion()*Quaternion.from_euler(angles)
+	rig.set_bone_pose_rotation(idx,rig.get_bone_pose_rotation(idx).slerp(goal,weight))
 
 
 func _process_modification() -> void:
@@ -98,50 +292,94 @@ func _process_modification() -> void:
 	var inspecting := player.current_animation == "t_pose"
 	for prop in props: prop.visible = not inspecting
 	for ribbon in ribbons: ribbon.visible = not inspecting
+	light.visible = false
 	if inspecting:
-		if spell != null: spell.visible = false
+		drive = 0.0
+		impact = 0.0
 		return
 	var rig := get_skeleton()
 	var seconds := player.current_animation_position if attack >= 0 else 0.0
 	var hips := rig.get_bone_global_pose(rig.find_bone("mixamorig_Hips")).origin
-	var offset := hips-Vector3(0,0.49,0) if attack < 0 else Vector3.ZERO
+	var offset := hips-Vector3(0,0.49,0)
+	var ready := player.current_animation == "idle"
+	_timing(seconds,ready)
+	if ready or attack >= 0:
+		var blend := 1.0
+		if attack >= 0 and previous != "idle":
+			blend = smoothstep(0,0.12,seconds)*(1.0-smoothstep(player.current_animation_length-0.13,player.current_animation_length,seconds))
+		offset = offset.lerp(_footwork(rig,seconds,blend),blend)
 	for i in props.size():
 		var trans := _frame(seconds,i == 1)
 		trans.origin += offset
-		var grip := _arm(rig,i == 1,trans.origin,trans.basis.y)
-		trans.origin = grip
+		var axis := trans.basis.y
 		if weapon == "greatsword":
-			_arm(rig,true,grip-trans.basis.y*0.075,trans.basis.y)
+			# Project both grip points into reach before committing either wrist.
+			var spacing := axis*0.075
+			for iteration in 3:
+				trans.origin = _arm(rig,false,trans.origin,axis,false)
+				trans.origin = _arm(rig,true,trans.origin-spacing,axis,false)+spacing
+			_arm(rig,true,trans.origin-spacing,axis)
+		trans.origin = _arm(rig,i == 1,trans.origin,axis)
 		props[i].transform = trans
-		_trail(i,seconds)
-	if spell != null: _spell(seconds)
-	if weapon in ["sword","staff"] and attack >= 0:
-		var weight := sin(PI*seconds/player.current_animation_length)
-		var gesture := Vector3(0.205,0.55,0.03).lerp(Vector3(0.235,0.705,0.154) if weapon=="staff" else Vector3(0.29,0.654,-0.015),weight)
-		_arm(rig,true,gesture,Vector3(0,0.45,1).normalized(),smoothstep(0.0,0.4,weight))
+		if attack >= 0:
+			var hit: float = Clips.CONTACT[weapon][attack]+i*Clips.SECOND_CUT
+			effects[i].draw(weapon,attack,seconds,hit,_frame.bind(i == 1))
+	if weapon in ["sword","staff"] and (attack >= 0 or ready):
+		_free_hand(rig,offset)
+	if attack >= 0:
+		var prop := props[0] as Prop
+		var energy := impact
+		if weapon == "staff": energy += 0.52*load_up+0.32*drive
+		light.visible = energy > 0.01
+		light.light_color = prop.accent
+		light.light_energy = energy*(1.45 if weapon=="staff" else 0.86)
+		light.position = prop.transform*(Vector3.UP*prop.reach*0.76)
 
 
-# Two-segment IK for the preview rig. Orient each palm along the prop's local Y.
-func _arm(rig: Skeleton3D, left: bool, target: Vector3, axis: Vector3, weight := 1.0) -> Vector3:
+# The empty hand has its own line of action. It opens to cast and pulls back on a cut.
+func _free_hand(rig: Skeleton3D, offset: Vector3) -> void:
+	var casting := weapon == "staff"
+	var wrist := Vector3(0.147,0.673,0.135) if casting else Vector3(0.159,0.667,0.129)
+	var fingers := Vector3(-0.55,0.76,0.30)
+	if casting:
+		wrist += Vector3(-0.077,0.046,0.042)*load_up
+		wrist += (Vector3(-0.069,0.069,0.085) if attack==0 else Vector3(0.133,-0.086,-0.033))*drive
+		fingers = Vector3(-0.34,0.85,0.3).lerp(Vector3(0.24,0.32,1.0) if attack==0 else Vector3(1,-0.24,0.13),drive)
+	else:
+		wrist += Vector3(0.022,0.074,0.087)*load_up+Vector3(0.082,-0.103,-0.22)*drive
+		fingers = fingers.lerp(Vector3(0.7,-0.64,-0.37),drive)+Vector3.BACK*0.72*sin(PI*drive)
+	var x := fingers.normalized()
+	var normal := Vector3(0.8,0.12,-0.63) if casting else Vector3(0.73,0.68,0.0)
+	var back := normal.slide(x).normalized()
+	_arm(rig,true,wrist+offset,Vector3.ZERO,true,Basis(x,back,x.cross(back)))
+
+
+# Solve the elbow in the shoulder plane. For an empty hand, target is the wrist itself.
+func _arm(rig: Skeleton3D, left: bool, target: Vector3, axis: Vector3, apply := true, palm := Basis.IDENTITY) -> Vector3:
 	var side := "mixamorig_Left" if left else "mixamorig_Right"
 	var mirror := 1.0 if left else -1.0
 	var arm := rig.find_bone(side+"Arm")
 	var fore := rig.find_bone(side+"ForeArm")
 	var hand := rig.find_bone(side+"Hand")
-	var original := [rig.get_bone_pose(arm),rig.get_bone_pose(fore),rig.get_bone_pose(hand)] if weight < 1.0 else []
 	var start := rig.get_bone_global_pose(arm).origin
 	var upper := rig.get_bone_global_rest(fore).origin-rig.get_bone_global_rest(arm).origin
 	var lower := rig.get_bone_global_rest(hand).origin-rig.get_bone_global_rest(fore).origin
-	var along := (target-start).slide(axis)
-	if along.length_squared() < 0.0001: along = Vector3.BACK.slide(axis)
-	var x := along.normalized()*mirror
-	var palm := Basis(x,axis.cross(x),axis)
-	var centre := palm*Vector3(0.046*mirror,-0.025,0)
+	var centre := Vector3.ZERO
+	if axis != Vector3.ZERO:
+		# A crossing dagger can point straight down the shoulder-to-grip line.
+		# Bias its palm towards the elbow to avoid flipping at that singularity.
+		var bias := Vector3(mirror*0.025,-0.095,0.03) if weapon=="dual" else Vector3.ZERO
+		var along := (target-start+bias).slide(axis)
+		if along.length_squared() < 0.0001: along = Vector3(mirror,-1.0,0.5).slide(axis)
+		var x := along.normalized()*mirror
+		palm = Basis(x,axis.cross(x),axis)
+		centre = palm*Vector3(0.046*mirror,-0.025,0)
 	var line := target-centre-start
 	var distance := clampf(line.length(),0.05,upper.length()+lower.length()-0.001)
 	var direction := line.normalized()
 	var wrist := start+direction*distance
-	var pole := Vector3(mirror*0.65,-1,-0.6).slide(direction).normalized()
+	if not apply: return wrist+centre
+	var pole := Vector3(mirror*0.78,-1,-0.32).slide(direction).normalized()
 	var projection := (upper.length_squared()-lower.length_squared()+distance*distance)/(2.0*distance)
 	var elbow := start+direction*projection+pole*sqrt(maxf(0,upper.length_squared()-projection*projection))
 	var shoulder_turn := Basis(Quaternion(upper.normalized(),(elbow-start).normalized()))
@@ -149,63 +387,4 @@ func _arm(rig: Skeleton3D, left: bool, target: Vector3, axis: Vector3, weight :=
 	rig.set_bone_global_pose(arm,Transform3D(shoulder_turn*rig.get_bone_global_rest(arm).basis,start))
 	rig.set_bone_global_pose(fore,Transform3D(elbow_turn*rig.get_bone_global_rest(fore).basis,elbow))
 	rig.set_bone_global_pose(hand,Transform3D(palm*rig.get_bone_global_rest(hand).basis,wrist))
-	if weight < 1.0:
-		var chain := [arm,fore,hand]
-		for i in 3:
-			rig.set_bone_pose(chain[i],original[i].interpolate_with(rig.get_bone_pose(chain[i]),weight))
 	return wrist+centre
-
-
-func _trail(i: int, seconds: float) -> void:
-	var prop := props[i] as Prop
-	var mesh := ribbons[i].mesh as ImmediateMesh
-	mesh.clear_surfaces()
-	prop.flash.visible = false
-	if attack < 0: return
-	var t := seconds/player.current_animation_length
-	var energy := smoothstep(0.17,0.38,t)*(1.0-smoothstep(0.62,0.82,t))
-	if energy < 0.01: return
-	prop.flash.visible = true
-	prop.flash.scale = Vector3.ONE * energy * (1.05 if weapon=="staff" else 0.50)
-	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for j in 13:
-		var age := j/12.0
-		var pose := _frame(maxf(0,seconds-age*0.12),i == 1)
-		for radius in [0.5,1.0]:
-			var color := prop.accent.srgb_to_linear()
-			color.a = (1.0-age)*energy*(0.58 if radius==1.0 else 0.0)
-			mesh.surface_set_color(color)
-			mesh.surface_add_vertex(pose.origin+pose.basis.y*prop.reach*radius)
-	mesh.surface_end()
-
-
-# Expanding glyphs: a vertical star at the focus, or ripples across the stage.
-func _spell(seconds: float) -> void:
-	spell.visible = false
-	if attack < 0: return
-	var t := seconds/player.current_animation_length
-	var progress := clampf((t-0.48)/0.40,0.0,1.0)
-	if progress <= 0 or progress >= 1: return
-	var mesh := spell.mesh as ImmediateMesh
-	mesh.clear_surfaces()
-	spell.visible = true
-	var staff := props[0] as Prop
-	var centre := Vector3(0,0.009,0)
-	var up := Vector3.BACK
-	if attack == 0:
-		centre = staff.transform * (Vector3.UP*staff.reach) + Vector3.BACK*0.09*progress
-		up = Vector3.UP
-	var alpha := sin(PI*progress)
-	var radius := lerpf(0.04,0.22 if attack==0 else 0.53,1.0-pow(1.0-progress,2.0))
-	for ring in 3:
-		var steps := 5 if ring==2 else 48
-		var color := Color(0.72,0.47,1,alpha*0.82)
-		var r := radius * [1.0,0.81,0.78][ring] as float
-		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-		for j in steps+1:
-			var angle := TAU*j/steps*(2 if ring==2 else 1) + progress*2.4
-			var dir := Vector3.RIGHT*cos(angle)+up*sin(angle)
-			mesh.surface_set_color(color)
-			mesh.surface_add_vertex(centre + dir*r)
-			mesh.surface_add_vertex(centre + dir*(r+0.009))
-		mesh.surface_end()

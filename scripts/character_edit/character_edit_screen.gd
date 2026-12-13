@@ -114,6 +114,7 @@ var attack_heading: Label
 var attack_progress: ProgressBar
 var camera_margin := 1.0
 var camera_lift := 0.0
+var combat_view := 0.0
 ## Apparent width in standing heights, and minimum vertical framing for raised props.
 const PROP_FRAME := {
 	"sword": Vector3(0.94,1.35,1.19), "greatsword": Vector3(0.99,1.50,1.44),
@@ -208,11 +209,15 @@ func _process(delta: float) -> void:
 		var view := get_viewport().get_visible_rect().size
 		var gap := view.x - 744.0 * minf(1.0,view.x/1280.0)
 		var bounds: Vector3 = PROP_FRAME[wardrobe.weapon]
-		var reach := bounds.y if attacking else bounds.x
+		var reach := lerpf(bounds.x,bounds.y,0.68 if attacking else 0.35)
 		var minimum := 1.18 if wardrobe.weapon=="greatsword" else 1.0
-		margin = maxf(bounds.z if attacking else minimum,reach*view.y/(1.24*maxf(1,gap)))
-	camera_margin = lerpf(camera_margin,margin,1.0-exp(-delta*12.0))
-	camera_lift = lerpf(camera_lift,0.06 if attacking else 0.0,1.0-exp(-delta*12.0))
+		margin = maxf(lerpf(minimum,bounds.z,0.85 if attacking else 0.26),reach*view.y/(1.24*maxf(1,gap)))
+	# Give the raised hand headroom and show the floor under horizontal arcs.
+	var armed: bool = wardrobe.weapon != "" and (attacking or current_clip == "idle")
+	var response := 1.0-exp(-delta*9.0)
+	combat_view = lerpf(combat_view,1.0 if armed else 0.0,response)
+	camera_margin = lerpf(camera_margin,margin,response)
+	camera_lift = lerpf(camera_lift,0.058 if attacking else 0.0,response)
 	_update_camera()
 
 
@@ -680,7 +685,15 @@ func _update_camera() -> void:
 		target.y = height - head * 0.31
 		span = head * 1.92
 	var distance := span * zoom / (2.0 * tan(deg_to_rad(camera.fov * 0.5)))
-	camera.look_at_from_position(target + Vector3(0, distance * 0.04, distance), target)
+	var elevation := 0.04
+	if framing == "full":
+		elevation += combat_view*0.108
+		if character.arsenal.attack >= 0:
+			var pulse: float = character.arsenal.impact
+			var kick := 0.017 if wardrobe.weapon == "greatsword" else 0.008
+			distance *= 1.0-kick*pulse
+			target.y -= height*kick*0.36*pulse
+	camera.look_at_from_position(target + Vector3(0, distance * elevation, distance), target)
 
 
 # --- UI -------------------------------------------------------------------------------------------

@@ -25,7 +25,8 @@ func _ready() -> void:
 	preload("res://scripts/character_edit/preview_run.gd").install(animation_player,skeleton,body_mesh)
 	hands.attach(skeleton, body_id.contains("_female_"))
 	skeleton.add_child(arsenal)
-	arsenal.setup(animation_player)
+	arsenal.setup(animation_player,body_id.contains("_female_"))
+	arsenal.modification_processed.connect(_follow_pose)
 	_install_t_pose()
 	hands.tint(skin_color)
 
@@ -56,9 +57,13 @@ func _install_t_pose() -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	costume.follow_legs(skeleton)
-	order.animate(skeleton,animation_player.current_animation,delta)
 	hands.pose(animation_player != null and animation_player.current_animation == "run", delta, "" if animation_player.current_animation == "t_pose" else arsenal.weapon)
+
+
+# Read the solved pose before Skeleton3D restores the base animation.
+func _follow_pose() -> void:
+	costume.follow_legs(skeleton)
+	order.animate(skeleton,animation_player.current_animation,get_process_delta_time(),arsenal.drive)
 
 
 func _apply_skin_color() -> void:

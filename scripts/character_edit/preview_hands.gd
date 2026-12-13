@@ -62,7 +62,7 @@ func pose(running: bool, delta: float, weapon := "") -> void:
 	curl = next
 	for i in parts.size():
 		var holding := weapon in ["dual","greatsword"] or (i == 1 and weapon != "")
-		var value := 1.0 if holding else curl
+		var value := 1.0 if holding else (maxf(0.78,curl) if weapon == "sword" else curl)
 		if parts[i].get_blend_shape_value(0) != value:
 			parts[i].set_blend_shape_value(0,value)
 

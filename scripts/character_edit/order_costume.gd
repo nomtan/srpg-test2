@@ -63,7 +63,7 @@ func update(rig: Skeleton3D, armor: bool, cape: bool, color: Color, female: bool
 		cowl.set_shader_parameter("dye",color)
 
 
-func animate(rig: Skeleton3D, clip: String, delta: float) -> void:
+func animate(rig: Skeleton3D, clip: String, delta: float, drive := 0.0) -> void:
 	if armor_nodes.is_empty() and cape_nodes.is_empty(): return
 	for j in pauldrons.size():
 		var side := -1.0 if j==0 else 1.0
@@ -81,7 +81,7 @@ func animate(rig: Skeleton3D, clip: String, delta: float) -> void:
 		var dir := rig.get_bone_pose(id).basis*rig.get_bone_rest(id).basis.inverse()*Vector3.DOWN
 		stride[i] = atan2(dir.z,-dir.y)
 	var target := 1.0 if clip=="run" else (0.37 if clip=="walk" else 0.0)
-	speed = move_toward(speed,target,delta*4.0)
+	speed = move_toward(speed,maxf(target,drive*0.82),delta*4.0)
 	phase = fposmod(phase + delta*(1.55+speed*6.0),TAU*20)
 	tabard.set_shader_parameter("stride",stride)
 	tabard.set_shader_parameter("flutter",phase)
