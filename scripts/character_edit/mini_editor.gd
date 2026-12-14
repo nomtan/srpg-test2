@@ -8,6 +8,8 @@ var camera := Camera3D.new()
 var models: Array[MeshInstance3D] = []
 var hairstyles: Array[MeshInstance3D] = []
 var scarf := MeshInstance3D.new()
+var armor: Array[MeshInstance3D] = []
+var cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var column: VBoxContainer
 var panel := PanelContainer.new()
@@ -81,15 +83,47 @@ func _ready() -> void:
 	collar.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	scarf.mesh = collar
 	_attach(scarf,2,null)
+	_load_gear("armor",armor)
+	_load_gear("cloak",cloak)
 	_ui()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+# Both exports use identity transforms and one atlas per piece.
+func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
+	var path := "res://assets/characters/tripo/%s/0001/model.glb" % folder
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(path,state) != OK:
+		push_error(path)
+		return
+	var scene := doc.generate_scene(state)
+	for node in scene.find_children("*","MeshInstance3D",true,false):
+		var source := node as MeshInstance3D
+		var bounds := source.mesh.get_aabb()
+		var part := 3 # torso
+		if folder == "cloak":
+			part = 7
+		elif bounds.position.y < .01:
+			part = 5 # boots
+		elif absf(bounds.get_center().x) > .10:
+			part = 4 # sleeves and pauldrons
+		elif bounds.end.y < .40:
+			part = 6 # skirt and trousers
+		var item := MeshInstance3D.new()
+		item.mesh = source.mesh
+		var material := source.get_active_material(0) as BaseMaterial3D
+		_attach(item,part,material.albedo_texture)
+		pieces.append(item)
+	scene.free()
 
 func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	mat.set_shader_parameter("part",part)
 	mat.set_shader_parameter("atlas",texture)
+	if part == 7:
+		mat.set_shader_parameter("cloak_pattern",preload("res://scripts/character_edit/cloak_0001.svg"))
 	if part == 0:
 		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
 	item.material_override = mat
@@ -135,6 +169,12 @@ func _change(key: String, value: Variant) -> void:
 			return
 		"outfit":
 			scarf.visible = value == 2
+			for piece in armor:
+				piece.visible = value == 3
+		"cloak":
+			for piece in cloak:
+				piece.visible = value == 1
+			return
 		"gradient_on","beard","two_tone":
 			value = value == 1
 	if value is Color:
@@ -266,8 +306,10 @@ func _ui() -> void:
 	_color("髪の内側","under","774756")
 	_category("衣装")
 	_color("インナー","inner","544150")
-	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ"])
+	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001"])
 	_color("服の色","cloth","456199")
+	_pick("マント","cloak",["なし","マント 0001"])
+	_color("マントの色","cloak_color","315db0")
 	_category("武器・攻撃プレビュー")
 	_pick("武器","weapon",Reference.WARDROBE.weapon.values())
 	actions.columns = 2

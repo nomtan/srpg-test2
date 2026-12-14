@@ -3,7 +3,9 @@ render_mode cull_disabled, specular_disabled;
 
 uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
-uniform int part; // body, hair, scarf
+uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak
+uniform vec3 cloak_color;
+uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
 uniform bool semi_long;
 uniform bool two_block;
@@ -97,9 +99,42 @@ vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
 	return hip+b;
 }
 
+const float GEAR_LIFT = .009;
+const float CLOAK_BASE = .152;
+
 void vertex() {
 	vec3 p = VERTEX;
+	// Fit the pieces before applying body proportions and pose.
+	if (part == 7) {
+		p.y += CLOAK_BASE;
+		p.x *= 1.16;
+		// Clear the raised back plate without moving the front of the collar.
+		p.z -= .052*smoothstep(.535,.60,p.y)*(1.-smoothstep(-.03,.06,p.z));
+		p.z -= mix(.117,.001,smoothstep(.49,.63,p.y));
+		p.y += GEAR_LIFT;
+	} else if (part >= 3) {
+		p.y *= 1.055;
+		p.z = p.z*1.12+.008;
+		p.x *= part == 4 ? 1.085 : 1.11;
+		// Match the inner shirt's shoulder line. Keep sleeves rigid and blend
+		// the breastplate into the unchanged waist below the chest.
+		float shoulder_raise = (female ? .015 : .027) + GEAR_LIFT;
+		if (part == 4) {
+			p.y += shoulder_raise;
+		} else if (part == 3) {
+			p.y += shoulder_raise*smoothstep(.452,.57,p.y);
+		}
+	}
 	rest = p;
+	if (part == 0 && outfit == 3) {
+		// Tuck the shoulders under the breastplate, fading out at the jaw.
+		float tuck = 1.-smoothstep(.652,.668,p.y);
+		float shoulder = smoothstep(.029,.073,length(p.xz));
+		shoulder = max(shoulder,smoothstep(.032,.059,abs(p.x)));
+		p.y -= .075*shoulder*tuck;
+		p.xz *= 1.-.18*tuck;
+		rest = p;
+	}
 	if (part == 1) {
 		if (two_block) {
 			p = p*vec3(1.12,1.12,1.04)+vec3(0.,.676,-.006);
@@ -134,12 +169,14 @@ void vertex() {
 	float arm = (1.-smoothstep(.61,.657,y))*smoothstep(.31,.35,y)
 		*smoothstep(.098,.145,x + (y-.55)*.52);
 	float leg = (1.-smoothstep(.275,.374,y))*smoothstep(.0,.006+.042*smoothstep(.225,.33,y),x);
+	if (part == 4) arm = smoothstep(.085,.15,x);
+	if (part == 7 || part == 3 || part == 4) leg = 0.;
 	float torso = 1.-smoothstep(.60,.68,y);
 	float wide = (build-1.)*torso;
 	p.x += wide*side*min(x,.116);
 	p.z *= 1.+wide;
 	vec3 n = NORMAL;
-	if (part==0 && arm>0.) {
+	if ((part==0 || part==4) && arm>0.) {
 		// Scale perpendicular to the forearm through the palm.
 		vec2 across = vec2(.70710678*side,.70710678);
 		float thickness = wide*smoothstep(.15,.25,x);
@@ -154,12 +191,12 @@ void vertex() {
 		// Pelvis below the waist, chest above it, the head turning about the neck.
 		vec3 neck = vec3(0.,.64+extra,0.);
 		float upper_w = smoothstep(.36,.46,y);
-		float head_w = smoothstep(.62,.68,y);
+		float head_w = (part == 3 || part == 4) ? 0. : smoothstep(.62,.68,y);
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
 		r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head_w);
 		vec3 rn = mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w);
 		rn = mix(rn,rig_head*n,head_w);
-		if (part==0 && arm>0.) {
+		if ((part==0 || part==4) && arm>0.) {
 			// Upper arm from the shoulder, forearm and hand from the elbow (mini_combat.gd: UPPER, FORE).
 			vec3 axis = normalize(vec3(side,-1.,0.));
 			vec3 l = (q-vec3(side*.111*build,.60+extra,.012))*arms;
@@ -224,7 +261,7 @@ void vertex() {
 		VERTEX = r;
 		NORMAL = normalize(rn);
 	} else {
-		if (part==0 && arm>0.) {
+		if ((part==0 || part==4) && arm>0.) {
 			vec3 shoulder = vec3(side*.111*build,.60,.012);
 			vec3 a = (p-shoulder)*arms;
 			float drop = -.61*side*active_mix;
@@ -321,7 +358,17 @@ void fragment() {
 		c = mix(base,tips,t)*(.25+.95*c.g);
 	} else if (part == 2) {
 		c = cloth;
-	} else {
+	} else if (part == 7) {
+		// Project the embroidery in rest space so it follows the folds and pose.
+		vec2 pattern_uv = vec2(.5-rest.x/.478,1.-(y-CLOAK_BASE-GEAR_LIFT)/.522);
+		float gold = texture(cloak_pattern,pattern_uv).a;
+		c = mix(cloak_color,vec3(.99,.73,.36),gold);
+	} else if (part == 0) {
+		if (outfit == 3) {
+			// Trim the raised undershirt edges along the flare of the collar.
+			float half_width = .043+.016*(1.-smoothstep(.597,.642,y));
+			if (y < .56 || (y < .662 && x > half_width)) discard;
+		}
 		bool limb = x>.135+(.51-y)*.53 && y>.365 && y<.61;
 		float shade = dot(c,vec3(.3,.55,.15));
 		if (y>.672) {
@@ -394,13 +441,16 @@ void fragment() {
 				bool lip = abs(y-.714+.28*x)<.008 && x<.046;
 				if ((style==0 && lip)||(style==1 && chin && x<.034)||(style==2 && (lip||chin))) c=hair*shade;
 			}
+		} else if (outfit == 3) {
+			vec3 neck_skin = skin*mix(vec3(.94,.78,.68),c/vec3(1.,.79,.66),smoothstep(.646,.672,y));
+			c = mix(inner,neck_skin,smoothstep(.60,.632,y));
 		} else if (x>.235 && y>.30 && y<.53) {
 			// Keep the fingertips out of the clothing masks and soften baked palm shadows.
 			c *= skin/vec3(1.,.79,.66);
 			float hand = smoothstep(.235,.285,x);
 			float shadow = 1.-smoothstep(.34,.84,shade);
 			c = mix(c,skin*(.72+.32*shade),hand*shadow*.92);
-		} else if (outfit>0 && ((!limb && y>.24 && y<.637) || y<.135 || (limb && x<.216))) {
+		} else if (outfit>0 && outfit<3 && ((!limb && y>.24 && y<.637) || y<.135 || (limb && x<.216))) {
 			c = cloth*(.58+.48*shade);
 			if (y<.135 || (!limb && y<.41)) c*=.49;
 			if (abs(y-.409)<.012 && !limb) c=vec3(.36,.20,.13);
