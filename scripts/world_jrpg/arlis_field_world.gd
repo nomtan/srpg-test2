@@ -135,17 +135,19 @@ func _arlis_city(parent: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = world_seed + 904
 	# Four gates, connected by a cross of avenues. Four distinct neighbourhoods.
+	var wall_runs: Array = []
 	for side in [-1, 1]:
 		var x: float = A_CITY.x + side * A_HALF.x
 		var z: float = A_CITY.y + side * A_HALF.y
-		_wall_run(root, Vector2(x,A_CITY.y-78), Vector2(x,A_CITY.y-6), stone)
-		_wall_run(root, Vector2(x,A_CITY.y+6), Vector2(x,A_CITY.y+78), stone)
-		_wall_run(root, Vector2(A_CITY.x-78,z), Vector2(A_CITY.x-6,z), stone)
-		_wall_run(root, Vector2(A_CITY.x+6,z), Vector2(A_CITY.x+78,z), stone)
+		wall_runs.append([Vector2(x,A_CITY.y-78), Vector2(x,A_CITY.y-6)])
+		wall_runs.append([Vector2(x,A_CITY.y+6), Vector2(x,A_CITY.y+78)])
+		wall_runs.append([Vector2(A_CITY.x-78,z), Vector2(A_CITY.x-6,z)])
+		wall_runs.append([Vector2(A_CITY.x+6,z), Vector2(A_CITY.x+78,z)])
 		for offset: int in [-78, -8, 8, 78]:
 			_round_tower(root, Vector2(x,A_CITY.y+offset), 2.8, 11.0, stone, slate)
 		for offset: int in [-8, 8]:
 			_round_tower(root, Vector2(A_CITY.x+offset,z), 2.8, 11.0, stone, slate)
+	_arlis_wall_batch(root,wall_runs,stone)
 	# Gate lintels and roofed entry towers leave the full road opening clear.
 	for side: int in [-1,1]:
 		for east_west: bool in [false,true]:
@@ -184,6 +186,28 @@ func _arlis_city(parent: Node3D) -> void:
 		for side: int in [-1,1]:
 			_lamp(root,A_CITY+Vector2(i,side*5))
 			_lamp(root,A_CITY+Vector2(side*5,i))
+
+# All eight wall runs are exactly 72 m long. The flat city terrace makes
+# the same wall and crenellation meshes reusable across the full perimeter.
+func _arlis_wall_batch(parent: Node3D, runs: Array, stone: Material) -> void:
+	var walls: Array = []
+	var caps: Array = []
+	for run: Array in runs:
+		var a: Vector2 = run[0]
+		var b: Vector2 = run[1]
+		var yaw_angle := atan2(-(b.y-a.y),b.x-a.x)
+		var basis := Basis(Vector3.UP,yaw_angle)
+		for i in 24:
+			var p := a.lerp(b,(float(i)+0.5)/24.0)
+			var h := _height(p.x,p.y)
+			walls.append(Transform3D(basis,Vector3(p.x,h+1.2,p.y)))
+			for j in 2:
+				var q := a.lerp(b,(float(i)+(float(j)+0.5)/2.0)/24.0)
+				caps.append(Transform3D(basis,Vector3(q.x,h+4.5,q.y)))
+			for k in 3:
+				_block(a.lerp(b,(float(i)+(float(k)+0.5)/3.0)/24.0),Vector2(0.8,0.8))
+	_multimesh(parent,_shape("box",Vector3(3.05,6.0,1.3)),walls,stone,"ArlisWallSections")
+	_multimesh(parent,_shape("box",Vector3(0.72,0.65,1.45)),caps,stone,"ArlisBattlements")
 
 func _arlis_cavern(parent: Node3D) -> void:
 	var root := Node3D.new()
@@ -286,8 +310,23 @@ func _arlis_volcano(parent: Node3D) -> void:
 	root.name = "ArlisVolcano"
 	parent.add_child(root)
 	var basalt := Props.rock_material(Color("393238"),0.65)
-	var lava := Props.flat(Color("ff6c16"),0.4,Color("ff3708"))
-	lava.emission_energy_multiplier = 3.0
+	var lava_shader := Shader.new()
+	lava_shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+void fragment() {
+	vec2 p = UV * vec2(8.0, 15.0);
+	float flow = sin(p.y * 2.2 - TIME * 1.4 + sin(p.x * 3.2));
+	float veins = abs(sin(p.x * 2.7 + flow * 1.2 + sin(p.y)));
+	float hot = 1.0 - smoothstep(0.10, 0.48, veins);
+	vec3 base = mix(vec3(0.16,0.035,0.02),vec3(1.0,0.27,0.025),hot);
+	ALBEDO = base;
+	EMISSION = base * (0.4 + hot * 2.7);
+	ROUGHNESS = 0.74;
+}
+"""
+	var lava := ShaderMaterial.new()
+	lava.shader = lava_shader
 	var crater_y := _height(A_VOLCANO.x,A_VOLCANO.y)+1.0
 	_part(root,"cylinder",Vector3(8,0.35,8),Vector3(A_VOLCANO.x,crater_y,A_VOLCANO.y),lava)
 	# The crater is a hazard, not walkable terrain.
@@ -314,6 +353,33 @@ func _arlis_volcano(parent: Node3D) -> void:
 		_block(p,Vector2.ONE*scale_factor*0.55)
 	for variant in 4:
 		_multimesh(root,Props.mesh("rock",variant),outcrops[variant],basalt,"Basalt_%d"%variant)
+	# Two lava tongues down the remote western flank. The terrain-conforming
+	# ribbons are separate from the heightfield and their cells are blocked.
+	for angle in [2.4,3.35]:
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in 26:
+			var inner := 12.0+float(i)*1.8
+			var outer := inner+1.8
+			var pts: Array[Vector3] = []
+			for radius: float in [inner,outer]:
+				var direction := Vector2(cos(float(angle)+sin(radius*0.17)*0.13),sin(float(angle)+sin(radius*0.17)*0.13))
+				var side := Vector2(-direction.y,direction.x)
+				var middle := A_VOLCANO+direction*radius
+				var half_width := lerpf(1.7,0.65,smoothstep(32.0,59.0,radius))
+				for flank: int in [-1,1]:
+					var p := middle+side*half_width*flank
+					pts.append(Vector3(p.x,_height(p.x,p.y)+0.28,p.y))
+				_block(middle,Vector2.ONE*(half_width+0.5))
+			for k: int in [0,2,1,1,2,3]:
+				surface.set_uv(Vector2(float(k%2),(float(i)+floorf(float(k)/2.0))*0.05))
+				surface.add_vertex(pts[k])
+		surface.generate_normals()
+		var flow := MeshInstance3D.new()
+		flow.mesh = surface.commit()
+		flow.material_override = lava
+		flow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(flow)
 	# Small emissive fissures on the crater rim, with a safe route outside.
 	for i in 9:
 		var p := A_VOLCANO+Vector2(cos(i*0.7),sin(i*0.7))*12.0
