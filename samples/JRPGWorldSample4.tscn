@@ -1,6 +1,6 @@
 [gd_scene load_steps=39 format=3]
 
-[ext_resource type="Script" path="res://scripts/world_jrpg/wide_field_world.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/world_jrpg/arlis_field_world.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/character/character_lineup.gd" id="character_lineup"]
 [ext_resource type="PackedScene" path="res://scenes/characters/tripo_roster/charcter001.tscn" id="17"]
 [ext_resource type="PackedScene" path="res://scenes/characters/tripo_roster/charcter002.tscn" id="18"]
