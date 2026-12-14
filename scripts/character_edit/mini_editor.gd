@@ -1,0 +1,260 @@
+extends Node3D
+
+const BASE := "res://assets/characters/tripo/base/mini_"
+const SHADER := preload("res://scripts/character_edit/mini.gdshader")
+const ACCENT := Color("f2cd99")
+var pivot := Node3D.new()
+var camera := Camera3D.new()
+var models: Array[MeshInstance3D] = []
+var materials: Array[ShaderMaterial] = []
+var column: VBoxContainer
+var panel := PanelContainer.new()
+var controls := VBoxContainer.new()
+var zoom := 1.0
+var leg_ratio := 1.0
+var phase := 0.0
+var pace := 0
+var blink_time := -2.8
+var dragging := false
+
+func _ready() -> void:
+	add_child(pivot)
+	add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.position.z = 3
+	camera.environment = Environment.new()
+	camera.environment.background_mode = Environment.BG_COLOR
+	camera.environment.background_color = Color("d9dade")
+	camera.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	camera.environment.ambient_light_color = Color.WHITE
+	camera.environment.ambient_light_energy = .76
+	var light := DirectionalLight3D.new()
+	add_child(light)
+	light.rotation_degrees = Vector3(-35,-32,0)
+	light.light_energy = .75
+	for file in ["male/model", "female/model", "male/sample"]:
+		var path: String = BASE+file+".glb"
+		var scene: Node
+		if file != "male/sample" and ResourceLoader.exists(path):
+			scene = load(path).instantiate()
+		else:
+			var doc := GLTFDocument.new()
+			var state := GLTFState.new()
+			if doc.append_from_file(path,state) != OK:
+				push_error(path)
+				return
+			scene = doc.generate_scene(state)
+		var mesh := scene as MeshInstance3D
+		if not mesh:
+			mesh = scene.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
+		var item := MeshInstance3D.new()
+		item.mesh = mesh.mesh
+		var source := mesh.get_active_material(0) as BaseMaterial3D
+		_attach(item,1 if models.size()==2 else 0,source.albedo_texture)
+		scene.free()
+	var scarf := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = .044
+	ring.outer_radius = .115
+	# Bake the collar position so it follows the same vertex animation.
+	var arrays := ring.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in vertices.size():
+		vertices[i] += Vector3(0,.631,.014)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var collar := ArrayMesh.new()
+	collar.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	scarf.mesh = collar
+	_attach(scarf,2,null)
+	_ui()
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+
+func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = SHADER
+	mat.set_shader_parameter("part",part)
+	mat.set_shader_parameter("atlas",texture)
+	if part == 0:
+		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
+	item.material_override = mat
+	item.extra_cull_margin = 1.
+	pivot.add_child(item)
+	models.append(item)
+	materials.append(mat)
+
+func _change(key: String, value: Variant) -> void:
+	match key:
+		"female":
+			models[0].visible = value == 0
+			models[1].visible = value == 1
+			value = value == 1
+		"height":
+			pivot.scale.y = value
+			_layout()
+			return
+		"legs":
+			leg_ratio = value
+			_layout()
+		"cut":
+			models[2].visible = value == 0
+			return
+		"outfit":
+			models[3].visible = value == 2
+		"gradient_on","beard","two_tone":
+			value = value == 1
+	if value is Color:
+		value = Vector3(value.r,value.g,value.b)
+	for mat in materials:
+		mat.set_shader_parameter(key,value)
+
+func _label(parent: Control, caption: String, size := 16, color := Color.WHITE) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size",size)
+	label.add_theme_color_override("font_color",color)
+	parent.add_child(label)
+	return label
+
+func _row(title: String, field: Control) -> void:
+	var row := HBoxContainer.new()
+	column.add_child(row)
+	_label(row,title).custom_minimum_size.x = 112
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.custom_minimum_size.y = 36
+	row.add_child(field)
+
+func _pick(title: String,key: String,options: Array,initial := 0) -> void:
+	var menu := OptionButton.new()
+	for option in options:
+		menu.add_item(option)
+	menu.selected = initial
+	menu.item_selected.connect(func(i): _change(key,i))
+	_row(title,menu)
+	_change(key,initial)
+
+func _slider(title: String,key: String,low: int,high: int,start := 100) -> void:
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.value = start
+	var box := HBoxContainer.new()
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.add_child(slider)
+	var number := _label(box,"%d%%" % start,14,ACCENT)
+	number.custom_minimum_size.x = 45
+	slider.value_changed.connect(func(v):
+		number.text = "%d%%" % v
+		_change(key,v*.01))
+	_row(title,box)
+	_change(key,start*.01)
+
+func _color(title: String,key: String,hex: String) -> void:
+	var picker := ColorPickerButton.new()
+	picker.edit_alpha = false
+	picker.color = Color(hex)
+	picker.color_changed.connect(func(c): _change(key,c))
+	_row(title,picker)
+	_change(key,picker.color)
+
+func _ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	layer.add_child(panel)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("262932")
+	bg.set_corner_radius_all(18)
+	bg.set_content_margin_all(20)
+	panel.add_theme_stylebox_override("panel",bg)
+	var stack := VBoxContainer.new()
+	panel.add_child(stack)
+	_label(stack,"CHARACTER   /   02",14,ACCENT)
+	_label(stack,"キャラクターエディット",23)
+	stack.add_child(HSeparator.new())
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	stack.add_child(scroll)
+	column = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation",8)
+	scroll.add_child(column)
+	_label(column,"01    体型",17,ACCENT)
+	_pick("性別","female",["男性","女性"])
+	_slider("身長","height",85,115)
+	_slider("体格","build",82,120)
+	_slider("手の長さ","arms",82,115)
+	_slider("足の長さ","legs",82,118)
+	_color("肌の色","skin","ffcaa8")
+	_label(column,"02    顔",17,ACCENT)
+	_pick("目の形","shape",["標準","丸目","つり目"])
+	_color("目の色","eye","8c8894")
+	_slider("目の大きさ","eye_size",0,100,40)
+	_slider("まつ毛","lash",0,100,40)
+	_pick("髭","beard",["なし","あり"])
+	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
+	_label(column,"03    ヘア",17,ACCENT)
+	_pick("髪型","cut",["ショート","なし"])
+	_color("髪の色","hair","e18a50")
+	_pick("染め方","gradient_on",["単色","グラデーション"])
+	_color("毛先の色","tips","783a50")
+	_pick("インナー染め","two_tone",["なし","あり"])
+	_color("髪の内側","under","774756")
+	_label(column,"04    衣装",17,ACCENT)
+	_color("インナー","inner","544150")
+	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ"])
+	_color("服の色","cloth","456199")
+	layer.add_child(controls)
+	var bar := HBoxContainer.new()
+	controls.add_child(bar)
+	var group := ButtonGroup.new()
+	for title in ["静止","歩く","走る","全力疾走"]:
+		var button := Button.new()
+		button.text = title
+		button.custom_minimum_size = Vector2(80,40)
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = bar.get_child_count()==0
+		bar.add_child(button)
+		button.pressed.connect(func():
+			pace = button.get_index()
+			_change("pace",float(pace)))
+	_label(controls,"ドラッグで回転    /    ホイールで拡大    /    右クリックで戻す",13,Color("444855")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func _layout() -> void:
+	var size := get_viewport().get_visible_rect().size
+	panel.position = Vector2(18,18)
+	panel.size = Vector2(352,size.y-36)
+	var center := (size.x+388)*.5
+	controls.position = Vector2(center-controls.get_combined_minimum_size().x*.5,size.y-82)
+	var height := pivot.scale.y*(1.14+.33*(leg_ratio-1.))
+	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),1.15*size.y/maxf(size.x-388,1.))/zoom
+	camera.position.x = -194.*camera.size/size.y
+	camera.position.y = height*.5-42.*camera.size/size.y+(height-.33*pivot.scale.y-height*.5)*minf(zoom-1.,1.)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			dragging = event.pressed
+		if event.pressed:
+			match event.button_index:
+				MOUSE_BUTTON_WHEEL_UP: zoom = minf(3.,zoom*1.12)
+				MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(.7,zoom/1.12)
+				MOUSE_BUTTON_RIGHT:
+					zoom = 1.
+					pivot.rotation.y = 0
+			_layout()
+	if event is InputEventMouseMotion and dragging and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		pivot.rotation.y += event.relative.x*.012
+
+func _process(delta: float) -> void:
+	blink_time += delta
+	if blink_time >= 0.0:
+		_change("blink",smoothstep(0.,.075,blink_time)*(1.-smoothstep(.10,.22,blink_time)))
+		if blink_time >= .22:
+			blink_time = -randf_range(2.6,5.0)
+	if pace:
+		phase = fmod(phase+delta*TAU*[0.,.92,1.38,1.64][pace],TAU)
+		_change("phase",phase)
+

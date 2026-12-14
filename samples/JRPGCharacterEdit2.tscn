@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/character_edit/mini_editor.gd" id="1"]
+
+[node name="JRPGCharacterEdit2" type="Node3D"]
+script = ExtResource("1")
+

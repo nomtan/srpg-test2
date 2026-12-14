@@ -1,0 +1,15 @@
+Godot Engine v4.6.1.stable.official.14d19694e - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 591.55 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 4050 Laptop GPU
+
+ERROR: Failed to read the root certificate store.
+   at: get_system_ca_certificates (platform/windows/os_windows.cpp:2570)
+[P: (-0.356825, 0.0, -0.152157), S: (0.71365, 1.0, 0.304315)]
+[P: (-0.362992, 0.0, -0.150479), S: (0.725983, 1.0, 0.300958)]
+[P: (-0.191223, 0.0, -0.184525), S: (0.382446, 0.377991, 0.369049)]
+[P: (-0.115, 0.5955, -0.101), S: (0.23, 0.071, 0.23)]
+ERROR: Condition "f.is_null()" is true.
+   at: _save_to_cache (drivers/gles3/shader_gles3.cpp:645)
+ERROR: Condition "f.is_null()" is true.
+   at: _save_to_cache (drivers/gles3/shader_gles3.cpp:645)
+ERROR: Condition "f.is_null()" is true.
+   at: _save_to_cache (drivers/gles3/shader_gles3.cpp:645)
