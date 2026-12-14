@@ -6,9 +6,15 @@ const ACCENT := Color("f2cd99")
 var pivot := Node3D.new()
 var camera := Camera3D.new()
 var models: Array[MeshInstance3D] = []
+var hairstyles: Array[MeshInstance3D] = []
+var scarf := MeshInstance3D.new()
 var materials: Array[ShaderMaterial] = []
 var column: VBoxContainer
 var panel := PanelContainer.new()
+var details := PanelContainer.new()
+var categories := VBoxContainer.new()
+var category_group := ButtonGroup.new()
+var pages := TabContainer.new()
 var controls := VBoxContainer.new()
 var zoom := 1.0
 var leg_ratio := 1.0
@@ -17,9 +23,13 @@ var pace := 0
 var blink_time := -2.8
 var dragging := false
 var pitch := 0.0
+const Reference := preload("res://scripts/character_edit/character_edit_screen.gd")
+var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
+var actions := GridContainer.new()
 
 func _ready() -> void:
 	add_child(pivot)
+	pivot.add_child(combat)
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.position.z = 3
@@ -33,10 +43,11 @@ func _ready() -> void:
 	add_child(light)
 	light.rotation_degrees = Vector3(-35,-32,0)
 	light.light_energy = .75
-	for file in ["male/model", "female/model", "male/sample"]:
+	for file in ["male/model", "female/model", "male/sample", "female/sample", "female/hair3"]:
+		var is_hair: bool = not file.ends_with("/model")
 		var path: String = BASE+file+".glb"
 		var scene: Node
-		if file != "male/sample" and ResourceLoader.exists(path):
+		if not is_hair and ResourceLoader.exists(path):
 			scene = load(path).instantiate()
 		else:
 			var doc := GLTFDocument.new()
@@ -51,9 +62,12 @@ func _ready() -> void:
 		var item := MeshInstance3D.new()
 		item.mesh = mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
-		_attach(item,1 if models.size()==2 else 0,source.albedo_texture)
+		_attach(item,1 if is_hair else 0,source.albedo_texture)
+		if is_hair:
+			hairstyles.append(item)
+			item.material_override.set_shader_parameter("semi_long",file == "female/sample")
+			item.material_override.set_shader_parameter("two_block",file == "female/hair3")
 		scene.free()
-	var scarf := MeshInstance3D.new()
 	var ring := TorusMesh.new()
 	ring.inner_radius = .044
 	ring.outer_radius = .115
@@ -86,6 +100,23 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 
 func _change(key: String, value: Variant) -> void:
 	match key:
+		"weapon":
+			for button in actions.get_children():
+				actions.remove_child(button)
+				button.queue_free()
+			var id: String = Reference.WARDROBE.weapon.keys()[value]
+			combat.materials = materials
+			combat.equip(id)
+			for entry in Reference.ATTACKS.get(id,[]):
+				var button := Button.new()
+				button.text = entry[0]
+				button.custom_minimum_size = Vector2(138,38)
+				button.pressed.connect(combat.play.bind(entry[1]))
+				actions.add_child(button)
+			_layout()
+			return
+		"build": combat.body = value
+		"arms": combat.reach = value
 		"female":
 			models[0].visible = value == 0
 			models[1].visible = value == 1
@@ -96,12 +127,14 @@ func _change(key: String, value: Variant) -> void:
 			return
 		"legs":
 			leg_ratio = value
+			combat.legs = value
 			_layout()
 		"cut":
-			models[2].visible = value == 0
+			for i in hairstyles.size():
+				hairstyles[i].visible = value == i
 			return
 		"outfit":
-			models[3].visible = value == 2
+			scarf.visible = value == 2
 		"gradient_on","beard","two_tone":
 			value = value == 1
 	if value is Color:
@@ -159,6 +192,32 @@ func _color(title: String,key: String,hex: String) -> void:
 	_row(title,picker)
 	_change(key,picker.color)
 
+func _category(title: String) -> void:
+	var index := pages.get_tab_count()
+	var button := Button.new()
+	button.text = "%02d    %s" % [index + 1, title]
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y = 48
+	button.toggle_mode = true
+	button.button_group = category_group
+	button.button_pressed = index == 0
+	button.add_theme_color_override("font_pressed_color", ACCENT)
+	button.pressed.connect(func(): pages.current_tab = index)
+	categories.add_child(button)
+
+	var stack := VBoxContainer.new()
+	pages.add_child(stack)
+	_label(stack,title,23,ACCENT)
+	stack.add_child(HSeparator.new())
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	stack.add_child(scroll)
+	column = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation",8)
+	scroll.add_child(column)
+
 func _ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -171,25 +230,25 @@ func _ui() -> void:
 	var stack := VBoxContainer.new()
 	panel.add_child(stack)
 	_label(stack,"CHARACTER   /   02",14,ACCENT)
-	_label(stack,"キャラクターエディット",23)
+	_label(stack,"キャラクターエディット",17)
 	stack.add_child(HSeparator.new())
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	stack.add_child(scroll)
-	column = VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation",8)
-	scroll.add_child(column)
-	_label(column,"01    体型",17,ACCENT)
+	categories.add_theme_constant_override("separation",8)
+	stack.add_child(categories)
+	layer.add_child(details)
+	details.add_theme_stylebox_override("panel",bg)
+	pages.tabs_visible = false
+	pages.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	details.add_child(pages)
+	_category("体型")
 	_pick("性別","female",["男性","女性"])
 	_slider("身長","height",85,115)
 	_slider("体格","build",82,120)
 	_slider("手の長さ","arms",82,115)
 	_slider("足の長さ","legs",82,118)
 	_color("肌の色","skin","ffcaa8")
-	_label(column,"02    顔",17,ACCENT)
+	_category("顔")
 	_pick("目の形","shape",["標準","丸目","つり目"])
+	_pick("瞳の種類","eye_type",["標準","糸目","竜眼","魔族","魔眼","悪魔","渦巻き","星眼","白濁","異形"])
 	_color("目の色","eye","8c8894")
 	_color("眉毛の色","brow_color","b46851")
 	_color("アイラインの色","liner_color","431e19")
@@ -198,17 +257,21 @@ func _ui() -> void:
 	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("髭","beard",["なし","あり"])
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
-	_label(column,"03    ヘア",17,ACCENT)
-	_pick("髪型","cut",["ショート","なし"])
+	_category("ヘア")
+	_pick("髪型","cut",["ショート","セミロング","2ブロック","なし"])
 	_color("髪の色","hair","e18a50")
 	_pick("染め方","gradient_on",["単色","グラデーション"])
 	_color("毛先の色","tips","783a50")
 	_pick("インナー染め","two_tone",["なし","あり"])
 	_color("髪の内側","under","774756")
-	_label(column,"04    衣装",17,ACCENT)
+	_category("衣装")
 	_color("インナー","inner","544150")
 	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ"])
 	_color("服の色","cloth","456199")
+	_category("武器・攻撃プレビュー")
+	_pick("武器","weapon",Reference.WARDROBE.weapon.values())
+	actions.columns = 2
+	column.add_child(actions)
 	layer.add_child(controls)
 	var bar := HBoxContainer.new()
 	controls.add_child(bar)
@@ -229,15 +292,20 @@ func _ui() -> void:
 func _layout() -> void:
 	var size := get_viewport().get_visible_rect().size
 	panel.position = Vector2(18,18)
-	panel.size = Vector2(352,size.y-36)
-	var center := (size.x+388)*.5
+	panel.size = Vector2(252,size.y-36)
+	details.position = Vector2(panel.get_rect().end.x+12,18)
+	details.size = Vector2(352,size.y-36)
+	var sidebar := details.get_rect().end.x+18.
+	var center := (size.x+sidebar)*.5
 	controls.position = Vector2(center-controls.get_combined_minimum_size().x*.5,size.y-82)
 	var height := pivot.scale.y*(1.14+.33*(leg_ratio-1.))
-	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),1.15*size.y/maxf(size.x-388,1.))/zoom
+	# A weapon reaches well past the body (the greatsword stands over the head): pull back and look a little higher.
+	var armed := 0. if combat.kind.is_empty() else 1.
+	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),1.15*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
-	var focus := lerpf(height*.5,height-.33*pivot.scale.y,clampf(zoom-1.,0.,1.))
+	var focus := lerpf(height*(.5+.08*armed),height-.33*pivot.scale.y,clampf(zoom-1.,0.,1.))
 	camera.rotation.x = pitch
-	camera.position = Vector3(0,focus,0) + camera.basis * Vector3(-194.*camera.size/size.y,-42.*camera.size/size.y,3.)
+	camera.position = Vector3(0,focus,0) + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,3.)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -266,4 +334,6 @@ func _process(delta: float) -> void:
 	if pace:
 		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace],TAU)
 		_change("phase",phase)
+	if combat.kind != "":
+		combat.animate(delta,phase,pace)
 

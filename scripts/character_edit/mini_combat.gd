@@ -1,0 +1,913 @@
+﻿extends Node3D
+## Weapons, stances and attacks of the mini character edit (samples/JRPGCharacterEdit2.tscn), taken from the game's
+## loadouts as JRPGCharacterEdit shows them: SwordCombat's weapon models and scales, attack keys and slash effects
+## (SwordSlashPlayer, the sword skill's SwordSkillFx, BowShotFx), SwordGait's stances, walks and runs, and the edit's
+## staff (attack_clips.gd, preview_attack_fx.gd).
+## The mini body has no skeleton: mini.gdshader bends it as segments (pelvis, chest, head, upper arms, forearms, thighs,
+## shins, feet), and this node poses them every frame from those keys, in the same character space (+Z forward, -X the
+## right side, about one unit tall), with arm and leg IK on the mini's own proportions. An AnimationPlayer carries one
+## empty clip per attack under SwordCombat's clip names, so the effects follow its clock (and its hit-stops) unchanged.
+
+const Gear := preload("res://scripts/world_jrpg/sword_combat.gd")
+const Gait := preload("res://scripts/world_jrpg/sword_gait.gd")
+const Cycle := preload("res://scripts/world_jrpg/gait_cycle.gd")
+const SlashPlayer := preload("res://scripts/world_jrpg/sword_slash_player.gd")
+const SkillFx := preload("res://scripts/world_jrpg/sword_skill_fx.gd")
+const BowShotFx := preload("res://scripts/world_jrpg/bow_shot_fx.gd")
+const Prop := preload("res://scripts/character_edit/fantasy_prop.gd")
+const StaffClips := preload("res://scripts/character_edit/attack_clips.gd")
+const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
+
+# The mini body's joints at rest (mini.gdshader bends about the same points). Shoulder and hip for the left side
+# (x mirrored for the right), the knee and ankle from the hip; heights stretch with the legs slider.
+const SHOULDER := Vector3(.111, .60, .012)
+const UPPER := .135
+const FORE := .135
+const HIP := Vector3(.076, .33, .016)
+const KNEE := Vector3(.013, -.165, -.016)
+const ANKLE := Vector3(.022, -.276, -.011)
+const NECK := .64
+# The chest turns about this point above the hips.
+const SPINE := .03
+# Arms hanging at the sides (left; the right mirrors), spread wider than a slim body's for the mini's round belly.
+const HANG := [Vector3(.42, -.9, .06), Vector3(.3, -.92, .24)]
+const ARM_OUT := 26.0
+# The worn katana's hilt this far out from the middle of the hips, clear of the mini's round hips.
+const SHEATH_CLEARANCE := .18
+# Standard 001's shoulder height: the staff clips are authored there (attack_clips.gd).
+const STAFF_SHOULDER := .778
+const BLEND_IN := .07
+const BLEND_OUT := .16
+const BLEND_PACE := .2
+# Seconds a guard holds its pose after its clip (JRPGCharacterEdit's GUARD_HOLD).
+const GUARD_HOLD := .8
+# The slash effects are placed for a body with its shoulders at standard 001's height; lowered to the mini's.
+const FX_DROP := .1
+const DIRECTIONS := ["upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
+# ATTACKS field -> clip, per loadout.
+const CLIPS := {
+	"sword_shield": {"slash_clip": Gear.SLASH, "overhead_clip": Gear.OVERHEAD, "skill_clip": Gear.SKILL, "guard_clip": Gear.GUARD},
+	"greatsword": {"slash_clip": Gear.GS_SWEEP, "overhead_clip": Gear.GS_SMASH, "guard_clip": Gear.GS_GUARD},
+	"greataxe": {"slash_clip": Gear.GS_SWEEP, "overhead_clip": Gear.GS_SMASH, "guard_clip": Gear.GS_GUARD},
+	"dual_daggers": {"slash_clip": Gear.DG_SLASH, "alt_slash_clip": Gear.DG_SLASH_L, "overhead_clip": Gear.DG_OVERHEAD, "guard_clip": Gear.DG_GUARD},
+	"katana": {"slash_clip": Gear.KT_IAI, "overhead_clip": Gear.KT_KESA, "guard_clip": Gear.KT_GUARD},
+	"bow": {"slash_clip": Gear.BW_SHOT, "overhead_clip": Gear.BW_ARC, "guard_clip": Gear.BW_GUARD},
+	"staff": {"slash_clip": Gear.ST_CAST, "overhead_clip": Gear.ST_RIPPLE},
+}
+
+var kind := ""
+## Body sliders: build (shoulder width), arm length and leg length.
+var body := 1.
+var reach := 1.
+var legs := 1.
+## The materials of the mini's meshes, posed through their rig uniforms.
+var materials: Array = []
+var player := AnimationPlayer.new()
+## Character space; the weapons hang in it. A one-bone skeleton for the staff effects, which look up the neck.
+var rig := Skeleton3D.new()
+var gear := Gear.new()
+var hands := {"R": Node3D.new(), "L": Node3D.new()}
+var keys := {}
+var action := ""
+var guard_hold := 0.
+var idle_time := 0.
+var pace := 0
+var phase := 0.
+var state := ""
+var output := {}
+var blend_from := {}
+var blend_time := 0.
+var blend_length := 0.
+var clip_poses: Array = []
+var two_hand_keys: Array = []
+var fx_nodes: Array[Node] = []
+# Katana: the scabbard frame on the pelvis, worn and pulled in to the hilt, the sheathed model and the drawn parts.
+var sheath: Node3D
+var sheathed: Node3D
+var drawn: Array[Node3D] = []
+var sheath_rest := Transform3D.IDENTITY
+var sheath_drawn := Transform3D.IDENTITY
+var bow_model: Node3D
+# Staff (preview_arsenal.gd's motion): the prop, its wake and spells, the casting light and the timing curves.
+var staff: Prop
+var staff_fx: StaffFx
+var staff_trail: MeshInstance3D
+var light: OmniLight3D
+var staff_attack := -1
+var staff_from_idle := true
+var load_up := 0.
+var drive := 0.
+var impact := 0.
+var staff_guard := 0.
+var guard_phase := 0.
+
+
+func _ready() -> void:
+	add_child(rig)
+	rig.add_bone("mixamorig_Neck")
+	add_child(player)
+	player.animation_finished.connect(_finished)
+	for side: String in hands:
+		rig.add_child(hands[side])
+
+
+func equip(id: String) -> void:
+	kind = id
+	action = ""
+	guard_hold = 0.
+	state = ""
+	output = {}
+	for hand: Node3D in hands.values():
+		for child in hand.get_children(): child.free()
+	for node in fx_nodes:
+		if is_instance_valid(node): node.free()
+	fx_nodes.clear()
+	drawn.clear()
+	sheath = null
+	sheathed = null
+	bow_model = null
+	staff = null
+	staff_fx = null
+	# Stop the clip before its library goes (a clip of a library already gone stays assigned: leave it).
+	if player.has_animation(player.assigned_animation): player.stop()
+	for library in player.get_animation_library_list(): player.remove_animation_library(library)
+	keys = {}
+	match id:
+		"sword_shield":
+			_mount("R", Gear.SWORD, Gear.GRIP, Gear.SWORD_SCALE, Basis(Vector3.RIGHT, PI))
+			var shield := Gear.SHIELD.instantiate() as Node3D
+			shield.scale = Vector3.ONE * Gear.SHIELD_SCALE
+			shield.position = Vector3(0, 0, Gear.SHIELD_WRIST_CLEARANCE) - Gear.SHIELD_GRIP * Gear.SHIELD_SCALE
+			hands.L.add_child(shield)
+			keys = {Gear.SLASH: Gear.SLASH_KEYS, Gear.OVERHEAD: Gear.OVERHEAD_KEYS, Gear.GUARD: Gear.GUARD_KEYS, Gear.SKILL: gear._skill_keys()}
+			_slashes(Gear.SLASH_FX.merged({Gear.SKILL: gear._skill_trails()}), Gear.SWORD_FX.merged({Gear.SKILL: {"impact": Gear.SKILL_IMPACT}}))
+			var skill := SkillFx.new()
+			skill.setup(player, rig, Gear.SKILL)
+			_fx(skill)
+		"greatsword", "greataxe":
+			var axe := id == "greataxe"
+			_mount("R", Gear.GREATAXE if axe else Gear.GREATSWORD, Gear.GA_GRIP if axe else Gear.GS_GRIP,
+				Gear.GA_SCALE if axe else Gear.GS_SCALE, Basis.IDENTITY if axe else Basis(Vector3.RIGHT, PI))
+			keys = Gear.GS_CLIPS
+			_slashes(Gear.GA_SLASH_FX if axe else Gear.GS_SLASH_FX, Gear.GA_FX if axe else Gear.GS_FX)
+		"dual_daggers":
+			for side: String in hands:
+				_mount(side, Gear.DAGGER, Gear.DG_GRIP, Gear.DG_SCALE, Basis(Vector3.RIGHT, PI))
+			keys = {Gear.DG_SLASH: Gear.SLASH_KEYS, Gear.DG_SLASH_L: gear._mirror_keys(Gear.SLASH_KEYS),
+				Gear.DG_OVERHEAD: gear._both(Gear.DG_OVERHEAD_KEYS), Gear.DG_GUARD: Gear.DG_GUARD_KEYS}
+			var impacts := {}
+			for clip: String in Gear.DG_FX: impacts[clip] = Gear.DG_HIT.merged(Gear.DG_FX[clip], true)
+			_slashes(Gear.DG_SLASH_FX, impacts)
+		"katana":
+			var blade := Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, PI / 2)
+			drawn.append(_mount("R", Gear.KATANA, Gear.KT_GRIP, Gear.KT_SCALE, blade))
+			sheath = Node3D.new()
+			rig.add_child(sheath)
+			fx_nodes.append(sheath)
+			sheathed = _part(sheath, Gear.KATANA_SHEATHED, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade)
+			drawn.append(_part(sheath, Gear.KATANA_SCABBARD, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade))
+			keys = Gear.KT_CLIPS
+			_slashes(Gear.KT_SLASH_FX, Gear.KT_FX)
+		"bow":
+			# Half-turned about the limbs so the string side faces back along the fingers (SwordCombat._attach_bow).
+			bow_model = _mount("L", Gear.BOW, Gear.BOW_GRIP, Gear.BOW_SCALE, Basis(Vector3.UP, PI))
+			keys = {Gear.BW_SHOT: Gear.BW_SHOT_KEYS, Gear.BW_ARC: Gear.BW_ARC_KEYS, Gear.BW_GUARD: Gear.BW_GUARD_KEYS}
+			var shot := BowShotFx.new()
+			shot.setup(bow_model, hands.R, player, Gear.BW_FX, _make_arrow, Gear.BOW_STRING_TOP, Gear.BOW_STRING_BOTTOM, Gear.BOW_ARROW_REST)
+			_fx(shot)
+		"staff":
+			_equip_staff()
+	var library := {}
+	for clip: String in keys:
+		var animation := Animation.new()
+		animation.length = (keys[clip] as Array)[-1].t
+		var parts := clip.split("/")
+		if not library.has(parts[0]): library[parts[0]] = AnimationLibrary.new()
+		(library[parts[0]] as AnimationLibrary).add_animation(parts[1], animation)
+	for library_name: String in library:
+		player.add_animation_library(library_name, library[library_name])
+	_uniform("rigged", id != "")
+	# The staff leaves the casting hand free. The bow's drawing hand closes on the string.
+	_uniform("grip_left", id != "" and id != "staff")
+
+
+## Attack (or guard) by its JRPGCharacterEdit.ATTACKS field; plays it again from the start when it is already playing.
+func play(field: String) -> void:
+	var clip: String = (CLIPS.get(kind, {}) as Dictionary).get(field, "")
+	if clip.is_empty() or not player.has_animation(clip): return
+	guard_hold = 0.
+	action = clip
+	if kind == "staff":
+		staff_attack = [Gear.ST_CAST, Gear.ST_RIPPLE].find(clip)
+		staff_from_idle = pace == 0
+		staff_fx.reset()
+	else:
+		var list: Array = keys[clip]
+		clip_poses = list.map(_key_pose)
+		two_hand_keys = list.map(Gear.gs_key)
+	player.speed_scale = 1.
+	player.play(clip)
+	player.seek(0, true)
+	state = ""
+
+
+func _finished(clip: StringName) -> void:
+	if String(clip) != action: return
+	if (CLIPS[kind] as Dictionary).get("guard_clip", "") == action:
+		guard_hold = GUARD_HOLD
+	else:
+		_end_action()
+
+
+func _end_action() -> void:
+	action = ""
+	guard_hold = 0.
+	staff_attack = -1
+	if staff_fx != null:
+		staff_fx.reset()
+		(staff_trail.mesh as ImmediateMesh).clear_surfaces()
+
+
+## Poses the body for this frame (the editor's walk phase and pace: 0 standing, 1 walk, 2 run, 3 sprint).
+func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
+	if kind.is_empty(): return
+	phase = walk_phase
+	if walk_pace != pace and state == "walk": state = ""
+	pace = walk_pace
+	idle_time += delta
+	if guard_hold > 0.:
+		guard_hold -= delta
+		if guard_hold <= 0.: _end_action()
+	var wanted := "attack" if not action.is_empty() else ("walk" if pace else "idle")
+	if wanted != state:
+		blend_from = output
+		blend_time = 0.
+		blend_length = BLEND_IN if wanted == "attack" else (BLEND_PACE if state in ["walk", "idle"] else BLEND_OUT)
+		state = wanted
+	var pose: Dictionary
+	match state:
+		"attack":
+			var time := player.current_animation_position if player.is_playing() else player.get_animation(action).length
+			pose = _staff_pose(staff_attack, time) if kind == "staff" else _clip_pose(time)
+		"walk": pose = _walk_pose()
+		_: pose = _idle_pose()
+	blend_time += delta
+	if not blend_from.is_empty() and blend_time < blend_length:
+		pose = _mix(blend_from, pose, smoothstep(0., 1., blend_time / blend_length))
+	output = pose
+	_apply(pose)
+	if light != null: _staff_light()
+
+
+# --- Weapons and effects ----------------------------------------------------------------------------------
+
+## The weapon in a hand's frame (X across the grip, Y toward the tip), as SwordCombat places it: flipped by turn, scaled,
+## its grip point at the palm.
+func _mount(side: String, scene: PackedScene, grip: Vector3, size: float, turn: Basis) -> Node3D:
+	return _part(hands[side], scene, grip, size, turn)
+
+
+func _part(parent: Node3D, scene: PackedScene, grip: Vector3, size: float, turn: Basis) -> Node3D:
+	var model := scene.instantiate() as Node3D
+	model.basis = turn.scaled(Vector3.ONE * size)
+	model.position = -(model.basis * grip)
+	parent.add_child(model)
+	return model
+
+
+func _make_arrow() -> Node3D:
+	var pivot := Node3D.new()
+	var arrow := Gear.ARROW.instantiate() as Node3D
+	arrow.scale = Vector3.ONE * Gear.ARROW_SCALE
+	pivot.add_child(arrow)
+	return pivot
+
+
+func _slashes(profiles: Dictionary, impacts: Dictionary) -> void:
+	var fx := SlashPlayer.new()
+	fx.setup(player, _fx_frame(), profiles, impacts)
+	_fx(fx)
+
+
+## The frame the slash effects are placed in: character space, lowered to the mini's shoulders.
+func _fx_frame() -> Node3D:
+	var frame := Node3D.new()
+	frame.position.y = -FX_DROP
+	add_child(frame)
+	fx_nodes.append(frame)
+	return frame
+
+
+func _fx(node: Node) -> void:
+	add_child(node)
+	fx_nodes.append(node)
+
+
+func _uniform(key: String, value: Variant) -> void:
+	for material: ShaderMaterial in materials:
+		material.set_shader_parameter(key, value)
+
+
+# --- Poses ------------------------------------------------------------------------------------------------
+# A pose: "hips" and "chest" (Transform3D), "head" (world Basis), per side "upper_"/"fore_" (arm directions), "grip_"
+# (the hand's weapon frame), "foot_" (ankle target), "turn_" (foot turn, radians), "knee_" (knee direction), and
+# "legs" (1 posed feet, 0 the walk's stride).
+
+func _s(side: String) -> float:
+	return -1. if side == "R" else 1.
+
+
+func _leg_length() -> float:
+	return -ANKLE.y * legs
+
+
+func _arm_length() -> float:
+	return (UPPER + FORE) * reach
+
+
+func _pelvis() -> Vector3:
+	return Vector3(0, HIP.y * legs, 0)
+
+
+func _shoulder_rest(side: String) -> Vector3:
+	return Vector3(_s(side) * SHOULDER.x * body, SHOULDER.y + HIP.y * (legs - 1.), SHOULDER.z)
+
+
+func _hip_rest(side: String) -> Vector3:
+	return Vector3(_s(side) * HIP.x * body, HIP.y * legs, HIP.z)
+
+
+func _knee_local(side: String) -> Vector3:
+	return Vector3(_s(side) * KNEE.x, KNEE.y * legs, KNEE.z)
+
+
+func _ankle_local(side: String) -> Vector3:
+	return Vector3(_s(side) * ANKLE.x, ANKLE.y * legs, ANKLE.z)
+
+
+func _shoulder(pose: Dictionary, side: String) -> Vector3:
+	return (pose.chest as Transform3D) * _shoulder_rest(side)
+
+
+func _shoulders(pose: Dictionary) -> Vector3:
+	return (_shoulder(pose, "R") + _shoulder(pose, "L")) * .5
+
+
+## Turn about a point, then move by offset.
+func _about(turn: Basis, point: Vector3, offset: Vector3) -> Transform3D:
+	return Transform3D(turn, offset + point - turn * point)
+
+
+## A hand frame: fingers across the grip (square to the blade), blade along Y.
+func _grip(fingers: Vector3, blade: Vector3) -> Basis:
+	blade = blade.normalized()
+	var across := fingers.slide(blade)
+	if across.length_squared() < .0001: across = Vector3.BACK.slide(blade)
+	across = across.normalized()
+	return Basis(across, blade, across.cross(blade))
+
+
+## Pelvis, chest, head and feet of a SwordCombat key (SwordCombat._pose), the arms hanging.
+func _body(key: Dictionary) -> Dictionary:
+	var ll := _leg_length()
+	var center := _pelvis()
+	var hip_yaw := deg_to_rad(key.get("hip_yaw", 0.))
+	var offset: Vector3 = key.get("hip", Vector3.ZERO) * ll
+	var pose := {"legs": 1.}
+	pose.hips = _about(Basis(Vector3.UP, hip_yaw), center, offset)
+	var turn := deg_to_rad(key.get("feet_turn", 0.))
+	var stance: float = key.get("stance", 0.)
+	for side: String in ["R", "L"]:
+		var foot := _hip_rest(side) + _ankle_local(side) + Vector3(_s(side) * stance * ll, 0, 0)
+		var out := foot - center
+		out.y = 0.
+		foot += Basis(Vector3.UP, turn) * out - out
+		pose["foot_" + side] = foot + (key.get("step" if side == "R" else "back", Vector3.ZERO) as Vector3) * ll
+		pose["turn_" + side] = turn
+		pose["knee_" + side] = Basis(Vector3.UP, turn) * Vector3.BACK
+	var yaw := deg_to_rad(key.get("yaw", 0.))
+	var chest := Basis.from_euler(Vector3(deg_to_rad(key.get("pitch", 0.)), yaw, 0)) * Basis(Vector3.UP, hip_yaw)
+	pose.chest = _about(chest, center + Vector3(0, SPINE, 0), offset)
+	pose.head = Basis(Vector3.RIGHT, deg_to_rad(key.get("nod", 0.))) * Basis(Vector3.UP, -(yaw + hip_yaw) * key.get("look", .7)) * chest
+	for side: String in ["R", "L"]:
+		_hang(pose, side)
+	return pose
+
+
+func _hang(pose: Dictionary, side: String) -> void:
+	var mirror := Vector3(_s(side), 1, 1)
+	var chest: Basis = (pose.chest as Transform3D).basis
+	pose["upper_" + side] = (chest * (HANG[0] * mirror)).normalized()
+	pose["fore_" + side] = (chest * (HANG[1] * mirror)).normalized()
+	_rest_grip(pose, side)
+
+
+## The hand's weapon carried along with the forearm from where the hanging hand holds it (SwordCombat._aim_arm).
+func _rest_grip(pose: Dictionary, side: String) -> void:
+	var mirror := Vector3(_s(side), 1, 1)
+	var hang := (HANG[1] * mirror).normalized()
+	var held: Basis
+	if kind == "sword_shield" and side == "L":
+		var up := (Vector3.UP * 2. - hang).normalized()
+		var face := Gear.SHIELD_FACE.slide(up).normalized()
+		held = Basis(up.cross(face), up, face)
+	else:
+		held = _grip(hang, Gear.SWORD_REST_BLADE * mirror)
+	pose["grip_" + side] = Basis(Quaternion(hang, pose["fore_" + side])) * held
+
+
+## A SwordCombat attack key as a mini pose.
+func _key_pose(key: Dictionary) -> Dictionary:
+	if key.get("ready", false) and kind == "bow": key = Gear.BW_READY.merged(key)
+	else: key = Gear.gs_key(key)
+	if not (key.has("blade") or key.has("blade_l") or key.has("bow")):
+		var rest := _rest()
+		if key.has("spin"): _spin(rest, key.spin)
+		return rest
+	var pose := _body(key)
+	if key.has("bow"):
+		_bow_arms(pose, key)
+	elif key.has("grip"):
+		var offset: Vector3 = key.grip
+		var blade := (key.blade as Vector3).normalized()
+		var point := _shoulders(pose) + offset * _arm_length()
+		_hold(pose, "R", point, blade, key.get("elbow", Vector3.ZERO), key.get("edge", Vector3.ZERO))
+		if not key.get("one_hand", false):
+			_hold(pose, "L", point - blade * Gear.GS_HAND_SPACING, blade)
+		var bend := deg_to_rad(key.get("off_bend", 0.))
+		if bend != 0.: pose.fore_L = Basis(Vector3.RIGHT, -bend) * (pose.fore_L as Vector3)
+	else:
+		var arm: Array = key.arm
+		var off: Array = key.get("off", [Vector3(.65, -.55, .25), Vector3(-.2, .3, .8)])
+		for spec in [["R", arm], ["L", off]]:
+			pose["upper_" + spec[0]] = (spec[1][0] as Vector3).normalized()
+			pose["fore_" + spec[0]] = (spec[1][1] as Vector3).normalized()
+			_rest_grip(pose, spec[0])
+		if key.has("blade"): pose.grip_R = _grip(pose.fore_R, key.blade)
+		if key.has("blade_l"): pose.grip_L = _grip(pose.fore_L, key.blade_l)
+		if key.has("shield"):
+			var face := (key.shield as Vector3).normalized()
+			var up := Vector3.UP.slide(face).normalized()
+			pose.grip_L = Basis(up.cross(face), up, face)
+	if key.has("spin"): _spin(pose, key.spin)
+	return pose
+
+
+## The loadout's stance at the start of its breath: what attacks start from and end in.
+func _rest() -> Dictionary:
+	match kind:
+		"bow": return _key_pose({"ready": true})
+		"katana": return _key_pose({"kamae": true})
+	var spec := _gait()
+	if spec.is_empty(): return _body({})
+	return _stance_pose(spec.stance, 0.)
+
+
+## SwordGait's stance and gait for the loadout ({} for the bow, katana and staff).
+func _gait() -> Dictionary:
+	match kind:
+		"sword_shield": return {"stance": Gait.STANCE, "walk": Gait.ARMED_WALK_STYLE, "run": Gait.ARMED_RUN_STYLE}
+		"greatsword", "greataxe": return Gait.GREATSWORD
+		"dual_daggers": return Gait.DAGGER
+	return {}
+
+
+## SwordGait._stance: the half-turned stance, breathing, the weight drifting, both hands held as its holds say.
+func _stance_pose(spec: Dictionary, at: float) -> Dictionary:
+	var ll := _leg_length()
+	var breath := sin(TAU * at)
+	var shift := sin(TAU * at + 1.3)
+	var drift := sin(TAU * at + 2.4)
+	var center := _pelvis()
+	var offset := Vector3(spec.shift * shift, -spec.drop + spec.bob * breath, 0) * ll
+	var pose := {"legs": 1.}
+	pose.hips = _about(Cycle._turn(spec.lean * .4, spec.hip_yaw, 0.), center, offset)
+	pose.chest = _about(Cycle._turn(spec.lean - spec.breath * breath, spec.chest_yaw, 0.), center + Vector3(0, SPINE, 0), offset)
+	pose.head = Cycle._turn(spec.nod, spec.chest_yaw * spec.head_yaw, 0.)
+	for side: String in ["R", "L"]:
+		var turn := deg_to_rad(spec.lead_turn if side == "L" else spec.rear_turn)
+		pose["foot_" + side] = _hip_rest(side) + _ankle_local(side) + (spec.lead if side == "L" else spec.rear) * ll
+		pose["turn_" + side] = turn
+		pose["knee_" + side] = Basis(Vector3.UP, turn) * Vector3(.2 * _s(side), 0, 1)
+	var chest := Cycle._turn(spec.lean, spec.chest_yaw, 0.)
+	_gait_hold(pose, "R", chest, Gait._side_hold(spec, "R"), drift)
+	_gait_hold(pose, "L", chest, Gait._side_hold(spec, "L"), breath)
+	return pose
+
+
+## SwordGait._hold: the wrist where the hold says (arm lengths from the shoulder in the chest's frame) by arm IK,
+## the weapon along its aim; a free arm hangs or swings as the walk's.
+func _gait_hold(pose: Dictionary, side: String, chest: Basis, hold: Dictionary, swing: float) -> void:
+	if hold.get("free", false):
+		_free_arm(pose, side, Cycle.WALK_STYLE.merged(hold, true), swing, chest)
+		return
+	var wrist: Vector3 = _shoulder(pose, side) + chest * (hold.wrist + hold.get("swing", Vector3.ZERO) * swing) * _arm_length()
+	_reach(pose, side, wrist, chest * (hold.elbow as Vector3))
+	var aim: Vector3 = (hold.aim + hold.get("aim_swing", Vector3.ZERO) * swing).normalized()
+	if kind == "sword_shield" and side == "L":
+		var up := Vector3.UP.slide(aim).normalized()
+		pose.grip_L = Basis(up.cross(aim), up, aim)
+	else:
+		pose["grip_" + side] = _grip(pose["fore_" + side], aim)
+
+
+## GaitCycle._swing_arm: an empty arm hanging out from the side, swung forward (+1) or back (-1) about the shoulder.
+func _free_arm(pose: Dictionary, side: String, style: Dictionary, swing: float, chest: Basis) -> void:
+	var outward := _s(side)
+	var spread := deg_to_rad(maxf(style.arm_out, ARM_OUT))
+	var hang := Vector3(outward * sin(spread), -cos(spread), 0.)
+	var forward := maxf(swing, 0.)
+	var upper: float = style.arm_offset + style.arm_swing * swing
+	var elbow: float = style.elbow + style.elbow_swing * forward
+	pose["upper_" + side] = (chest * Basis(Vector3.RIGHT, -deg_to_rad(upper)) * hang).normalized()
+	pose["fore_" + side] = (chest * (Basis(Vector3.RIGHT, -deg_to_rad(upper + elbow)) * hang + Vector3(-outward * style.cross * forward, 0, 0))).normalized()
+	_rest_grip(pose, side)
+
+
+## SwordCombat._bow_arms: the left palm on the grip, the right drawing, bracing the upper limb, or hanging.
+func _bow_arms(pose: Dictionary, key: Dictionary) -> void:
+	var shoulders := _shoulders(pose)
+	var up := (key.bow_up as Vector3).normalized()
+	var bow_point: Vector3 = shoulders + key.bow * _arm_length()
+	_hold(pose, "L", bow_point, up)
+	if key.has("draw"):
+		var hand_point: Vector3 = shoulders + key.draw * _arm_length()
+		_reach(pose, "R", hand_point, key.get("elbow", Gear.BW_DRAW_ELBOW))
+		pose.grip_R = _grip(pose.fore_R, bow_point - hand_point)
+	elif key.has("hold"):
+		_hold(pose, "R", bow_point + up * (key.hold as float) * _arm_length(), up)
+
+
+## SwordCombat._hold: the palm on a handle point, the fingers carrying on the arm's line square to the blade
+## (or along edge), the elbow bending toward elbow or the side's pole.
+func _hold(pose: Dictionary, side: String, point: Vector3, blade: Vector3, elbow := Vector3.ZERO, edge := Vector3.ZERO) -> void:
+	var fingers := point - _shoulder(pose, side)
+	if not edge.slide(blade.normalized()).is_zero_approx(): fingers = edge
+	_reach(pose, side, point, Gear.GS_POLES[side] if elbow == Vector3.ZERO else elbow)
+	pose["grip_" + side] = _grip(fingers, blade)
+
+
+## Two-bone arm IK: the palm to target, the elbow bending toward hint.
+func _reach(pose: Dictionary, side: String, target: Vector3, hint: Vector3) -> void:
+	var shoulder := _shoulder(pose, side)
+	var joints := _two_bone(shoulder, target, UPPER * reach, FORE * reach, hint)
+	pose["upper_" + side] = (joints[0] - shoulder).normalized()
+	pose["fore_" + side] = (joints[1] - joints[0]).normalized()
+
+
+func _two_bone(root: Vector3, target: Vector3, a: float, b: float, hint: Vector3) -> Array:
+	var line := target - root
+	var d := clampf(line.length(), absf(a - b) + .001, (a + b) * .999)
+	var direction := line.normalized() if line.length_squared() > 1e-8 else Vector3.DOWN
+	var pole := hint.slide(direction)
+	if pole.length_squared() < 1e-6: pole = Vector3.BACK.slide(direction)
+	pole = pole.normalized()
+	var bend := clampf((a * a + d * d - b * b) / (2. * a * d), -1., 1.)
+	return [root + (direction * bend + pole * sqrt(1. - bend * bend)) * a, root + direction * d]
+
+
+## SwordCombat._spin_pose: the whole body turned about the pelvis.
+func _spin(pose: Dictionary, degrees: float) -> void:
+	var turn := Basis(Vector3.UP, deg_to_rad(degrees))
+	var around := Transform3D(turn, Vector3.ZERO)
+	pose.hips = around * (pose.hips as Transform3D)
+	pose.chest = around * (pose.chest as Transform3D)
+	pose.head = turn * (pose.head as Basis)
+	for side: String in ["R", "L"]:
+		for part: String in ["upper_", "fore_", "knee_", "foot_"]:
+			pose[part + side] = turn * (pose[part + side] as Vector3)
+		pose["grip_" + side] = turn * (pose["grip_" + side] as Basis)
+		pose["turn_" + side] += deg_to_rad(degrees)
+
+
+func _mix(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
+	var out := {}
+	for key: String in b:
+		if not a.has(key):
+			out[key] = b[key]
+			continue
+		var from: Variant = a[key]
+		var to: Variant = b[key]
+		match typeof(to):
+			TYPE_TRANSFORM3D: out[key] = (from as Transform3D).interpolate_with(to, t)
+			TYPE_BASIS: out[key] = (from as Basis).slerp(to, t)
+			TYPE_VECTOR3:
+				out[key] = (from as Vector3).slerp(to, t) if key in DIRECTIONS else (from as Vector3).lerp(to, t)
+			_: out[key] = lerpf(from, to, t)
+	return out
+
+
+## The attack at time: its keys' poses linearly between keys (as the game's clips), the left hand kept on the handle
+## and the scabbard as SwordCombat's grip modifier keeps it.
+func _clip_pose(time: float) -> Dictionary:
+	var list: Array = keys[action]
+	var pose: Dictionary = clip_poses[-1]
+	for index in range(1, list.size()):
+		if time <= list[index].t:
+			var start: float = list[index - 1].t
+			var span: float = list[index].t - start
+			pose = _mix(clip_poses[index - 1], clip_poses[index], clampf((time - start) / span, 0., 1.) if span > 0. else 1.)
+			break
+	if kind in ["greatsword", "greataxe", "katana"]:
+		var two := _key_weight(time, func(key: Dictionary) -> float: return 0. if key.get("one_hand", false) else 1.)
+		_hand_on_handle(pose, two)
+	if kind == "katana":
+		var pull := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("hilt", false) else 0.)
+		var saya := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("saya", false) else 0.)
+		_katana(pose, pull, saya, action, time)
+	return pose
+
+
+func _key_weight(time: float, weight_of: Callable) -> float:
+	var previous: Dictionary = two_hand_keys[0]
+	for key: Dictionary in two_hand_keys:
+		var weight: float = weight_of.call(key)
+		if key.t >= time:
+			if key.t <= previous.t: return weight
+			return lerpf(weight_of.call(previous), weight, inverse_lerp(previous.t, key.t, time))
+		previous = key
+	return weight_of.call(previous)
+
+
+## The joints of a pose: per side the shoulder, elbow and palm.
+func _arm_joints(pose: Dictionary, side: String) -> Array:
+	var shoulder := _shoulder(pose, side)
+	var elbow: Vector3 = shoulder + pose["upper_" + side] * UPPER * reach
+	return [shoulder, elbow, elbow + pose["fore_" + side] * FORE * reach]
+
+
+## The left palm moved onto the handle below the right one, by weight.
+func _hand_on_handle(pose: Dictionary, weight: float) -> void:
+	if weight <= 0.: return
+	var blade: Vector3 = (pose.grip_R as Basis).y
+	var held := pose.duplicate()
+	_hold(held, "L", _arm_joints(pose, "R")[2] - blade * Gear.GS_HAND_SPACING, blade)
+	_blend_arm(pose, held, "L", weight)
+
+
+func _blend_arm(pose: Dictionary, target: Dictionary, side: String, weight: float) -> void:
+	for part: String in ["upper_", "fore_"]:
+		pose[part + side] = (pose[part + side] as Vector3).slerp(target[part + side], weight)
+	pose["grip_" + side] = (pose["grip_" + side] as Basis).slerp(target["grip_" + side], weight)
+
+
+## Katana: the scabbard on the pelvis, pulled in to the hilt by pull, the left hand on its mouth by saya, the drawn
+## blade shown only between the clip's hilt keys (SwordCombat.KT_DRAWN).
+func _katana(pose: Dictionary, pull: float, saya: float, clip: String, time: float) -> void:
+	if sheath == null: return
+	if sheath_drawn == Transform3D.IDENTITY or sheath_rest == Transform3D.IDENTITY: _katana_frames()
+	sheath.transform = (pose.hips as Transform3D) * sheath_rest.interpolate_with(sheath_drawn, pull)
+	var window: Vector2 = Gear.KT_DRAWN.get(clip, Vector2(INF, INF))
+	var out := time >= window.x and time < window.y
+	sheathed.visible = not out
+	for part in drawn: part.visible = out
+	if saya > 0.:
+		var along := sheath.transform.basis.y.normalized()
+		var held := pose.duplicate()
+		_hold(held, "L", sheath.transform.origin + along * Gear.KT_SAYA_HOLD, along)
+		_blend_arm(pose, held, "L", saya)
+
+
+## SwordCombat._attach_katana's scabbard placements on the pelvis: where KT_HILT holds the drawn blade, and worn at the
+## left hip, level and hilt forward.
+func _katana_frames() -> void:
+	var hilt := _key_pose(Gear.KT_HILT)
+	var hips: Transform3D = hilt.hips
+	var hand := Transform3D(hilt.grip_R, _arm_joints(hilt, "R")[2])
+	sheath_drawn = hips.affine_inverse() * hand
+	var worn := hand
+	worn.basis = Basis(Quaternion(worn.basis.y.normalized(), Vector3.FORWARD)) * worn.basis
+	# The game's clearance in leg lengths falls inside the mini's wide hips: kept clear of them instead.
+	var rest := Gear.KT_SHEATH_REST * _leg_length()
+	rest.x = maxf(rest.x, SHEATH_CLEARANCE * body)
+	worn.origin = _pelvis() + rest
+	sheath_rest = worn
+
+
+func _idle_pose() -> Dictionary:
+	var spec := _gait()
+	if not spec.is_empty():
+		return _stance_pose(spec.stance, fposmod(idle_time / spec.stance.length, 1.))
+	match kind:
+		"bow":
+			var pose := _key_pose({"ready": true})
+			_breathe(pose)
+			return pose
+		"katana":
+			var pose := _key_pose({"kamae": true})
+			_breathe(pose)
+			_katana(pose, 1., 1., "", 0.)
+			return pose
+		"staff":
+			return _staff_pose(-1, 0.)
+	return _body({})
+
+
+## SwordCombat._breathe (KT_BREATH): the pelvis and everything above it rise, fall and drift, the feet kept planted.
+func _breathe(pose: Dictionary) -> void:
+	var breath: Dictionary = Gear.KT_BREATH
+	var at: float = TAU * idle_time / breath.length
+	var lift := Vector3(breath.shift * sin(at + 1.3), breath.bob * sin(at), 0) * _leg_length()
+	pose.hips = (pose.hips as Transform3D).translated(lift)
+	pose.chest = (pose.chest as Transform3D).translated(lift)
+	pose.head = Basis(Vector3.RIGHT, deg_to_rad(breath.nod * sin(at - .6))) * (pose.head as Basis)
+
+
+## Walking or running with the weapon: the walk's stride and bob in the legs (mini.gdshader), the shoulders leaning and
+## turned as the loadout's gait says, its holds swinging with the stride.
+func _walk_pose() -> Dictionary:
+	var sprint := float(pace == 3)
+	var speed := float(pace >= 2) + .12 * sprint
+	var lean := .19 * minf(speed, 1.) + .20 * sprint
+	var bounce := .008 if pace < 2 else -.014 - .010 * speed
+	var bob := legs * (-.008 - .004 * speed + bounce * cos(phase * 2.))
+	var offset := Vector3(0, bob - .014 * sprint, .036 * sprint)
+	var spec := _gait()
+	var style: Dictionary = {} if spec.is_empty() else (spec.run if pace >= 2 else spec.walk)
+	var chest := Basis(Vector3.UP, deg_to_rad(style.get("turn", 0.))) * Basis(Vector3.RIGHT, lean)
+	var center := _pelvis()
+	var pose := {"legs": 0.}
+	pose.hips = Transform3D(Basis.IDENTITY, offset)
+	pose.chest = _about(chest, center, offset)
+	pose.head = Basis(Vector3.RIGHT, lean * .4)
+	for side: String in ["R", "L"]:
+		pose["foot_" + side] = _hip_rest(side) + _ankle_local(side)
+		pose["turn_" + side] = 0.
+		pose["knee_" + side] = Vector3.BACK
+	var arms := Cycle.RUN_STYLE if pace >= 2 else Cycle.WALK_STYLE
+	# Each arm swings forward with the opposite leg (mini.gdshader's stride).
+	var swing := {"R": sin(phase), "L": -sin(phase)}
+	for side: String in ["R", "L"]:
+		if spec.is_empty():
+			_free_arm(pose, side, arms, swing[side], chest)
+		else:
+			_gait_hold(pose, side, chest, Gait._side_hold(style, side), swing[side])
+	match kind:
+		"bow":
+			_bow_arms(pose, Gear.BW_READY)
+		"katana":
+			_katana(pose, 0., 1., "", 0.)
+		"staff":
+			_staff_timing(0., -1)
+			_staff_arms(pose, -1, 0.)
+	return pose
+
+
+# --- Staff (preview_arsenal.gd) ------------------------------------------------------------------------------
+
+func _equip_staff() -> void:
+	staff = Prop.new()
+	rig.add_child(staff)
+	staff.build("staff")
+	fx_nodes.append(staff)
+	staff_trail = MeshInstance3D.new()
+	staff_trail.mesh = ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.vertex_color_use_as_albedo = true
+	staff_trail.material_override = mat
+	staff_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.add_child(staff_trail)
+	fx_nodes.append(staff_trail)
+	staff_fx = StaffFx.new(staff_trail, staff)
+	light = OmniLight3D.new()
+	light.visible = false
+	light.omni_range = 1.35
+	rig.add_child(light)
+	fx_nodes.append(light)
+	for index in 2:
+		keys[[Gear.ST_CAST, Gear.ST_RIPPLE][index]] = [{"t": 0.}, {"t": StaffClips.CLIPS.staff[index][0]}]
+
+
+## A point of standard 001's skeleton space (the staff clips') on the mini: the shoulders lined up.
+func _staff_map(point: Vector3) -> Vector3:
+	return point + Vector3(0, _shoulder_rest("R").y - STAFF_SHOULDER, 0)
+
+
+## preview_arsenal._timing for the staff: wind-up, drive and contact flash of an attack, the guard's breath at rest.
+func _staff_timing(seconds: float, attack: int) -> void:
+	drive = 0.
+	load_up = 0.
+	impact = 0.
+	staff_guard = 0.
+	if attack < 0:
+		guard_phase = TAU * fposmod(idle_time / 2.4, 1.)
+		staff_guard = 1.
+		return
+	var length: float = StaffClips.CLIPS.staff[attack][0]
+	var contact: float = StaffClips.CONTACT.staff[attack]
+	var delta := seconds - contact
+	var push := smoothstep(-.17, .008, delta)
+	load_up = smoothstep(0, contact - .17, seconds) * (1. - push)
+	drive = push - smoothstep(contact + .14, length - .04, seconds)
+	impact = smoothstep(-.042, .012, delta) * (1. - smoothstep(.012, .16, delta))
+	if staff_from_idle:
+		staff_guard = 1. - smoothstep(0, .18, seconds)
+		if seconds > contact:
+			guard_phase = 0.
+			staff_guard = smoothstep(contact + .14, length, seconds)
+
+
+## preview_arsenal._frame for the staff: its grip and axis at time (attack -1 for the ready stance).
+func _staff_frame(seconds: float, attack: int) -> Transform3D:
+	var pose := StaffClips.sample("staff", attack, seconds)
+	var center := Vector3(pose[1], pose[2], pose[3])
+	var yaw: float = pose[4]
+	var pitch: float = pose[5]
+	var steady := staff_guard if attack >= 0 else 1.
+	if attack >= 0 and not staff_from_idle:
+		var length: float = StaffClips.CLIPS.staff[attack][0]
+		steady = 1. - smoothstep(0, .18, minf(seconds, length - seconds))
+	pitch -= 3. * steady
+	center.y -= .02 * steady
+	if staff_guard > 0.:
+		var pulse := sin(guard_phase * 2.)
+		pitch += (4.5 * pulse + 3. * cos(guard_phase)) * .48 * steady
+		yaw += 6. * sin(guard_phase - .7) * steady
+		center.z += .017 * pulse * .48 * steady
+		center.y += .009 * sin(guard_phase - .55) * steady
+	yaw = deg_to_rad(yaw)
+	pitch = deg_to_rad(pitch)
+	var axis := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	var normal := Vector3.RIGHT.cross(axis).normalized()
+	return Transform3D(Basis(axis.cross(normal), axis, normal), _staff_map(center))
+
+
+func _staff_pose(attack: int, seconds: float) -> Dictionary:
+	_staff_timing(seconds, attack)
+	var sample := StaffClips.sample("staff", attack, seconds)
+	var turn: float = sample[6]
+	var squash: float = sample[7]
+	var pose := _body({"yaw": turn * .5, "hip_yaw": turn * .5, "pitch": 4. * squash, "feet_turn": -10., "stance": .05,
+		"hip": Vector3(0, -.05 - .06 * squash, .03 * drive), "step": Vector3(0, 0, .12 * drive), "back": Vector3(0, 0, -.04 * drive)})
+	_staff_arms(pose, attack, seconds)
+	if attack >= 0:
+		var hit: float = StaffClips.CONTACT.staff[attack]
+		staff_fx.draw("staff", attack, seconds, hit, _staff_frame.bind(attack))
+	return pose
+
+
+## The right hand on the staff, the free hand opening to cast (preview_arsenal._free_hand).
+func _staff_arms(pose: Dictionary, attack: int, seconds: float) -> void:
+	var frame := _staff_frame(seconds, attack)
+	staff.transform = frame
+	_reach(pose, "R", frame.origin, Gear.GS_POLES.R)
+	pose.grip_R = frame.basis
+	var wrist := Vector3(.147, .673, .135) + Vector3(-.077, .046, .042) * load_up
+	wrist += (Vector3(-.069, .069, .085) if attack == 0 else Vector3(.133, -.086, -.033)) * drive
+	_reach(pose, "L", _staff_map(wrist), Gear.GS_POLES.L)
+
+
+func _staff_light() -> void:
+	var energy := impact + .52 * load_up + .32 * drive if staff_attack >= 0 else 0.
+	light.visible = energy > .01
+	light.light_color = staff.accent
+	light.light_energy = energy * 1.45
+	light.position = staff.transform * (Vector3.UP * staff.reach * .76)
+
+
+# --- Shader ----------------------------------------------------------------------------------------------------
+
+func _apply(pose: Dictionary) -> void:
+	var values := {"rig_hips": pose.hips, "rig_chest": pose.chest, "rig_head": pose.head, "rig_legs": pose.legs}
+	for side: String in ["R", "L"]:
+		var suffix := "_" + side.to_lower()
+		var axis := Vector3(_s(side), -1, 0).normalized()
+		var joints := _arm_joints(pose, side)
+		var upper := Basis(Quaternion(axis, pose["upper_" + side]))
+		var fore := Basis(Quaternion(upper * axis, pose["fore_" + side])) * upper
+		values["rig_shoulder" + suffix] = joints[0]
+		values["rig_elbow" + suffix] = joints[1]
+		values["rig_upper" + suffix] = upper
+		values["rig_fore" + suffix] = fore
+		(hands[side] as Node3D).transform = Transform3D(pose["grip_" + side], joints[2])
+		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
+		var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
+		var knee_rest := _knee_local(side)
+		var ankle_rest := _ankle_local(side)
+		var leg := _two_bone(hip, pose["foot_" + side], knee_rest.length(), (ankle_rest - knee_rest).length(), pose["knee_" + side])
+		values["rig_hip" + suffix] = hip
+		values["rig_knee" + suffix] = leg[0]
+		values["rig_ankle" + suffix] = leg[1]
+		values["rig_thigh" + suffix] = _segment(knee_rest, leg[0] - hip, pose["knee_" + side])
+		values["rig_shin" + suffix] = _segment(ankle_rest - knee_rest, leg[1] - leg[0], pose["knee_" + side])
+		values["rig_foot" + suffix] = Basis(Vector3.UP, pose["turn_" + side])
+	for material: ShaderMaterial in materials:
+		for key: String in values:
+			material.set_shader_parameter(key, values[key])
+	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + HIP.y * (legs - 1.) + .02, 0)))
+	rig.reset_bone_poses()
+
+
+## The rotation taking a leg segment from its rest direction to dir, its front kept toward front.
+func _segment(rest: Vector3, dir: Vector3, front: Vector3) -> Basis:
+	var y0 := -rest.normalized()
+	var z0 := Vector3.BACK.slide(y0).normalized()
+	var y1 := -dir.normalized()
+	var z1 := front.slide(y1)
+	if z1.length_squared() < 1e-6: z1 = Vector3.BACK.slide(y1)
+	z1 = z1.normalized()
+	return Basis(y1.cross(z1), y1, z1) * Basis(y0.cross(z0), y0, z0).transposed()

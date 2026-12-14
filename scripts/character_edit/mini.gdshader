@@ -5,11 +5,42 @@ uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
 uniform int part; // body, hair, scarf
 uniform bool female;
+uniform bool semi_long;
+uniform bool two_block;
 uniform float build = 1.0;
 uniform float arms = 1.0;
 uniform float legs = 1.0;
 uniform float phase;
 uniform float pace;
+// Armed: the body is posed as segments by mini_combat.gd (character space, +Z forward, -X the right side).
+// Pelvis and chest are whole transforms; the head, arm and leg segments are world rotations about their
+// moved joints. rig_legs blends the legs from the stride to the posed feet.
+uniform bool rigged;
+uniform bool grip_left;
+uniform float rig_legs;
+uniform mat4 rig_hips;
+uniform mat4 rig_chest;
+uniform mat3 rig_head;
+uniform vec3 rig_shoulder_r;
+uniform vec3 rig_elbow_r;
+uniform mat3 rig_upper_r;
+uniform mat3 rig_fore_r;
+uniform vec3 rig_shoulder_l;
+uniform vec3 rig_elbow_l;
+uniform mat3 rig_upper_l;
+uniform mat3 rig_fore_l;
+uniform vec3 rig_hip_r;
+uniform vec3 rig_knee_r;
+uniform vec3 rig_ankle_r;
+uniform mat3 rig_thigh_r;
+uniform mat3 rig_shin_r;
+uniform mat3 rig_foot_r;
+uniform vec3 rig_hip_l;
+uniform vec3 rig_knee_l;
+uniform vec3 rig_ankle_l;
+uniform mat3 rig_thigh_l;
+uniform mat3 rig_shin_l;
+uniform mat3 rig_foot_l;
 uniform vec3 skin;
 uniform vec3 eye;
 uniform vec3 brow_color;
@@ -22,6 +53,7 @@ uniform bool two_tone;
 uniform vec3 inner;
 uniform vec3 cloth;
 uniform int shape;
+uniform int eye_type;
 uniform float lash;
 uniform float eye_size = .4;
 uniform float blink;
@@ -35,13 +67,59 @@ mat2 turn(float a) {
 	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
 }
 
+// One leg of the walk and run cycle: the point p of the leg at rest height y, in standing space.
+vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
+	float sprint = step(2.5,pace);
+	float speed = step(1.5,pace)+.12*sprint;
+	float active_mix = min(1.,pace);
+	float wave = sin(phase)*side;
+	float lift = max(0.,cos(phase)*side);
+	vec3 hip = vec3(p.x,.33*legs,.02);
+	vec3 b = vec3(0.,(y-.33)*legs,p.z-hip.z);
+	float knee = 1.-smoothstep(.124,.217,y);
+	// Heel rises early in recovery, then the knee extends for contact.
+	float recovery = max(0.,cos(phase+.46)*side);
+	float flex = active_mix*(.10+recovery*(.72+.93*speed)+.23*speed);
+	float thigh = active_mix*(wave*(.32+.38*speed)+.05+lift*(.32+.31*speed)+.14*speed);
+	// Level the sole during support and let the toes trail in recovery.
+	float foot = 1.-smoothstep(.036,.087,y);
+	mat2 ankle = turn(foot*(thigh-flex+.39*recovery));
+	b.y += .276*legs;
+	b.yz = ankle*b.yz;
+	b.y -= .276*legs;
+	mat2 fold = turn(knee*flex);
+	b.y += .165*legs;
+	b.yz = fold*b.yz;
+	b.y -= .165*legs;
+	mat2 stride = turn(-thigh);
+	b.yz = stride*b.yz;
+	n.yz = stride*fold*ankle*n.yz;
+	return hip+b;
+}
+
 void vertex() {
 	vec3 p = VERTEX;
 	rest = p;
 	if (part == 1) {
-		p = p*1.08+vec3(0.,.695,.003);
+		if (two_block) {
+			p = p*vec3(1.12,1.12,1.04)+vec3(0.,.676,-.006);
+			// Give the temples clearance without widening the bangs or crown.
+			p.x *= 1.0 + .045 * smoothstep(.12,.17,abs(p.x))
+				* (1.0 - smoothstep(.035,.085,abs(p.y-.825)));
+		} else if (semi_long) {
+			p = p*vec3(1.03,1.12,1.03)+vec3(0.,.661,.003);
+		} else {
+			p = p*1.08+vec3(0.,.695,.003);
+		}
 		// Push inner locks over the nape, tapering toward the crown.
 		float nape = smoothstep(.005,.052,-p.z)*(1.-smoothstep(.755,.866,p.y));
+		if (two_block) {
+			// Keep the side locks close to the back of the ears.
+			float behind_ear = smoothstep(.055,.12,abs(p.x)) * (1.-smoothstep(.76,.84,p.y));
+			nape *= 1.-behind_ear;
+			p.x *= 1.+.10*behind_ear*smoothstep(.005,.045,-p.z);
+			p.y -= .008*behind_ear*(1.-smoothstep(.02,.075,abs(p.z+.015)));
+		}
 		p.z -= nape*mix(.058,.012,smoothstep(.075,.155,-p.z));
 		rest = p;
 	}
@@ -68,65 +146,168 @@ void vertex() {
 		p.xy += across*thickness*dot(across,vec2(rest.x-side*.30,y-.416));
 		n.xy -= across*dot(across,n.xy)*thickness/(1.+thickness);
 		n.z /= 1.+wide;
-		vec3 shoulder = vec3(side*.111*build,.60,.012);
-		vec3 a = (p-shoulder)*arms;
-		float drop = -.61*side*active_mix;
-		a.xy = turn(drop)*a.xy;
-		vec3 an = n;
-		an.xy = turn(drop)*an.xy;
-		float elbow = smoothstep(.105,.194,-a.y/arms);
-		mat2 bend = turn(-active_mix*elbow*(.28+.91*speed-.12*wave));
-		a.y += .151*arms;
-		a.yz = bend*a.yz;
-		a.y -= .151*arms;
-		an.yz = bend*an.yz;
-		mat2 swing = turn(active_mix*(wave*(.34+.39*speed)+.14+.35*speed));
-		a.yz = swing*a.yz;
-		an.yz = swing*an.yz;
-		p = mix(p,shoulder+a,arm);
-		n = mix(n,an,arm);
 	}
 	float extra = (legs-1.)*.33;
-	p.y += extra;
-	if (leg>0.) {
-		vec3 hip = vec3(p.x,.33*legs,.02);
-		vec3 b = vec3(0.,(y-.33)*legs,p.z-hip.z);
-		float knee = 1.-smoothstep(.124,.217,y);
-		// Heel rises early in recovery, then the knee extends for contact.
-		float recovery = max(0.,cos(phase+.46)*side);
-		float flex = active_mix*(.10+recovery*(.72+.93*speed)+.23*speed);
-		float thigh = active_mix*(wave*(.32+.38*speed)+.05+lift*(.32+.31*speed)+.14*speed);
-		// Level the sole during support and let the toes trail in recovery.
-		float foot = 1.-smoothstep(.036,.087,y);
-		mat2 ankle = turn(foot*(thigh-flex+.39*recovery));
-		b.y += .276*legs;
-		b.yz = ankle*b.yz;
-		b.y -= .276*legs;
-		mat2 fold = turn(knee*flex);
-		b.y += .165*legs;
-		b.yz = fold*b.yz;
-		b.y -= .165*legs;
-		mat2 stride = turn(-thigh);
-		b.yz = stride*b.yz;
-		p = mix(p,hip+b,leg);
-		n.yz = mix(n.yz,stride*fold*ankle*n.yz,leg);
+	if (rigged) {
+		vec3 q = p;
+		q.y += extra;
+		// Pelvis below the waist, chest above it, the head turning about the neck.
+		vec3 neck = vec3(0.,.64+extra,0.);
+		float upper_w = smoothstep(.36,.46,y);
+		float head_w = smoothstep(.62,.68,y);
+		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
+		r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head_w);
+		vec3 rn = mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w);
+		rn = mix(rn,rig_head*n,head_w);
+		if (part==0 && arm>0.) {
+			// Upper arm from the shoulder, forearm and hand from the elbow (mini_combat.gd: UPPER, FORE).
+			vec3 axis = normalize(vec3(side,-1.,0.));
+			vec3 l = (q-vec3(side*.111*build,.60+extra,.012))*arms;
+			if (side < 0. || grip_left) {
+				// Bend the four fingers around the palm centre, leaving the opposing thumb in place.
+				vec3 back = vec3(-axis.y*side,axis.x*side,0.);
+				float along = dot(l,axis)/arms;
+				float depth = dot(l,back)/arms;
+				float bend = smoothstep(.250,.279,along)*smoothstep(-.022,-.008,depth);
+				if (bend > 0.) {
+					float angle = clamp((along-.260)*44.,0.,2.95);
+					vec3 radial = axis*sin(angle)+back*cos(angle);
+					vec3 tangent = axis*cos(angle)-back*sin(angle);
+					float radius = max(.010,depth*.72+.007);
+					l += bend*arms*(axis*(.270-along)-back*depth+radial*radius);
+					n += bend*((tangent-axis)*dot(n,axis)+(radial-back)*dot(n,back));
+				}
+			}
+			float fore_w = smoothstep(.115*arms,.155*arms,dot(l,axis));
+			vec3 s = rig_shoulder_l;
+			vec3 e = rig_elbow_l;
+			mat3 u = rig_upper_l;
+			mat3 f = rig_fore_l;
+			if (side<0.) {
+				s = rig_shoulder_r;
+				e = rig_elbow_r;
+				u = rig_upper_r;
+				f = rig_fore_r;
+			}
+			r = mix(r,mix(s+u*l,e+f*(l-axis*.135*arms),fore_w),arm);
+			rn = mix(rn,mix(u*n,f*n,fore_w),arm);
+		}
+		if (leg>0.) {
+			// Thigh from the hip, shin from the knee, foot from the ankle (mini_combat.gd: HIP, KNEE, ANKLE).
+			vec3 l = vec3(q.x-side*.076*build,(y-.33)*legs,q.z-.016);
+			vec3 kl = vec3(side*.013,-.165*legs,-.016);
+			vec3 al = vec3(side*.022,-.276*legs,-.011);
+			float shin_w = 1.-smoothstep(kl.y-.025,kl.y+.025,l.y);
+			float foot_w = 1.-smoothstep(al.y-.012,al.y+.012,l.y);
+			vec3 h = rig_hip_l;
+			vec3 k = rig_knee_l;
+			vec3 a = rig_ankle_l;
+			mat3 th = rig_thigh_l;
+			mat3 sh = rig_shin_l;
+			mat3 ft = rig_foot_l;
+			if (side<0.) {
+				h = rig_hip_r;
+				k = rig_knee_r;
+				a = rig_ankle_r;
+				th = rig_thigh_r;
+				sh = rig_shin_r;
+				ft = rig_foot_r;
+			}
+			vec3 posed = mix(mix(h+th*l,k+sh*(l-kl),shin_w),a+ft*(l-al),foot_w);
+			vec3 posed_n = mix(mix(th*n,sh*n,shin_w),ft*n,foot_w);
+			// The stride, hung from the moving pelvis, for walking with the weapon held.
+			vec3 sn = n;
+			vec3 walked = (rig_hips*vec4(stride_leg(p,y,side,sn),1.)).xyz;
+			r = mix(r,mix(walked,posed,rig_legs),leg);
+			rn = mix(rn,mix(mat3(rig_hips)*sn,posed_n,rig_legs),leg);
+		}
+		VERTEX = r;
+		NORMAL = normalize(rn);
+	} else {
+		if (part==0 && arm>0.) {
+			vec3 shoulder = vec3(side*.111*build,.60,.012);
+			vec3 a = (p-shoulder)*arms;
+			float drop = -.61*side*active_mix;
+			a.xy = turn(drop)*a.xy;
+			vec3 an = n;
+			an.xy = turn(drop)*an.xy;
+			float elbow = smoothstep(.105,.194,-a.y/arms);
+			mat2 bend = turn(-active_mix*elbow*(.28+.91*speed-.12*wave));
+			a.y += .151*arms;
+			a.yz = bend*a.yz;
+			a.y -= .151*arms;
+			an.yz = bend*an.yz;
+			mat2 swing = turn(active_mix*(wave*(.34+.39*speed)+.14+.35*speed));
+			a.yz = swing*a.yz;
+			an.yz = swing*an.yz;
+			p = mix(p,shoulder+a,arm);
+			n = mix(n,an,arm);
+		}
+		p.y += extra;
+		if (leg>0.) {
+			vec3 sn = n;
+			p = mix(p,stride_leg(p,y,side,sn),leg);
+			n = mix(n,sn,leg);
+		}
+		mat2 lean = turn((.19*min(speed,1.)+.20*sprint)*smoothstep(.32,.55,y));
+		p.y -= .33+extra;
+		p.yz = lean*p.yz;
+		p.yz += vec2(-.014,.036)*sprint*smoothstep(.085,.33,y);
+		// Twice per stride, lowest when the supporting foot passes under the hip.
+		float bounce = pace<1.5 ? .008 : -.014-.010*speed;
+		p.y += .33+extra+active_mix*legs*(-.008-.004*speed+bounce*cos(phase*2.));
+		n.yz = lean*n.yz;
+		VERTEX = p;
+		NORMAL = normalize(n);
 	}
-	mat2 lean = turn((.19*min(speed,1.)+.20*sprint)*smoothstep(.32,.55,y));
-	p.y -= .33+extra;
-	p.yz = lean*p.yz;
-	p.yz += vec2(-.014,.036)*sprint*smoothstep(.085,.33,y);
-	// Twice per stride, lowest when the supporting foot passes under the hip.
-	float bounce = pace<1.5 ? .008 : -.014-.010*speed;
-	p.y += .33+extra+active_mix*legs*(-.008-.004*speed+bounce*cos(phase*2.));
-	n.yz = lean*n.yz;
-	VERTEX = p;
-	NORMAL = normalize(n);
 }
 
 float stroke(vec2 p, vec2 start, vec2 d, float width) {
 	float t = clamp(dot(p-start,d)/max(dot(d,d),.000001),0.,1.);
 	float dist = length(p-start-t*d);
 	return 1.-smoothstep(-.00045,.00045,dist-width*(1.-t));
+}
+
+// Adapt the v2 eye patterns to the taller opening in mini_eyes.
+// p is measured in iris radii, positive y toward the chin.
+vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
+	float r = length(p);
+	float aa = max(.015, fwidth(r)*.6);
+	vec3 sclera = vec3(white);
+	if (eye_type==3) sclera *= vec3(.10,.075,.095);
+	if (eye_type==5) sclera *= vec3(.69,.105,.085);
+	float light = smoothstep(-.82,.78,p.y);
+	vec3 ink = vec3(.085,.055,.07);
+	vec3 fill = eye*mix(.46,1.42,light);
+	vec3 rim = eye*.48;
+	float shine = 1.-smoothstep(.082-aa,.082+aa,length(p-vec2(.4,.27)));
+	if (eye_type<=5) {
+		// Taper both ends of the vertical pupil.
+		float slit = abs(p.x)-.115*(1.-p.y*p.y);
+		fill = mix(ink,fill,smoothstep(-aa,aa,slit));
+		if (eye_type!=2)
+			shine = max(shine,1.-smoothstep(.16-aa,.16+aa,length(p-vec2(-.31,-.51))));
+	} else if (eye_type==6) {
+		float rings = .5-.5*cos(23.*r);
+		fill = mix(ink,eye*1.5,rings*(1.-smoothstep(.05,.22,aa)));
+		shine = 0.;
+	} else if (eye_type==7) {
+		vec2 star = sqrt(abs(p+vec2(0.,.16)));
+		shine = max(shine,1.-smoothstep(.78-aa,.78+aa,star.x+star.y));
+		fill *= .72;
+	} else if (eye_type==8) {
+		fill = mix(eye,vec3(.97),.78)*mix(.83,1.,light);
+		rim = fill*.83;
+		shine = 0.;
+	} else {
+		fill = mix(eye,vec3(1.),.8)*mix(.63,1.,light);
+		fill *= .49+.51*smoothstep(.30-aa,.30+aa,r);
+		shine = max(shine,1.-smoothstep(.16-aa,.16+aa,length(p-vec2(-.31,-.51))));
+	}
+	// Follow the dark painted border instead of drawing an elliptical rim.
+	float border = (1.-smoothstep(.045,.10,paint_red))*smoothstep(.62,.85,r);
+	fill = mix(fill,rim,border);
+	return mix(sclera,mix(fill,vec3(1.),shine),iris_mask);
 }
 
 void fragment() {
@@ -155,6 +336,7 @@ void fragment() {
 				if (shape==2) e.y-=local*.22;
 				// Mirror one contour and keep lashes in the same coordinates as the lids.
 				float opening = (1.-blink)*(eye_size<.4 ? eye_size/.4 : 1.+.45*(eye_size-.4));
+				if (eye_type==1) opening = 0.;
 				float shut = 1.-smoothstep(.02,.24,opening);
 				float closed = .752+5.*local*local;
 				float center = mix(closed,.766,min(opening,1.));
@@ -175,6 +357,17 @@ void fragment() {
 				NORMAL = normalize(mix(NORMAL,soft_normal,mix(.65,1.,shut)*lid_area));
 				vec3 detail = mix(lid_skin,vec3(paint.r),white);
 				detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
+				if (eye_type>=2) {
+					vec2 p = vec2((.069-x)/.021,(.766-sample_y)/.026);
+					// The two painted glints read as white inside the standard iris.
+					// Cover only those interior spots so each pattern can add its own shine.
+					float glints = min(length(p-vec2(-.71,-.38)),length(p-vec2(.66,-.39)));
+					float iris_mask = max(iris,1.-smoothstep(.11,.22,glints));
+					vec3 pattern = patterned_eye(p,mix(.78,.99,smoothstep(-.9,.15,p.y)),iris_mask,paint.r);
+					// Include antialiased iris edges and the shaded whites below the lid.
+					float interior = 1.-smoothstep(.06,.115,paint.g-paint.b);
+					detail = mix(detail,pattern,max(interior,max(white,iris)));
+				}
 				detail = mix(detail,liner_color*(.5+1.8*paint.r),liner);
 				paint = mix(lid_skin,detail,coverage*(1.-shut*lid_area));
 				float line = (1.-smoothstep(.001,.0025,abs(q.y-closed)))*smoothstep(.038,.045,x)*(1.-smoothstep(.108,.116,x));
@@ -201,6 +394,12 @@ void fragment() {
 				bool lip = abs(y-.714+.28*x)<.008 && x<.046;
 				if ((style==0 && lip)||(style==1 && chin && x<.034)||(style==2 && (lip||chin))) c=hair*shade;
 			}
+		} else if (x>.235 && y>.30 && y<.53) {
+			// Keep the fingertips out of the clothing masks and soften baked palm shadows.
+			c *= skin/vec3(1.,.79,.66);
+			float hand = smoothstep(.235,.285,x);
+			float shadow = 1.-smoothstep(.34,.84,shade);
+			c = mix(c,skin*(.72+.32*shade),hand*shadow*.92);
 		} else if (outfit>0 && ((!limb && y>.24 && y<.637) || y<.135 || (limb && x<.216))) {
 			c = cloth*(.58+.48*shade);
 			if (y<.135 || (!limb && y<.41)) c*=.49;
