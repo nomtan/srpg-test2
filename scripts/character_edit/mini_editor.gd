@@ -16,6 +16,7 @@ var phase := 0.0
 var pace := 0
 var blink_time := -2.8
 var dragging := false
+var pitch := 0.0
 
 func _ready() -> void:
 	add_child(pivot)
@@ -190,8 +191,11 @@ func _ui() -> void:
 	_label(column,"02    顔",17,ACCENT)
 	_pick("目の形","shape",["標準","丸目","つり目"])
 	_color("目の色","eye","8c8894")
+	_color("眉毛の色","brow_color","b46851")
+	_color("アイラインの色","liner_color","431e19")
+	_color("まつ毛の色","lash_color","1f0c09")
 	_slider("目の大きさ","eye_size",0,100,40)
-	_slider("まつ毛","lash",0,100,40)
+	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("髭","beard",["なし","あり"])
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
 	_label(column,"03    ヘア",17,ACCENT)
@@ -230,8 +234,10 @@ func _layout() -> void:
 	controls.position = Vector2(center-controls.get_combined_minimum_size().x*.5,size.y-82)
 	var height := pivot.scale.y*(1.14+.33*(leg_ratio-1.))
 	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),1.15*size.y/maxf(size.x-388,1.))/zoom
-	camera.position.x = -194.*camera.size/size.y
-	camera.position.y = height*.5-42.*camera.size/size.y+(height-.33*pivot.scale.y-height*.5)*minf(zoom-1.,1.)
+	# Orbit around the torso at normal zoom and the face at close range.
+	var focus := lerpf(height*.5,height-.33*pivot.scale.y,clampf(zoom-1.,0.,1.))
+	camera.rotation.x = pitch
+	camera.position = Vector3(0,focus,0) + camera.basis * Vector3(-194.*camera.size/size.y,-42.*camera.size/size.y,3.)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -244,9 +250,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				MOUSE_BUTTON_RIGHT:
 					zoom = 1.
 					pivot.rotation.y = 0
+					pitch = 0.
 			_layout()
 	if event is InputEventMouseMotion and dragging and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		pivot.rotation.y += event.relative.x*.012
+		pitch = clampf(pitch-event.relative.y*.009,-PI*.48,PI*.48)
+		_layout()
 
 func _process(delta: float) -> void:
 	blink_time += delta

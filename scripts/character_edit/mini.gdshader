@@ -12,6 +12,9 @@ uniform float phase;
 uniform float pace;
 uniform vec3 skin;
 uniform vec3 eye;
+uniform vec3 brow_color;
+uniform vec3 liner_color;
+uniform vec3 lash_color;
 uniform vec3 hair;
 uniform vec3 tips;
 uniform vec3 under;
@@ -143,8 +146,10 @@ void fragment() {
 		if (y>.672) {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
-			if (z>.058 && x<.128 && e.y>.720 && e.y<.816) {
-				float edge = smoothstep(.0,.010,min(.128-x,min(e.y-.720,.816-e.y)));
+			vec3 face = c*skin/vec3(1.,.79,.66);
+			if (z>.058 && x<.128 && e.y>.709 && e.y<.816) {
+				float edge = smoothstep(.0,.016,min(.128-x,min(e.y-.709,.816-e.y)))
+					*smoothstep(.006,.038,x);
 				float local = x-.067;
 				if (shape==1) e.y=.767+(e.y-.767)*.89;
 				if (shape==2) e.y-=local*.22;
@@ -157,15 +162,23 @@ void fragment() {
 				float sample_y = .766+(q.y-center)/max(.01,opening);
 				vec3 paint = texture(eyes,vec2(.5-x/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
 				float visible_eye = smoothstep(.730,.741,sample_y)*(1.-smoothstep(.799,.805,sample_y));
-				paint = mix(vec3(1.,.79,.66),paint,visible_eye*smoothstep(0.,.08,opening));
+				// Separate the dark warm lid, cool iris and neutral whites before tinting.
+				float liner = (1.-smoothstep(.43,.68,paint.r))*smoothstep(.015,.105,paint.r-paint.b);
+				float iris = (1.-smoothstep(.67,.84,paint.r))*(1.-smoothstep(.0,.07,paint.r-paint.b));
+				float white = smoothstep(.58,.74,paint.r)*(1.-smoothstep(.07,.115,paint.g-paint.b))
+					*(1.-smoothstep(.16,.25,paint.r-paint.b));
+				float coverage = visible_eye*smoothstep(0.,.08,opening);
 				float lid_area = smoothstep(.030,.050,x)*(1.-smoothstep(.102,.123,x))
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
-				vec3 lid_skin = vec3(1.,.79,.66);
+				vec3 lid_skin = skin;
 				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,-.023,.18));
-				NORMAL = normalize(mix(NORMAL,soft_normal,shut*lid_area));
-				paint = mix(paint,lid_skin,shut*lid_area);
+				NORMAL = normalize(mix(NORMAL,soft_normal,mix(.65,1.,shut)*lid_area));
+				vec3 detail = mix(lid_skin,vec3(paint.r),white);
+				detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
+				detail = mix(detail,liner_color*(.5+1.8*paint.r),liner);
+				paint = mix(lid_skin,detail,coverage*(1.-shut*lid_area));
 				float line = (1.-smoothstep(.001,.0025,abs(q.y-closed)))*smoothstep(.038,.045,x)*(1.-smoothstep(.108,.116,x));
-				paint = mix(paint,vec3(.20,.09,.08),line*shut);
+				paint = mix(paint,liner_color,line*shut);
 				float strokes = 0.;
 				for (int i=0;i<3;i++) {
 					float k = float(i);
@@ -176,12 +189,12 @@ void fragment() {
 					strokes = max(strokes,stroke(q,top,vec2(.011+.002*k,.016)*lash,.0026));
 					strokes = max(strokes,stroke(q,bottom,vec2(.005,-.009)*lash,.0015)*(1.-shut));
 				}
-				paint = mix(paint,vec3(.12,.045,.035),strokes*smoothstep(0.,.12,lash));
-				float iris = smoothstep(-.01,.035,paint.b-paint.r)*(1.-smoothstep(.65,.88,paint.r));
-				paint *= mix(skin/vec3(1.,.79,.66),eye/vec3(.549,.533,.580),iris);
-				c = mix(c*skin/vec3(1.,.79,.66),paint,edge);
+				paint = mix(paint,lash_color,strokes*smoothstep(0.,.12,lash));
+				c = mix(face,paint,max(edge,strokes));
 			} else {
-				c *= skin/vec3(1.,.79,.66);
+				float brow = smoothstep(.814,.820,e.y)*(1.-smoothstep(.86,.87,e.y))
+					*smoothstep(.025,.036,x)*(1.-smoothstep(.116,.128,x))*smoothstep(.05,.075,z);
+				c = mix(face,brow_color*(.55+c.g),brow*(1.-smoothstep(.50,.72,c.g)));
 			}
 			if (beard && z>.061) {
 				bool chin = y<.677+.54*x && x<.093;
