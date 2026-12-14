@@ -255,6 +255,6 @@ func _process(delta: float) -> void:
 		if blink_time >= .22:
 			blink_time = -randf_range(2.6,5.0)
 	if pace:
-		phase = fmod(phase+delta*TAU*[0.,.92,1.38,1.64][pace],TAU)
+		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace],TAU)
 		_change("phase",phase)
 

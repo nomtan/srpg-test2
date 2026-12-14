@@ -37,12 +37,16 @@ void vertex() {
 	rest = p;
 	if (part == 1) {
 		p = p*1.08+vec3(0.,.695,.003);
+		// Push inner locks over the nape, tapering toward the crown.
+		float nape = smoothstep(.005,.052,-p.z)*(1.-smoothstep(.755,.866,p.y));
+		p.z -= nape*mix(.058,.012,smoothstep(.075,.155,-p.z));
 		rest = p;
 	}
 	float side = sign(p.x);
 	float x = abs(p.x);
 	float y = p.y;
-	float speed = max(0.,pace-1.)*.5;
+	float sprint = step(2.5,pace);
+	float speed = step(1.5,pace)+.12*sprint;
 	float active_mix = min(1.,pace);
 	float wave = sin(phase)*side;
 	float lift = max(0.,cos(phase)*side);
@@ -55,6 +59,12 @@ void vertex() {
 	p.z *= 1.+wide;
 	vec3 n = NORMAL;
 	if (part==0 && arm>0.) {
+		// Scale perpendicular to the forearm through the palm.
+		vec2 across = vec2(.70710678*side,.70710678);
+		float thickness = wide*smoothstep(.15,.25,x);
+		p.xy += across*thickness*dot(across,vec2(rest.x-side*.30,y-.416));
+		n.xy -= across*dot(across,n.xy)*thickness/(1.+thickness);
+		n.z /= 1.+wide;
 		vec3 shoulder = vec3(side*.111*build,.60,.012);
 		vec3 a = (p-shoulder)*arms;
 		float drop = -.61*side*active_mix;
@@ -98,9 +108,10 @@ void vertex() {
 		p = mix(p,hip+b,leg);
 		n.yz = mix(n.yz,stride*fold*ankle*n.yz,leg);
 	}
-	mat2 lean = turn(speed*.19*smoothstep(.32,.55,y));
+	mat2 lean = turn((.19*min(speed,1.)+.20*sprint)*smoothstep(.32,.55,y));
 	p.y -= .33+extra;
 	p.yz = lean*p.yz;
+	p.yz += vec2(-.014,.036)*sprint*smoothstep(.085,.33,y);
 	// Twice per stride, lowest when the supporting foot passes under the hip.
 	float bounce = pace<1.5 ? .008 : -.014-.010*speed;
 	p.y += .33+extra+active_mix*legs*(-.008-.004*speed+bounce*cos(phase*2.));
@@ -137,30 +148,33 @@ void fragment() {
 				float local = x-.067;
 				if (shape==1) e.y=.767+(e.y-.767)*.89;
 				if (shape==2) e.y-=local*.22;
-				// Stretch the upper lid around its lower edge without detaching the lash.
-				float lid = smoothstep(.779,.794,e.y)*(1.-smoothstep(.794,.811,e.y));
-				e.y-=(eye_size-.4)*.010*lid;
-				vec2 q = vec2(x,e.y);
+				// Mirror one contour and keep lashes in the same coordinates as the lids.
+				float opening = (1.-blink)*(eye_size<.4 ? eye_size/.4 : 1.+.45*(eye_size-.4));
+				float shut = 1.-smoothstep(.02,.24,opening);
 				float closed = .752+5.*local*local;
-				float sample_y = .766+(q.y-mix(.766,closed,blink))/max(.015,1.-blink);
-				sample_y = mix(q.y,sample_y,1.-smoothstep(.795,.805,q.y));
-				vec3 paint = texture(eyes,vec2(.5+e.x/.256,(.816-clamp(sample_y,.730,.800))/.096)).rgb;
+				float center = mix(closed,.766,min(opening,1.));
+				vec2 q = vec2(x,e.y);
+				float sample_y = .766+(q.y-center)/max(.01,opening);
+				vec3 paint = texture(eyes,vec2(.5-x/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
+				float visible_eye = smoothstep(.730,.741,sample_y)*(1.-smoothstep(.799,.805,sample_y));
+				paint = mix(vec3(1.,.79,.66),paint,visible_eye*smoothstep(0.,.08,opening));
 				float lid_area = smoothstep(.030,.050,x)*(1.-smoothstep(.102,.123,x))
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
 				vec3 lid_skin = vec3(1.,.79,.66);
 				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,-.023,.18));
-				NORMAL = normalize(mix(NORMAL,soft_normal,blink*lid_area));
-				paint = mix(paint,lid_skin,smoothstep(.70,.98,blink)*lid_area);
+				NORMAL = normalize(mix(NORMAL,soft_normal,shut*lid_area));
+				paint = mix(paint,lid_skin,shut*lid_area);
 				float line = (1.-smoothstep(.001,.0025,abs(q.y-closed)))*smoothstep(.038,.045,x)*(1.-smoothstep(.108,.116,x));
-				paint = mix(paint,vec3(.20,.09,.08),line*smoothstep(.82,1.,blink));
+				paint = mix(paint,vec3(.20,.09,.08),line*shut);
 				float strokes = 0.;
 				for (int i=0;i<3;i++) {
 					float k = float(i);
 					float u = .087+.010*k;
-					vec2 top = vec2(u,mix(.795-.001*k,.752+5.*(u-.067)*(u-.067),blink));
-					vec2 bottom = vec2(.075+.008*k,mix(.743+.001*k+.002*k*k,.754,blink));
+					float root = mix(.752+5.*(u-.067)*(u-.067),.766,min(opening,1.));
+					vec2 top = vec2(u,root+opening*(.031-.0015*k*k));
+					vec2 bottom = vec2(.075+.008*k,center+opening*(-.024+.001*k+.0018*k*k));
 					strokes = max(strokes,stroke(q,top,vec2(.011+.002*k,.016)*lash,.0026));
-					strokes = max(strokes,stroke(q,bottom,vec2(.005,-.009)*lash,.0015)*(1.-blink));
+					strokes = max(strokes,stroke(q,bottom,vec2(.005,-.009)*lash,.0015)*(1.-shut));
 				}
 				paint = mix(paint,vec3(.12,.045,.035),strokes*smoothstep(0.,.12,lash));
 				float iris = smoothstep(-.01,.035,paint.b-paint.r)*(1.-smoothstep(.65,.88,paint.r));
