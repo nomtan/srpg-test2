@@ -162,7 +162,7 @@ func _arlis_city(parent: Node3D) -> void:
 		for sz: int in [-1,1]:
 			for ix in 4:
 				for iz in 3:
-					var at := A_CITY + Vector2(sx*(17+ix*16),sz*(20+iz*24))
+					var at := A_CITY + Vector2(sx*(17+ix*16),sz*int([20,52,68][iz]))
 					if ix == 0 and iz == 0: continue
 					var house_key: String = TOWN_HOUSES[rng.randi_range(0,TOWN_HOUSES.size()-1)]
 					if iz == 0 and ix == 1: house_key = "shop1"
@@ -247,6 +247,10 @@ func _arlis_cavern(parent: Node3D) -> void:
 				slabs[rng.randi_range(0,3)].append(Transform3D(basis,Vector3(q.x,34.5,q.y)))
 	for variant in 4:
 		_multimesh(root,Props.mesh("rock",variant),slabs[variant],rock,"ArlisVaultRock_%d"%variant)
+	# Restore the visible mountain surface over the excavated corridor. This
+	# is a visual cap, not a second walkable floor: the heightfield still
+	# supplies the continuous path through the cavern underneath.
+	_arlis_mountain_cap(root,rock)
 	# Rock lip and waterfall curtain in front of the cave mouth. No solid obstacle
 	# is registered for the curtain, so the shallow ford remains traversable.
 	_part(root,"box",Vector3(10,6,24),Vector3(810,43,1630),rock)
@@ -304,6 +308,30 @@ void fragment() {
 		light.light_energy = 1.6
 		light.omni_range = 20.0
 		root.add_child(light)
+
+func _arlis_roof_contains(p: Vector2) -> bool:
+	if p.x>810.0 or p.y<1550.0: return false
+	return _arlis_cave_distance(p)<13.5 or p.distance_to(A_CHAMBER)<30.5
+
+func _arlis_mountain_cap(parent: Node3D, rock: Material) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for z in range(1549,1661,3):
+		for x in range(667,811,3):
+			var center := Vector2(x+1.5,z+1.5)
+			if not _arlis_roof_contains(center): continue
+			var corners: Array[Vector2] = [Vector2(x,z),Vector2(x+3,z),Vector2(x,z+3),Vector2(x+3,z+3)]
+			for k: int in [0,1,2,1,3,2]:
+				var p := corners[k]
+				var h := maxf(35.0,super._landform_height(p.x,p.y))
+				surface.set_uv(p*0.15)
+				surface.add_vertex(Vector3(p.x,h,p.y))
+	surface.generate_normals()
+	var cap := MeshInstance3D.new()
+	cap.name = "ArlisMountainCanopy"
+	cap.mesh = surface.commit()
+	cap.material_override = rock
+	parent.add_child(cap)
 
 func _arlis_volcano(parent: Node3D) -> void:
 	var root := Node3D.new()
