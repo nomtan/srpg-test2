@@ -110,7 +110,9 @@ void vertex() {
 		p.x *= 1.16;
 		// Clear the raised back plate without moving the front of the collar.
 		p.z -= .052*smoothstep(.535,.60,p.y)*(1.-smoothstep(-.03,.06,p.z));
-		p.z -= mix(.117,.001,smoothstep(.49,.63,p.y));
+		// Hang the sheet just off the back plate (about 1cm clearance) instead of
+		// a flat push that leaves it billowing behind the waist.
+		p.z -= min(mix(.117,.001,smoothstep(.49,.63,p.y)),.052+.03*smoothstep(.45,.52,p.y));
 		p.y += GEAR_LIFT;
 	} else if (part >= 3) {
 		p.y *= 1.055;

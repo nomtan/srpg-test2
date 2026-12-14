@@ -25,10 +25,10 @@ const RATIO_RANGE := Vector2(5.0, 7.5)
 const HEIGHT_RANGE := Vector2(0.85, 1.15)
 const SHAPES := [["slim", "細さ"], ["bulky", "太さ"], ["muscle", "筋肉"]]
 const CLIPS := [["idle", "待機"], ["walk", "歩く"], ["run", "走る"], ["t_pose", "Tポーズ"]]
-## id, label (the body and head of each base set: BASES)
+## id, label, entry in the 人種 menu (the body and head of each base set: BASES)
 const SEXES := [
-	["male", "男性"],
-	["female", "女性"],
+	["male", "男性", "human - male"],
+	["female", "女性", "human - female"],
 ]
 ## The base sets (assets/characters/v2): id, label, profile. A set's body is base_standard_<sex>_<id> and
 ## its head human_<sex>_<id>; the two sexes of one set share the profile's neck (001 also the skeleton).
@@ -937,12 +937,12 @@ func _build_ui() -> void:
 	info.add_theme_color_override("font_color", Color(0.85, 0.9, 1.0))
 	box.add_child(info)
 
-	box.add_child(_heading("性別"))
-	var sexes := HBoxContainer.new()
+	box.add_child(_heading("人種"))
+	var sexes := VBoxContainer.new()
 	box.add_child(sexes)
 	var sex_group := ButtonGroup.new()
 	for entry: Array in SEXES:
-		var button := _button(entry[1], set_sex.bind(entry[0]))
+		var button := _button(entry[2], set_sex.bind(entry[0]))
 		button.toggle_mode = true
 		button.button_group = sex_group
 		sexes.add_child(button)
