@@ -294,6 +294,7 @@ func _ui() -> void:
 	_color("アイラインの色","liner_color","431e19")
 	_color("まつ毛の色","lash_color","1f0c09")
 	_slider("目の大きさ","eye_size",0,100,40)
+	_slider("瞳の大きさ","iris_size",60,140)
 	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("髭","beard",["なし","あり"])
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])

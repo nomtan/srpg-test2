@@ -58,6 +58,7 @@ uniform int shape;
 uniform int eye_type;
 uniform float lash;
 uniform float eye_size = .4;
+uniform float iris_size = 1.0;
 uniform float blink;
 uniform bool beard;
 uniform int style;
@@ -99,7 +100,7 @@ vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
 	return hip+b;
 }
 
-const float GEAR_LIFT = .009;
+const float GEAR_LIFT = .020;
 const float CLOAK_BASE = .152;
 
 void vertex() {
@@ -375,7 +376,26 @@ float eye_fill(float distance_to_edge, float aa) {
 	return 1.-smoothstep(-aa,aa,distance_to_edge);
 }
 
+// Signed distance to the painted iris, in pixels of mini_eyes.png (1024x384).
+float iris_edge(vec2 px) {
+	float t = clamp((px.y-116.)/178.,0.,1.);
+	float side = 80.-22.*pow(t,6.);
+	// The lid hides the top of a full-size iris; round it off once a smaller one drops clear.
+	float top = clamp((212.-px.y)/122.,0.,1.);
+	side -= 46.*pow(top,5.)*(1.-smoothstep(.85,1.,iris_size));
+	return max(abs(px.x-232.-12.*t)-side,max(px.y-293.,90.-px.y));
+}
+
 // Reuse the painted iris of the normal eye, so a new lid shape only changes how much of it shows.
+vec3 painted_iris(vec2 px, float edge, float white, float aa) {
+	// The painted lid covers the top of the iris: continue the first clear row upwards.
+	px.y = max(px.y,118.+.4*max(px.x-245.,0.));
+	vec3 paint = texture(eyes,px/vec2(1024.,384.)).rgb;
+	float tint = (1.-smoothstep(.67,.84,paint.r))*(1.-smoothstep(.0,.07,paint.r-paint.b));
+	vec3 fill = mix(vec3(paint.r),paint*eye/vec3(.549,.533,.580),tint);
+	return mix(vec3(white),fill,eye_fill(edge,aa));
+}
+
 vec3 standard_iris(vec2 p, float white, float aa) {
 	float size = 1.;
 	vec2 middle = vec2(-.125,-.033);
@@ -383,16 +403,10 @@ vec3 standard_iris(vec2 p, float white, float aa) {
 		size = 1.15; // fill the taller opening
 		middle.y = -.06;
 	}
-	// Pixels in mini_eyes.png (1024x384); one half-width of the opening is 152 px.
+	size *= iris_size;
+	// One half-width of the opening is 152 px of the texture.
 	vec2 px = vec2(235.,205.)-152.*(p-middle)/size;
-	float t = clamp((px.y-116.)/178.,0.,1.);
-	float edge = max(abs(px.x-232.-12.*t)-80.+22.*pow(t,6.),px.y-293.);
-	// The painted lid covers the top of the iris: continue the first clear row upwards.
-	px.y = max(px.y,118.+.4*max(px.x-245.,0.));
-	vec3 paint = texture(eyes,px/vec2(1024.,384.)).rgb;
-	float tint = (1.-smoothstep(.67,.84,paint.r))*(1.-smoothstep(.0,.07,paint.r-paint.b));
-	vec3 fill = mix(vec3(paint.r),paint*eye/vec3(.549,.533,.580),tint);
-	return mix(vec3(white),fill,eye_fill(edge,aa*152./size));
+	return painted_iris(px,iris_edge(px),white,aa*152./size);
 }
 
 vec3 styled_eye(vec2 q, float opening, float shut) {
@@ -420,6 +434,7 @@ vec3 styled_eye(vec2 q, float opening, float shut) {
 	vec2 radius = vec2(.57,shape==1 || shape==3 ? .81 : .69);
 	vec2 p = (vec2(u,v)+vec2(.14,.06))/radius;
 	if (eerie) p = (vec2(u,v)-vec2(-.14,.24))/.45;
+	p /= iris_size;
 	float r = length(p);
 	float mask = eye_fill(r-1.,aa*2.);
 	vec3 detail;
@@ -523,7 +538,27 @@ void fragment() {
 					float coverage = visible_eye*smoothstep(0.,.08,opening);
 					vec3 detail = mix(lid_skin,vec3(paint.r),white);
 					detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
-					if (eye_type>=2) {
+					if (iris_size!=1.) {
+						// Redraw the iris at its new size inside the painted opening.
+						vec2 px = vec2(512.-4000.*x,4000.*(.816-sample_y));
+						vec2 scaled = vec2(235.,205.)+(px-vec2(235.,205.))/iris_size;
+						float aa = clamp(fwidth(scaled.y)*.55,1.,16.);
+						float sclera = mix(.84,.99,smoothstep(142.,162.,px.y));
+						// Leave a sliver of white at the nose, where the painted opening fades into skin.
+						float edge = max(iris_edge(scaled),(px.x-321.)/iris_size);
+						vec3 resized;
+						if (eye_type>=2) {
+							vec2 p = vec2((.069-x)/.021,(.766-sample_y)/.026);
+							resized = patterned_eye(p/iris_size,mix(.78,.99,smoothstep(-.9,.15,p.y)),eye_fill(edge,aa),-edge/80.);
+						} else {
+							resized = painted_iris(scaled,edge,sclera,aa);
+						}
+						float interior = 1.-smoothstep(.06,.115,paint.g-paint.b);
+						detail = mix(detail,resized,max(interior,max(white,iris))*smoothstep(98.,104.,px.y));
+						// The old iris outline is warm enough to pass for liner: keep only the lid.
+						if (px.y>98.) liner *= smoothstep(.06,.13,paint.r-paint.b)*(1.-smoothstep(235.,255.,px.y))
+							*(1.-smoothstep(111.,115.,px.y)*smoothstep(135.,141.,px.x)*(1.-smoothstep(165.,171.,px.x)));
+					} else if (eye_type>=2) {
 						vec2 p = vec2((.069-x)/.021,(.766-sample_y)/.026);
 						// The two painted glints read as white inside the standard iris.
 						// Cover only those interior spots so each pattern can add its own shine.
