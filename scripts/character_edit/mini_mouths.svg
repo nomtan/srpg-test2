@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="256" viewBox="0 0 320 64">
+  <!-- 5 x 2 cells, each 64 x 32, in mouth_shape order starting at 1 -->
+  <g stroke="#803e34" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M19 16 Q23 18 30 18 M34 18 Q40 18 45 16"/>
+    <g transform="translate(64 0)">
+      <path fill="#b65d58" d="M16 10 Q32 8 48 10 Q43 24 32 25 Q21 24 16 10Z"/>
+      <path fill="#f6968c" stroke="none" d="M20 16 Q32 12 44 16 Q32 32 20 16"/>
+    </g>
+    <g transform="translate(128 0)">
+      <path fill="#fffaf4" d="M13 17 Q39 17 53 8 Q44 27 13 17Z"/>
+      <path d="M51 10 L53 7"/>
+    </g>
+    <g transform="translate(192 0)">
+      <path fill="#fffcfa" d="M10 10 Q32 12 54 8 Q55 23 32 23 Q11 23 10 10Z"/>
+      <path stroke-width="1" stroke="#ae7469" d="M12 14 L16 15 18 18 21 15 26 16 M39 15 L43 14 46 17 49 13 53 13"/>
+    </g>
+    <g transform="translate(256 0)">
+      <path fill="#f18b7b" d="M34 16 L48 11 C58 20 46 30 39 21Z"/>
+      <path stroke-width="1" d="M42 15 L46 19"/>
+      <path d="M15 13 Q26 21 49 10 M47 9 L50 11"/>
+    </g>
+    <g transform="translate(0 32)">
+      <path fill="#b96659" d="M22 18 C22 9 42 9 42 18 Q42 21 32 20 Q22 21 22 18Z"/>
+      <path stroke="none" fill="#ed9281" d="M24 18 Q32 13 40 18 Q38 20 24 18"/>
+    </g>
+    <path d="M84 48 Q96 46 108 48 M108 45 L108 51"/>
+    <path d="M150 51 Q153 48 158 46 M162 46 Q167 48 170 51"/>
+    <path d="M207 45 Q209 50 214 46 Q218 50 223 46 Q227 50 232 46 Q237 50 241 45 M240 47 L241 50"/>
+    <g transform="translate(256 32)">
+      <path fill="#b05b55" d="M14 19 Q17 4 24 5 Q32 6 40 5 Q47 4 50 19 Q52 28 43 27 Q32 26 21 27 Q12 28 14 19Z"/>
+      <path fill="#fffaf2" stroke="none" d="M21 6 Q32 7 43 6 L41 8 Q32 10 23 8Z"/>
+      <path fill="#ef9289" stroke="none" d="M15 22 Q32 7 49 22 Q49 27 42 26 Q32 25 22 26 Q15 27 15 22"/>
+    </g>
+  </g>
+</svg>

@@ -126,6 +126,7 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 		mat.set_shader_parameter("cloak_pattern",preload("res://scripts/character_edit/cloak_0001.svg"))
 	if part == 0:
 		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
+		mat.set_shader_parameter("mouths",preload("res://scripts/character_edit/mini_mouths.svg"))
 	item.material_override = mat
 	item.extra_cull_margin = 1.
 	pivot.add_child(item)
@@ -296,6 +297,7 @@ func _ui() -> void:
 	_slider("目の大きさ","eye_size",0,100,40)
 	_slider("瞳の大きさ","iris_size",60,140)
 	_slider("まつ毛の長さ","lash",0,100,40)
+	_pick("口の形","mouth_shape",["ノーマル","すまし","逆三角形","ニヤリ","ギザ歯","舌出し","ぽかん","むっ","への字","波口","大口"])
 	_pick("髭","beard",["なし","あり"])
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
 	_category("ヘア")

@@ -56,6 +56,8 @@ uniform vec3 inner;
 uniform vec3 cloth;
 uniform int shape;
 uniform int eye_type;
+uniform int mouth_shape = 0;
+uniform sampler2D mouths : filter_linear_mipmap, repeat_disable;
 uniform float lash;
 uniform float eye_size = .4;
 uniform float iris_size = 1.0;
@@ -479,6 +481,20 @@ float styled_lashes(vec2 q, float opening, float shut) {
 	return strokes*smoothstep(0.,.12,lash);
 }
 
+// The original mouth is painted on each base. Keep it untouched for index 0.
+vec3 draw_mouth(vec3 base, vec2 pos) {
+	vec2 center = female ? vec2(-.002,.6965) : vec2(0.,.699);
+	vec2 offset = pos-center;
+	vec2 cell = vec2(offset.x,-offset.y)/vec2(.080,.040)+.5;
+	if (cell.x<=0. || cell.x>=1. || cell.y<=0. || cell.y>=1.) return base;
+	vec2 tile = vec2(float((mouth_shape-1)%5),float((mouth_shape-1)/5));
+	vec4 ink = texture(mouths,(tile+cell)/vec2(5.,2.));
+	// Feather the skin patch around the baked line, below the nose.
+	float mask = 1.-smoothstep(.76,1.,length(offset/vec2(.023,.007)));
+	vec3 clean = mix(base,skin*(female ? vec3(.99,1.04,1.08) : vec3(.99,.98,.96)),mask);
+	return mix(clean,ink.rgb,ink.a);
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
@@ -590,6 +606,9 @@ void fragment() {
 				float brow = smoothstep(.814,.820,e.y)*(1.-smoothstep(.86,.87,e.y))
 					*smoothstep(.025,.036,x)*(1.-smoothstep(.116,.128,x))*smoothstep(.05,.075,z);
 				c = mix(face,brow_color*(.55+c.g),brow*(1.-smoothstep(.50,.72,c.g)));
+			}
+			if (mouth_shape>0 && z>.061) {
+				c = draw_mouth(c,rest.xy);
 			}
 			if (beard && z>.061) {
 				bool chin = y<.677+.54*x && x<.093;
