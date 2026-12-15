@@ -96,7 +96,7 @@ const HAIR_ADJUSTS := [["hair_height", "上下"], ["hair_depth", "前後"], ["ha
 const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・悪魔）"]]
 
 const WARDROBE := {
-	"weapon": {"":"なし","sword_only":"片手剣(盾なし)","sword_shield":"片手剣+盾","greatsword":"両手剣","greataxe":"両手斧",
+	"weapon": {"":"なし","sword_only":"片手剣(盾なし)","sword_shield":"片手剣+盾","greatsword":"両手剣",
 		"dual_daggers":"短剣","katana":"刀","bow":"弓","staff":"杖"},
 	"outfit": {"": "インナー", "ranger": "旅団の戦装束"},
 	"gear": {"": "なし", "sentinel": "衛士の鎧", "order":"白銀騎士の鎧"},
@@ -111,7 +111,6 @@ const ATTACKS := {
 	"sword_only": [["横薙ぎ","slash_clip"],["上段斬り","overhead_clip"]],
 	"sword_shield": [["横薙ぎ","slash_clip"],["上段斬り","overhead_clip"],["蒼炎三段","skill_clip"],["防御","guard_clip"]],
 	"greatsword": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["防御","guard_clip"]],
-	"greataxe": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["防御","guard_clip"]],
 	"dual_daggers": [["右横薙ぎ","slash_clip"],["左横薙ぎ","alt_slash_clip"],["二刀振り下ろし","overhead_clip"],["十字防御","guard_clip"]],
 	"katana": [["抜刀横薙ぎ","slash_clip"],["袈裟斬り","overhead_clip"],["中段構え","guard_clip"]],
 	"bow": [["射撃","slash_clip"],["曲射","overhead_clip"],["防御","guard_clip"]],
@@ -139,7 +138,7 @@ var combat_view := 0.0
 ## Apparent width in standing heights, and minimum vertical framing for raised props.
 const PROP_FRAME := {
 	"sword_only": Vector3(0.94,1.35,1.19),
-	"sword_shield": Vector3(0.94,1.35,1.19), "greatsword": Vector3(0.99,1.50,1.44), "greataxe": Vector3(0.99,1.50,1.44),
+	"sword_shield": Vector3(0.94,1.35,1.19), "greatsword": Vector3(0.99,1.50,1.44),
 	"dual_daggers": Vector3(0.99,1.32,1.15), "katana": Vector3(0.99,1.42,1.30), "bow": Vector3(0.94,1.30,1.20),
 	"staff": Vector3(0.78,1.16,1.32)
 }
@@ -239,7 +238,7 @@ func _process(delta: float) -> void:
 		var gap := view.x - 744.0 * minf(1.0,view.x/1280.0)
 		var bounds: Vector3 = PROP_FRAME[wardrobe.weapon]
 		var reach := lerpf(bounds.x,bounds.y,0.68 if attacking else 0.35)
-		var minimum := 1.18 if wardrobe.weapon in ["greatsword","greataxe"] else 1.0
+		var minimum := 1.18 if wardrobe.weapon == "greatsword" else 1.0
 		margin = maxf(lerpf(minimum,bounds.z,0.85 if attacking else 0.26),reach*view.y/(1.24*maxf(1,gap)))
 	# Give the raised hand headroom and show the floor under horizontal arcs.
 	var armed: bool = not sheathed and wardrobe.weapon != "" and (attacking or current_clip == "idle")
@@ -818,7 +817,7 @@ func _update_camera() -> void:
 		elevation += combat_view*0.108
 		if not action.is_empty():
 			var pulse := _impact_pulse()
-			var kick := 0.017 if wardrobe.weapon in ["greatsword","greataxe"] else 0.008
+			var kick := 0.017 if wardrobe.weapon == "greatsword" else 0.008
 			distance *= 1.0-kick*pulse
 			target.y -= height*kick*0.36*pulse
 	camera.look_at_from_position(target + Vector3(0, distance * elevation, distance), target)

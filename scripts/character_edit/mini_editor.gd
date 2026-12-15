@@ -179,12 +179,16 @@ func _change(key: String, value: Variant) -> void:
 			var id: String = Reference.WARDROBE.weapon.keys()[value]
 			combat.materials = materials
 			weapon_index = value
-			sheathe_button.visible = id in ["sword_only", "sword_shield"]
+			sheathe_button.visible = id != ""
 			if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
 			if sheathe_button.button_pressed:
 				id = "stowed_" + id
 			combat.equip(id)
-			for entry in Reference.ATTACKS.get(id,[]):
+			var entries: Array = Reference.ATTACKS.get(id,[]).duplicate()
+			if id == "greatsword":
+				entries.insert(2, ["叩きつけ","slam_clip"])
+				entries.insert(3, ["回転斬り","spin_clip"])
+			for entry in entries:
 				var button := Button.new()
 				button.text = entry[0]
 				button.custom_minimum_size = Vector2(138,38)
@@ -215,6 +219,7 @@ func _change(key: String, value: Variant) -> void:
 			for piece in armor:
 				piece.visible = value == 3
 		"cloak":
+			combat.cloaked = value == 1
 			for piece in cloak:
 				piece.visible = value == 1
 			return
@@ -395,8 +400,9 @@ func _layout() -> void:
 	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),1.15*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
 	var focus := lerpf(height*(.5+.08*armed),height-.33*pivot.scale.y,clampf(zoom-1.,0.,1.))
-	camera.rotation.x = pitch
-	camera.position = Vector3(0,focus,0) + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,3.)
+	camera.rotation = Vector3(pitch, 0., 0.)
+	var target := Vector3(0,focus,0)
+	camera.position = target + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,3.)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -405,7 +411,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.pressed:
 			match event.button_index:
 				MOUSE_BUTTON_WHEEL_UP: zoom = minf(3.,zoom*1.12)
-				MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(.7,zoom/1.12)
+				MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(.4,zoom/1.12)
 				MOUSE_BUTTON_RIGHT:
 					zoom = 1.
 					pivot.rotation.y = 0

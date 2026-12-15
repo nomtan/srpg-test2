@@ -9,6 +9,8 @@ extends Node3D
 ## empty clip per attack under SwordCombat's clip names, so the effects follow its clock (and its hit-stops) unchanged.
 
 const Gear := preload("res://scripts/world_jrpg/sword_combat.gd")
+const Heavy := preload("res://scripts/character_edit/mini_greatsword.gd")
+var heavy_fx: Heavy
 const Gait := preload("res://scripts/world_jrpg/sword_gait.gd")
 const Cycle := preload("res://scripts/world_jrpg/gait_cycle.gd")
 const SlashPlayer := preload("res://scripts/world_jrpg/sword_slash_player.gd")
@@ -34,6 +36,14 @@ const HANG := [Vector3(.42, -.9, .06), Vector3(.3, -.92, .24)]
 const ARM_OUT := 26.0
 # The worn katana's hilt this far out from the middle of the hips, clear of the mini's round hips.
 const SHEATH_CLEARANCE := .18
+# The worn sword: its grip point from the pelvis (x from the middle of the hips in body widths, y in leg lengths, z as is),
+# close against the hip with the guard at belt height by the front of the body, the most its tip points down (sine) and the blade's length from there.
+const HIP_SWORD_GRIP := Vector3(.16, .56, .23)
+const HIP_SWORD_DROP := .515
+const HIP_SWORD_LENGTH := .81
+# Over a cloak the shield on the back hangs this much further out, its foot swung away from the cloth (degrees).
+const CLOAK_SHIELD_OUT := .03
+const CLOAK_SHIELD_TILT := 4.
 # Standard 001's shoulder height: the staff clips are authored there (attack_clips.gd).
 const STAFF_SHOULDER := .778
 const BLEND_IN := .07
@@ -48,8 +58,8 @@ const DIRECTIONS := ["upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L
 const CLIPS := {
 	"sword_only": {"slash_clip": Gear.SLASH, "overhead_clip": Gear.OVERHEAD},
 	"sword_shield": {"slash_clip": Gear.SLASH, "overhead_clip": Gear.OVERHEAD, "skill_clip": Gear.SKILL, "guard_clip": Gear.GUARD},
-	"greatsword": {"slash_clip": Gear.GS_SWEEP, "overhead_clip": Gear.GS_SMASH, "guard_clip": Gear.GS_GUARD},
-	"greataxe": {"slash_clip": Gear.GS_SWEEP, "overhead_clip": Gear.GS_SMASH, "guard_clip": Gear.GS_GUARD},
+	"greatsword": {"slash_clip": Gear.GS_SWEEP, "overhead_clip": Gear.GS_SMASH, "guard_clip": Gear.GS_GUARD,
+		"slam_clip": Heavy.SLAM, "spin_clip": Heavy.SPIN},
 	"dual_daggers": {"slash_clip": Gear.DG_SLASH, "alt_slash_clip": Gear.DG_SLASH_L, "overhead_clip": Gear.DG_OVERHEAD, "guard_clip": Gear.DG_GUARD},
 	"katana": {"slash_clip": Gear.KT_IAI, "overhead_clip": Gear.KT_KESA, "guard_clip": Gear.KT_GUARD},
 	"bow": {"slash_clip": Gear.BW_SHOT, "overhead_clip": Gear.BW_ARC, "guard_clip": Gear.BW_GUARD},
@@ -61,6 +71,8 @@ var kind := ""
 var body := 1.
 var reach := 1.
 var legs := 1.
+## A cloak is worn: a shield on the back goes over it.
+var cloaked := false
 ## The materials of the mini's meshes, posed through their rig uniforms.
 var materials: Array = []
 var player := AnimationPlayer.new()
@@ -123,6 +135,7 @@ func equip(id: String) -> void:
 	for node in fx_nodes:
 		if is_instance_valid(node): node.free()
 	fx_nodes.clear()
+	heavy_fx = null
 	drawn.clear()
 	sheath = null
 	sheathed = null
@@ -153,20 +166,26 @@ func equip(id: String) -> void:
 			var skill := SkillFx.new()
 			skill.setup(player, rig, Gear.SKILL)
 			_fx(skill)
-		"greatsword", "greataxe":
-			var axe := id == "greataxe"
-			_mount("R", Gear.GREATAXE if axe else Gear.GREATSWORD, Gear.GA_GRIP if axe else Gear.GS_GRIP,
-				Gear.GA_SCALE if axe else Gear.GS_SCALE, Basis.IDENTITY if axe else Basis(Vector3.RIGHT, PI))
-			keys = Gear.GS_CLIPS
-			_slashes(Gear.GA_SLASH_FX if axe else Gear.GS_SLASH_FX, Gear.GA_FX if axe else Gear.GS_FX)
-		"dual_daggers":
+		"greatsword", "stowed_greatsword":
+			_mount("R", Gear.GREATSWORD, Gear.GS_GRIP, Gear.GS_SCALE, Basis(Vector3.RIGHT, PI))
+			if id == "greatsword":
+				_greatsword_clips()
+		"stowed_katana":
+			var blade := Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, PI / 2)
+			_mount("R", Gear.KATANA_SHEATHED, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade)
+		"stowed_staff":
+			var prop := Prop.new()
+			hands.R.add_child(prop)
+			prop.build("staff")
+		"dual_daggers", "stowed_dual_daggers":
 			for side: String in hands:
 				_mount(side, Gear.DAGGER, Gear.DG_GRIP, Gear.DG_SCALE, Basis(Vector3.RIGHT, PI))
-			keys = {Gear.DG_SLASH: Gear.SLASH_KEYS, Gear.DG_SLASH_L: gear._mirror_keys(Gear.SLASH_KEYS),
-				Gear.DG_OVERHEAD: gear._both(Gear.DG_OVERHEAD_KEYS), Gear.DG_GUARD: Gear.DG_GUARD_KEYS}
-			var impacts := {}
-			for clip: String in Gear.DG_FX: impacts[clip] = Gear.DG_HIT.merged(Gear.DG_FX[clip], true)
-			_slashes(Gear.DG_SLASH_FX, impacts)
+			if id == "dual_daggers":
+				keys = {Gear.DG_SLASH: Gear.SLASH_KEYS, Gear.DG_SLASH_L: gear._mirror_keys(Gear.SLASH_KEYS),
+					Gear.DG_OVERHEAD: gear._both(Gear.DG_OVERHEAD_KEYS), Gear.DG_GUARD: Gear.DG_GUARD_KEYS}
+				var impacts := {}
+				for clip: String in Gear.DG_FX: impacts[clip] = Gear.DG_HIT.merged(Gear.DG_FX[clip], true)
+				_slashes(Gear.DG_SLASH_FX, impacts)
 		"katana":
 			var blade := Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, PI / 2)
 			drawn.append(_mount("R", Gear.KATANA, Gear.KT_GRIP, Gear.KT_SCALE, blade))
@@ -177,6 +196,8 @@ func equip(id: String) -> void:
 			drawn.append(_part(sheath, Gear.KATANA_SCABBARD, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade))
 			keys = Gear.KT_CLIPS
 			_slashes(Gear.KT_SLASH_FX, Gear.KT_FX)
+		"stowed_bow":
+			_mount("R", Gear.BOW, Gear.BOW_GRIP, Gear.BOW_SCALE, Basis(Vector3.UP, PI))
 		"bow":
 			# Half-turned about the limbs so the string side faces back along the fingers (SwordCombat._attach_bow).
 			bow_model = _mount("L", Gear.BOW, Gear.BOW_GRIP, Gear.BOW_SCALE, Basis(Vector3.UP, PI))
@@ -200,6 +221,8 @@ func equip(id: String) -> void:
 	_uniform("grip_right", not id.begins_with("stowed_"))
 	_uniform("grip_left", not id.begins_with("stowed_") and id not in ["", "staff", "sword_only"])
 	_uniform("sword_wrist", Vector4(0, 0, 0, 1))
+	_uniform("left_wrist", Vector4(0, 0, 0, 1))
+	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_dual_daggers", "stowed_bow", "stowed_staff"])
 
 
 ## Attack (or guard) by its JRPGCharacterEdit.ATTACKS field; plays it again from the start when it is already playing.
@@ -262,18 +285,14 @@ func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
 			pose = _staff_pose(staff_attack, time) if kind == "staff" else _clip_pose(time)
 		"walk": pose = _walk_pose()
 		_: pose = _idle_pose()
-	if kind in ["sword_shield", "sword_only"]:
-		# The running poses carry the sword behind the body.
-		pose.wrist_turn = -PI if state == "walk" and pace >= 2 else 0.0
 	blend_time += delta
 	if not blend_from.is_empty() and blend_time < blend_length:
 		var weight := smoothstep(0., 1., blend_time / blend_length)
-		var target := pose
-		pose = _mix(blend_from, target, weight)
-		if kind in ["sword_shield", "sword_only"]:
-			pose.wrist_turn = lerpf(blend_from.wrist_turn, target.wrist_turn, weight)
+		pose = _mix(blend_from, pose, weight)
 	output = pose
 	_apply(pose)
+	if heavy_fx != null:
+		heavy_fx.draw_attack(action, player.current_animation_position if player.is_playing() else 0., hands.R.transform)
 	if light != null: _staff_light()
 
 
@@ -299,6 +318,45 @@ func _make_arrow() -> Node3D:
 	arrow.scale = Vector3.ONE * Gear.ARROW_SCALE
 	pivot.add_child(arrow)
 	return pivot
+
+
+func _greatsword_clips() -> void:
+	# Keep the strike speed, extending the load and the recovery on the mini rig.
+	keys = Gear.GS_CLIPS.duplicate(true)
+	keys[Heavy.SLAM] = Heavy.SLAM_KEYS
+	keys[Heavy.SPIN] = Heavy.SPIN_KEYS
+	heavy_fx = Heavy.new()
+	_fx(heavy_fx)
+	var impacts := Gear.GS_FX.duplicate(true)
+	impacts[Heavy.SLAM] = {"impact": Heavy.HIT}
+	var profiles := {}
+	for clip: String in [Gear.GS_SWEEP, Gear.GS_SMASH]:
+		var sweep := clip == Gear.GS_SWEEP
+		var delay := .17 if sweep else .21
+		var list: Array = keys[clip]
+		var peak := 2 if sweep else 3
+		for i in range(peak + 1, list.size()):
+			list[i].t += delay
+		var load_pose: Dictionary = list[peak].duplicate()
+		load_pose.t += delay
+		load_pose.hip += Vector3(0, -.025, -.025)
+		load_pose.yaw -= 4.
+		list.insert(peak + 1, load_pose)
+		# The feet stay planted while the torso carries past the hit.
+		var settle: Dictionary = list[-4].duplicate()
+		settle.t += .085
+		settle.hip += Vector3(.055, -.045, .035) if sweep else Vector3(0, -.065, .055)
+		settle.pitch += 4. if sweep else 7.
+		settle.yaw += 7. if sweep else 1.
+		list[-3].t += .08
+		list[-2].t += .16
+		list[-1].t += .25
+		list.insert(list.size() - 3, settle)
+		var trail := (Gear.GS_SLASH_FX[clip][0] as Resource).duplicate()
+		trail.start_time += delay
+		profiles[clip] = [trail]
+		impacts[clip].impact += delay
+	_slashes(profiles, impacts)
 
 
 func _slashes(profiles: Dictionary, impacts: Dictionary) -> void:
@@ -436,6 +494,8 @@ func _rest_grip(pose: Dictionary, side: String) -> void:
 
 ## A SwordCombat attack key as a mini pose.
 func _key_pose(key: Dictionary) -> Dictionary:
+	if kind == "greatsword" and key.get("ready", false):
+		return _stance_pose(Gait.GREATSWORD.stance, 0.)
 	if key.get("ready", false) and kind == "bow": key = Gear.BW_READY.merged(key)
 	else: key = Gear.gs_key(key)
 	if not (key.has("blade") or key.has("blade_l") or key.has("bow")):
@@ -484,11 +544,12 @@ func _rest() -> Dictionary:
 ## SwordGait's stance and gait for the loadout ({} for the bow, katana and staff).
 func _gait() -> Dictionary:
 	match kind:
-		"sword_only":
-			var free := {"L": {"free": true}}
-			return {"stance": Gait.STANCE.merged(free), "walk": Gait.ARMED_WALK_STYLE.merged(free), "run": Gait.ARMED_RUN_STYLE.merged(free)}
-		"sword_shield": return {"stance": Gait.STANCE, "walk": Gait.ARMED_WALK_STYLE, "run": Gait.ARMED_RUN_STYLE}
-		"greatsword", "greataxe": return Gait.GREATSWORD
+		"sword_only", "sword_shield":
+			# Runs carry the sword exactly as the walk does.
+			var left := {"L": {"free": true}} if kind == "sword_only" else {}
+			return {"stance": Gait.STANCE.merged(left), "walk": Gait.ARMED_WALK_STYLE.merged(left),
+				"run": Gait.ARMED_RUN_STYLE.merged({"sword": Gait.WALK_SWORD}, true).merged(left)}
+		"greatsword": return Gait.GREATSWORD
 		"dual_daggers": return Gait.DAGGER
 	return {}
 
@@ -511,7 +572,13 @@ func _stance_pose(spec: Dictionary, at: float) -> Dictionary:
 		pose["turn_" + side] = turn
 		pose["knee_" + side] = Basis(Vector3.UP, turn) * Vector3(.2 * _s(side), 0, 1)
 	var chest := Cycle._turn(spec.lean, spec.chest_yaw, 0.)
-	_gait_hold(pose, "R", chest, Gait._side_hold(spec, "R"), drift)
+	if kind == "greatsword":
+		# Rest the blade just above the shoulder, with the elbow flared out.
+		var hand := _shoulder(pose, "R") + chest * Vector3(-.045, .065 + .008 * drift, .36) * _arm_length()
+		_reach(pose, "R", hand, chest * Vector3(-1, -.38, .08))
+		pose.grip_R = _grip(pose.fore_R, chest * Vector3(.10, .13, -1))
+	else:
+		_gait_hold(pose, "R", chest, Gait._side_hold(spec, "R"), drift)
 	_gait_hold(pose, "L", chest, Gait._side_hold(spec, "L"), breath)
 	return pose
 
@@ -629,9 +696,14 @@ func _clip_pose(time: float) -> Dictionary:
 			var span: float = list[index].t - start
 			pose = _mix(clip_poses[index - 1], clip_poses[index], clampf((time - start) / span, 0., 1.) if span > 0. else 1.)
 			break
-	if kind in ["greatsword", "greataxe", "katana"]:
+	if kind in ["greatsword", "katana"]:
 		var two := _key_weight(time, func(key: Dictionary) -> float: return 0. if key.get("one_hand", false) else 1.)
 		_hand_on_handle(pose, two)
+		if action == Heavy.SPIN:
+			# Turn after IK so the elbow poles rotate with the torso.
+			_spin(pose, _key_weight(time, func(key: Dictionary) -> float: return key.revolution))
+			for side in ["R", "L"]:
+				pose["turn_" + side] = wrapf(pose["turn_" + side], -PI, PI)
 	if kind == "katana":
 		var pull := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("hilt", false) else 0.)
 		var saya := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("saya", false) else 0.)
@@ -762,7 +834,11 @@ func _walk_pose() -> Dictionary:
 		if spec.is_empty():
 			_free_arm(pose, side, arms, swing[side], chest)
 		else:
-			_gait_hold(pose, side, chest, Gait._side_hold(style, side), swing[side])
+			var frame := chest
+			if side == "R" and kind in ["sword_shield", "sword_only"]:
+				# The walk's upright frame: a run's lean would tip the sword into the ground.
+				frame = Basis(Vector3.UP, deg_to_rad(spec.walk.turn))
+			_gait_hold(pose, side, frame, Gait._side_hold(style, side), swing[side])
 	match kind:
 		"bow":
 			_bow_arms(pose, Gear.BW_READY)
@@ -904,13 +980,23 @@ func _apply(pose: Dictionary) -> void:
 		values["rig_elbow" + suffix] = joints[1]
 		values["rig_upper" + suffix] = upper
 		values["rig_fore" + suffix] = fore
-		if kind in ["sword_shield", "sword_only"] and side == "R":
+		if kind == "dual_daggers":
+			# Align the finger curl with the handle, choosing the nearer of its two directions.
+			var rotation := Quaternion.IDENTITY
+			if state == "idle":
+				var grip: Basis = pose["grip_" + side]
+				var along := Vector3.BACK if (fore * Vector3.BACK).dot(grip.y) >= 0. else Vector3.FORWARD
+				var rest := Basis(axis, along, axis.cross(along))
+				rotation = (fore.transposed() * grip * rest.transposed()).get_rotation_quaternion()
+				if rotation.w < 0.:
+					rotation = -rotation
+			values["sword_wrist" if side == "R" else "left_wrist"] = Vector4(rotation.x, rotation.y, rotation.z, rotation.w)
+		elif kind in ["sword_shield", "sword_only", "greatsword"] and side == "R":
 			# Fingers curl along axis around the model's +Z handle. Match the
 			# nearer end of the handle so a trailing sword doesn't invert the wrist.
 			var hand: Basis = pose.grip_R
-			hand = hand * Basis(Vector3.RIGHT, pose.wrist_turn)
 			var rest := Basis(axis, Vector3.BACK, axis.cross(Vector3.BACK))
-			if state == "walk" and pace == 1:
+			if kind != "greatsword" and state == "walk":
 				# Rotate the held model with the palm, limiting bend and roll together.
 				var neutral := fore * rest
 				var angle := neutral.get_rotation_quaternion().angle_to(hand.get_rotation_quaternion())
@@ -932,14 +1018,39 @@ func _apply(pose: Dictionary) -> void:
 		values["rig_thigh" + suffix] = _segment(knee_rest, leg[0] - hip, pose["knee_" + side])
 		values["rig_shin" + suffix] = _segment(ankle_rest - knee_rest, leg[1] - leg[0], pose["knee_" + side])
 		values["rig_foot" + suffix] = Basis(Vector3.UP, pose["turn_" + side])
-	if kind.begins_with("stowed_"):
-		var tip := Gear.HIP_SWORD_TIP.normalized()
-		var at := _pelvis() + Gear.HIP_SWORD_GRIP * _leg_length()
-		at.x = SHEATH_CLEARANCE * body
+	if kind in ["stowed_greatsword", "stowed_bow", "stowed_staff"]:
+		var tip := Gear.GS_BACK_TIP.normalized()
+		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16 * body)
+		if cloaked: back.z -= CLOAK_SHIELD_OUT * body
+		if kind == "stowed_greatsword":
+			back -= tip * .29
+		else:
+			tip = -tip
+		hands.R.transform = pose.chest * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), back)
+	elif kind == "stowed_dual_daggers":
+		for side: String in ["R", "L"]:
+			var at: Vector3 = Gear.DG_BACK_GRIP[side] * _leg_length()
+			at.z = -(.14 + (CLOAK_SHIELD_OUT if cloaked else 0.)) * body - at.z
+			var tip: Vector3 = Gear.DG_BACK_TIP[side].normalized()
+			hands[side].transform = pose.hips * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), _pelvis() + at)
+	elif kind == "stowed_katana":
+		_katana_frames()
+		hands.R.transform = pose.hips * sheath_rest
+	elif kind in ["stowed_sword_only", "stowed_sword_shield"]:
+		var at := _pelvis() + HIP_SWORD_GRIP * _leg_length()
+		at.x = HIP_SWORD_GRIP.x * body
+		at.z = HIP_SWORD_GRIP.z
+		# Shorter legs level the sword, keeping its tip off the ground.
+		var drop := minf(HIP_SWORD_DROP, at.y / HIP_SWORD_LENGTH)
+		var tip := Vector3(0, -drop, -sqrt(1. - drop * drop))
 		hands.R.transform = pose.hips * Transform3D(Basis(tip.cross(Vector3.RIGHT), tip, Vector3.RIGHT), at)
 		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, -.14 * body)
 		back.x = 0.
-		hands.L.transform = pose.chest * Transform3D(Basis(Vector3.UP, PI), back)
+		var lean := Basis.IDENTITY
+		if cloaked:
+			back.z -= CLOAK_SHIELD_OUT * body
+			lean = Basis(Vector3.RIGHT, deg_to_rad(CLOAK_SHIELD_TILT))
+		hands.L.transform = pose.chest * Transform3D(lean * Basis(Vector3.UP, PI), back)
 	for material: ShaderMaterial in materials:
 		for key: String in values:
 			material.set_shader_parameter(key, values[key])

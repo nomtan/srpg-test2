@@ -5,6 +5,7 @@ uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
 uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak
 uniform vec3 cloak_color;
+uniform bool cloak_pressed; // a shield is worn over the cloak
 uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
 uniform bool semi_long;
@@ -29,6 +30,7 @@ uniform vec3 rig_elbow_r;
 uniform mat3 rig_upper_r;
 uniform mat3 rig_fore_r;
 uniform vec4 sword_wrist = vec4(0., 0., 0., 1.);
+uniform vec4 left_wrist = vec4(0., 0., 0., 1.);
 uniform vec3 rig_shoulder_l;
 uniform vec3 rig_elbow_l;
 uniform mat3 rig_upper_l;
@@ -107,6 +109,9 @@ vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
 
 const float GEAR_LIFT = .020;
 const float CLOAK_BASE = .152;
+// Under a shield the cloak lies against the armour: past this depth only a trace of its folds is left.
+const float CLOAK_PRESS = -.145;
+const float CLOAK_FOLDS = .15;
 
 void vertex() {
 	vec3 p = VERTEX;
@@ -120,6 +125,9 @@ void vertex() {
 		// a flat push that leaves it billowing behind the waist.
 		p.z -= min(mix(.117,.001,smoothstep(.49,.63,p.y)),.052+.03*smoothstep(.45,.52,p.y));
 		p.y += GEAR_LIFT;
+		if (cloak_pressed && p.z < CLOAK_PRESS) {
+			p.z = mix(CLOAK_PRESS+(p.z-CLOAK_PRESS)*CLOAK_FOLDS,p.z,smoothstep(.45,.55,p.y));
+		}
 	} else if (part >= 3) {
 		p.y *= 1.055;
 		p.z = p.z*1.12+.008;
@@ -233,10 +241,13 @@ void vertex() {
 				e = rig_elbow_r;
 				u = rig_upper_r;
 				f = rig_fore_r;
+			}
+			vec4 wrist = side < 0. ? sword_wrist : left_wrist;
+			if (wrist.w < 1.) {
 				// Spread wrist rotation along the forearm, before curling reaches the palm.
 				vec3 palm = axis*.270*arms;
 				float weight = smoothstep(.165,.245,dot(l,axis)/arms);
-				vec4 rot = normalize(mix(vec4(0.,0.,0.,1.),sword_wrist,weight));
+				vec4 rot = normalize(mix(vec4(0.,0.,0.,1.),wrist,weight));
 				vec3 offset = l-palm;
 				l += 2.*cross(rot.xyz,cross(rot.xyz,offset)+rot.w*offset);
 				n += 2.*cross(rot.xyz,cross(rot.xyz,n)+rot.w*n);
