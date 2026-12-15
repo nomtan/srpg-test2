@@ -66,6 +66,7 @@ uniform bool beard;
 uniform int style;
 uniform bool gradient_on;
 uniform int outfit;
+uniform vec3 lining; // dark inside the armour at the armpits
 varying vec3 rest;
 
 mat2 turn(float a) {
@@ -511,6 +512,9 @@ void fragment() {
 		vec2 pattern_uv = vec2(.5-rest.x/.478,1.-(y-CLOAK_BASE-GEAR_LIFT)/.522);
 		float gold = texture(cloak_pattern,pattern_uv).a;
 		c = mix(cloak_color,vec3(.99,.73,.36),gold);
+	} else if ((part == 3 || part == 4) && !FRONT_FACING && x > .05 && y < .64) {
+		// The inside of the shells, seen through the armhole of a swinging arm.
+		c = lining;
 	} else if (part == 0) {
 		if (outfit == 3) {
 			// Trim the raised undershirt edges along the flare of the collar.

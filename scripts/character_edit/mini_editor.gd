@@ -3,6 +3,12 @@ extends Node3D
 const BASE := "res://assets/characters/tripo/base/mini_"
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
+const ARMPIT_COLOR := Color("141416")
+# Rings of the armpit lining in the armour's model space: x, centre y, half height, half depth.
+const ARMPIT_RINGS: Array[Vector4] = [
+	Vector4(.050,.490,.062,.038), Vector4(.080,.490,.076,.046), Vector4(.094,.492,.068,.040),
+	Vector4(.112,.500,.048,.034), Vector4(.135,.494,.042,.030), Vector4(.160,.472,.040,.030), Vector4(.185,.456,.036,.030),
+]
 var pivot := Node3D.new()
 var camera := Camera3D.new()
 var models: Array[MeshInstance3D] = []
@@ -84,6 +90,7 @@ func _ready() -> void:
 	scarf.mesh = collar
 	_attach(scarf,2,null)
 	_load_gear("armor",armor)
+	_line_armpits()
 	_load_gear("cloak",cloak)
 	_ui()
 	get_viewport().size_changed.connect(_layout)
@@ -117,11 +124,39 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		pieces.append(item)
 	scene.free()
 
+# The breastplate and sleeves are separate open shells, so a swinging arm opens a gap between them.
+# Run a black tube from inside the chest into each sleeve, posed as part of the sleeve.
+func _line_armpits() -> void:
+	const SIDES := 20
+	var swatch := Image.create(1,1,false,Image.FORMAT_RGB8)
+	swatch.fill(ARMPIT_COLOR)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: float in [-1.,1.]:
+		var first := 0 if side < 0. else ARMPIT_RINGS.size()*SIDES
+		for ring in ARMPIT_RINGS:
+			for i in SIDES:
+				var angle := TAU*i/SIDES*side
+				st.set_uv(Vector2(.5,.5))
+				st.add_vertex(Vector3(side*ring.x,ring.y+ring.z*cos(angle),ring.w*sin(angle)))
+		for r in ARMPIT_RINGS.size()-1:
+			for i in SIDES:
+				var a := first+r*SIDES+i
+				var b := first+r*SIDES+(i+1)%SIDES
+				for index in [a,a+SIDES,b,b,a+SIDES,b+SIDES]:
+					st.add_index(index)
+	st.generate_normals()
+	var item := MeshInstance3D.new()
+	item.mesh = st.commit()
+	_attach(item,4,ImageTexture.create_from_image(swatch))
+	armor.append(item)
+
 func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	mat.set_shader_parameter("part",part)
 	mat.set_shader_parameter("atlas",texture)
+	mat.set_shader_parameter("lining",Vector3(ARMPIT_COLOR.r,ARMPIT_COLOR.g,ARMPIT_COLOR.b))
 	if part == 7:
 		mat.set_shader_parameter("cloak_pattern",preload("res://scripts/character_edit/cloak_0001.svg"))
 	if part == 0:
