@@ -96,7 +96,7 @@ const HAIR_ADJUSTS := [["hair_height", "上下"], ["hair_depth", "前後"], ["ha
 const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・悪魔）"]]
 
 const WARDROBE := {
-	"weapon": {"":"なし","sword_shield":"片手剣+盾","greatsword":"両手剣","greataxe":"両手斧",
+	"weapon": {"":"なし","sword_only":"片手剣(盾なし)","sword_shield":"片手剣+盾","greatsword":"両手剣","greataxe":"両手斧",
 		"dual_daggers":"短剣","katana":"刀","bow":"弓","staff":"杖"},
 	"outfit": {"": "インナー", "ranger": "旅団の戦装束"},
 	"gear": {"": "なし", "sentinel": "衛士の鎧", "order":"白銀騎士の鎧"},
@@ -108,6 +108,7 @@ const WARDROBE := {
 const OLD_WEAPONS := {"sword":"sword_shield","dual":"dual_daggers"}
 ## Attack buttons per loadout: [label, the SwordCombat field naming the clip].
 const ATTACKS := {
+	"sword_only": [["横薙ぎ","slash_clip"],["上段斬り","overhead_clip"]],
 	"sword_shield": [["横薙ぎ","slash_clip"],["上段斬り","overhead_clip"],["蒼炎三段","skill_clip"],["防御","guard_clip"]],
 	"greatsword": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["防御","guard_clip"]],
 	"greataxe": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["防御","guard_clip"]],
@@ -137,10 +138,14 @@ var camera_lift := 0.0
 var combat_view := 0.0
 ## Apparent width in standing heights, and minimum vertical framing for raised props.
 const PROP_FRAME := {
+	"sword_only": Vector3(0.94,1.35,1.19),
 	"sword_shield": Vector3(0.94,1.35,1.19), "greatsword": Vector3(0.99,1.50,1.44), "greataxe": Vector3(0.99,1.50,1.44),
 	"dual_daggers": Vector3(0.99,1.32,1.15), "katana": Vector3(0.99,1.42,1.30), "bow": Vector3(0.94,1.30,1.20),
 	"staff": Vector3(0.78,1.16,1.32)
 }
+var sheathe_button := CheckButton.new()
+var sheathed := false
+var combat_sheathed := false
 var wardrobe := START_SET.duplicate()
 var wardrobe_buttons := {}
 var character: Node3D
@@ -237,7 +242,7 @@ func _process(delta: float) -> void:
 		var minimum := 1.18 if wardrobe.weapon in ["greatsword","greataxe"] else 1.0
 		margin = maxf(lerpf(minimum,bounds.z,0.85 if attacking else 0.26),reach*view.y/(1.24*maxf(1,gap)))
 	# Give the raised hand headroom and show the floor under horizontal arcs.
-	var armed: bool = wardrobe.weapon != "" and (attacking or current_clip == "idle")
+	var armed: bool = not sheathed and wardrobe.weapon != "" and (attacking or current_clip == "idle")
 	var response := 1.0-exp(-delta*9.0)
 	combat_view = lerpf(combat_view,1.0 if armed else 0.0,response)
 	camera_margin = lerpf(camera_margin,margin,response)
@@ -270,7 +275,7 @@ func recipe() -> Dictionary:
 	face["ear_type"] = character.ear_type
 	# -1: the face's own length (not set), so a recipe follows the face it is put on.
 	face["lash_length"] = snappedf(character.lash_length, 0.01) if character.lash_length >= 0.0 else -1.0
-	return {"wardrobe": wardrobe.duplicate(), "profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
+	return {"sheathed": sheathed, "wardrobe": wardrobe.duplicate(), "profile": str(_base_entry(base)[2]), "base": base, "sex": sex, "body": character.body_id, "head": character.head_id,
 		"head_ratio": snappedf(character.current_ratio(), 0.01), "height_scale": snappedf(character.height_scale, 0.001),
 		"shapes": shapes, "neck_thin": snappedf(character.neck_thin, 0.01), "neck_length": snappedf(character.neck_length, 0.01), "skin_color": skin_color_text(), "face": face,
 		"hair": character.hair_id, "hair_color": hair_color_text(), "hair_gradient": hair_gradient_text(),
@@ -339,6 +344,7 @@ func skin_color_text() -> String:
 
 
 func apply_recipe(data: Dictionary) -> void:
+	sheathed = data.get("sheathed", false) == true
 	if data.has("sex") or data.has("base"): _swap_body(str(data.get("sex", sex)), str(data.get("base", base)))
 	if data.get("wardrobe") is Dictionary:
 		for slot in WARDROBE:
@@ -661,7 +667,7 @@ func play_attack(index: int) -> void:
 
 func _attack_clip(index: int) -> String:
 	var entries: Array = ATTACKS.get(wardrobe.weapon, [])
-	if combat == null or index >= entries.size(): return ""
+	if combat == null or combat.stowed or index >= entries.size(): return ""
 	return str(combat.get(entries[index][1]))
 
 
@@ -690,12 +696,13 @@ func _impact_pulse() -> float:
 ## modifiers on the rig, so another loadout goes on a fresh character (the recipe carried over).
 func _arm_character() -> void:
 	var loadout: String = wardrobe.weapon
-	if combat_owner == character and combat_loadout == loadout: return
+	if combat_owner == character and combat_loadout == loadout and combat_sheathed == sheathed: return
 	if combat_owner == character and not combat_loadout.is_empty():
 		_rebuild_character()
 		return
 	combat_owner = character
 	combat_loadout = loadout
+	combat_sheathed = sheathed
 	combat = null
 	combat_nodes.clear()
 	action = ""
@@ -705,12 +712,13 @@ func _arm_character() -> void:
 	var skeleton: Skeleton3D = character.skeleton
 	var before: Array[Node] = skeleton.get_children() + character.get_children()
 	character.set_meta("loadout", loadout)
+	character.set_meta("sheathed", sheathed)
 	var equipment := SwordCombat.new()
 	if not equipment.install(character, character.animation_player): return
 	combat = equipment
 	for node: Node in skeleton.get_children() + character.get_children():
 		if node not in before: combat_nodes.append(node)
-	character.held = loadout
+	character.held = "" if equipment.stowed else loadout
 	character.animation_player.animation_finished.connect(_on_clip_finished)
 	_show_weapon(current_clip != "t_pose")
 	character.play_animation(_clip(current_clip))
@@ -903,6 +911,11 @@ func _build_ui() -> void:
 		if not _syncing: _equip("cape_color","#" + color.to_html(false)))
 	custom_dye.add_child(cape_picker)
 	attack_heading = _heading("")
+	sheathe_button.text = "納刀"
+	sheathe_button.toggled.connect(func(value: bool) -> void:
+		sheathed = value
+		_refresh())
+	weapons.add_child(sheathe_button)
 	weapons.add_child(attack_heading)
 	var skills := GridContainer.new()
 	skills.columns = 2
@@ -1318,13 +1331,17 @@ func _equip(slot: String, item: String) -> void:
 
 
 func _refresh() -> void:
+	sheathe_button.visible = wardrobe.weapon in SwordCombat.SHEATHABLE
+	sheathed = sheathed and sheathe_button.visible
+	sheathe_button.set_pressed_no_signal(sheathed)
 	_arm_character()
+	attack_heading.visible = not sheathed
 	attack_heading.text = "攻撃をプレビュー" if wardrobe.weapon else "武器を選択してください"
 	var entries: Array = ATTACKS.get(wardrobe.weapon, [])
 	for i in attack_buttons.size():
 		attack_buttons[i].text = entries[i][0] if i < entries.size() else ["攻撃 Ⅰ","攻撃 Ⅱ"][i] if i < 2 else ""
 		attack_buttons[i].disabled = _attack_clip(i).is_empty()
-		attack_buttons[i].visible = i < maxi(entries.size(), 2)
+		attack_buttons[i].visible = not sheathed and i < maxi(entries.size(), 2)
 	character.dress(wardrobe.outfit, wardrobe.gear, Color.html(wardrobe.dye),wardrobe.cape,Color.html(wardrobe.cape_color))
 	_syncing = true
 	if "#" + cape_picker.color.to_html(false) != wardrobe.cape_color:

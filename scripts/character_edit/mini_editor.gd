@@ -33,6 +33,8 @@ var dragging := false
 var pitch := 0.0
 const Reference := preload("res://scripts/character_edit/character_edit_screen.gd")
 var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
+var sheathe_button := CheckButton.new()
+var weapon_index := 0
 var actions := GridContainer.new()
 
 func _ready() -> void:
@@ -176,6 +178,11 @@ func _change(key: String, value: Variant) -> void:
 				button.queue_free()
 			var id: String = Reference.WARDROBE.weapon.keys()[value]
 			combat.materials = materials
+			weapon_index = value
+			sheathe_button.visible = id in ["sword_only", "sword_shield"]
+			if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
+			if sheathe_button.button_pressed:
+				id = "stowed_" + id
 			combat.equip(id)
 			for entry in Reference.ATTACKS.get(id,[]):
 				var button := Button.new()
@@ -350,6 +357,10 @@ func _ui() -> void:
 	_color("マントの色","cloak_color","315db0")
 	_category("武器・攻撃プレビュー")
 	_pick("武器","weapon",Reference.WARDROBE.weapon.values())
+	sheathe_button.text = "納刀"
+	sheathe_button.hide()
+	sheathe_button.toggled.connect(func(_on: bool) -> void: _change("weapon", weapon_index))
+	column.add_child(sheathe_button)
 	actions.columns = 2
 	column.add_child(actions)
 	layer.add_child(controls)

@@ -19,6 +19,7 @@ uniform float pace;
 // moved joints. rig_legs blends the legs from the stride to the posed feet.
 uniform bool rigged;
 uniform bool grip_left;
+uniform bool grip_right = true;
 uniform float rig_legs;
 uniform mat4 rig_hips;
 uniform mat4 rig_chest;
@@ -27,6 +28,7 @@ uniform vec3 rig_shoulder_r;
 uniform vec3 rig_elbow_r;
 uniform mat3 rig_upper_r;
 uniform mat3 rig_fore_r;
+uniform vec4 sword_wrist = vec4(0., 0., 0., 1.);
 uniform vec3 rig_shoulder_l;
 uniform vec3 rig_elbow_l;
 uniform mat3 rig_upper_l;
@@ -206,7 +208,7 @@ void vertex() {
 			// Upper arm from the shoulder, forearm and hand from the elbow (mini_combat.gd: UPPER, FORE).
 			vec3 axis = normalize(vec3(side,-1.,0.));
 			vec3 l = (q-vec3(side*.111*build,.60+extra,.012))*arms;
-			if (side < 0. || grip_left) {
+			if (side < 0. ? grip_right : grip_left) {
 				// Bend the four fingers around the palm centre, leaving the opposing thumb in place.
 				vec3 back = vec3(-axis.y*side,axis.x*side,0.);
 				float along = dot(l,axis)/arms;
@@ -231,6 +233,13 @@ void vertex() {
 				e = rig_elbow_r;
 				u = rig_upper_r;
 				f = rig_fore_r;
+				// Spread wrist rotation along the forearm, before curling reaches the palm.
+				vec3 palm = axis*.270*arms;
+				float weight = smoothstep(.165,.245,dot(l,axis)/arms);
+				vec4 rot = normalize(mix(vec4(0.,0.,0.,1.),sword_wrist,weight));
+				vec3 offset = l-palm;
+				l += 2.*cross(rot.xyz,cross(rot.xyz,offset)+rot.w*offset);
+				n += 2.*cross(rot.xyz,cross(rot.xyz,n)+rot.w*n);
 			}
 			r = mix(r,mix(s+u*l,e+f*(l-axis*.135*arms),fore_w),arm);
 			rn = mix(rn,mix(u*n,f*n,fore_w),arm);

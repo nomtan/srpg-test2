@@ -59,7 +59,7 @@ func _install_t_pose() -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	var grip := "" if held.is_empty() or animation_player.current_animation == "t_pose" else ("staff" if held == "staff" else "dual")
+	var grip := "" if held.is_empty() or animation_player.current_animation == "t_pose" else (held if held in ["staff", "sword_only"] else "dual")
 	hands.pose(animation_player != null and animation_player.current_animation == "run", delta, grip)
 
 

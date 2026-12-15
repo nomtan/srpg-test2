@@ -19,7 +19,7 @@ const STANCE_SAMPLES := 24
 # Weapon holds: "wrist" offset from the shoulder in arm lengths, in the chest's (turning, leaning) frame, plus "swing"
 # times the arm's swing (+1 fully forward, -1 back); "elbow" is the bend direction in the same frame. "aim" (plus
 # "aim_swing" times the swing) is the blade's direction for the sword and the face's direction for the shield.
-const WALK_SWORD := {"wrist": Vector3(-.2,-.84,.14), "swing": Vector3(0,.06,.26), "elbow": Vector3(-.6,-.2,-1),
+const WALK_SWORD := {"limit_wrist": true, "wrist": Vector3(-.2,-.84,.14), "swing": Vector3(0,.06,.26), "elbow": Vector3(-.6,-.2,-1),
 	"aim": Vector3(-.65,-.5,.75), "aim_swing": Vector3(0,.15,.1)}
 const WALK_SHIELD := {"wrist": Vector3(.04,-.8,.38), "swing": Vector3(0,.02,.06), "elbow": Vector3(1,-.5,-.2),
 	"aim": Vector3(.65,0,1)}
@@ -103,7 +103,7 @@ var arm_length := 1.0
 ## transforms, for the attack clips to start and end in; {} when the Body lacks the bones or an idle.
 ## walk_swing scales the sword arm's swing in the walk (the model's "sword_walk_swing" meta; 1 keeps WALK_SWORD), and
 ## walk_wrist moves its wrist (arm lengths, chest frame; the "sword_walk_wrist" meta), e.g. out to clear the hips.
-static func install_armed(player: AnimationPlayer, target: Skeleton3D, sword_grip: Basis, shield_grip: Basis, walk_swing := 1.0, walk_wrist := Vector3.ZERO) -> Dictionary:
+static func install_armed(player: AnimationPlayer, target: Skeleton3D, sword_grip: Basis, shield_grip: Basis, walk_swing := 1.0, walk_wrist := Vector3.ZERO, with_shield := true) -> Dictionary:
 	var builder := new()
 	if not builder.setup(player, target): return {}
 	builder._sword_grip = sword_grip
@@ -116,10 +116,16 @@ static func install_armed(player: AnimationPlayer, target: Skeleton3D, sword_gri
 		var sword := WALK_SWORD.merged({"wrist": WALK_SWORD.wrist + walk_wrist, "swing": WALK_SWORD.swing * walk_swing,
 			"aim_swing": WALK_SWORD.aim_swing * walk_swing}, true)
 		walk_style = ARMED_WALK_STYLE.merged({"sword": sword}, true)
+	var run_style := ARMED_RUN_STYLE
+	if not with_shield:
+		var free_hand := {"L": {"free": true}}
+		builder._stance_spec = STANCE.merged(free_hand)
+		walk_style = walk_style.merged(free_hand)
+		run_style = run_style.merged(free_hand)
 	var library := AnimationLibrary.new()
 	library.add_animation("idle", builder._make_stance())
 	library.add_animation("walk", builder._make_cycle(WALK_STYLE.merged(walk_style, true)))
-	library.add_animation("run", builder._make_cycle(RUN_STYLE.merged(ARMED_RUN_STYLE, true)))
+	library.add_animation("run", builder._make_cycle(RUN_STYLE.merged(run_style, true)))
 	if player.has_animation_library(ARMED_LIBRARY): player.remove_animation_library(ARMED_LIBRARY)
 	player.add_animation_library(ARMED_LIBRARY, library)
 	return builder._stance(0.0)
@@ -225,7 +231,11 @@ func _hold(pose: Dictionary, side: String, chest: Basis, hold: Dictionary, swing
 	elif side == "R":
 		# The fingers carry on along the forearm, turned square to the blade (as SwordCombat._hold).
 		var fingers := wrist - elbow
-		fingers = (fingers - aim * aim.dot(fingers)).normalized()
+		if hold.get("limit_wrist", false):
+			# Let the blade follow the forearm through the stride.
+			var square := aim.slide(fingers.normalized()).normalized()
+			aim = square.slerp(aim, minf(1.0, deg_to_rad(12.0) / maxf(square.angle_to(aim), 0.001)))
+		fingers = fingers.slide(aim).normalized()
 		hand.basis = Basis(fingers, aim, fingers.cross(aim)) * _sword_grip.inverse()
 	else:
 		# The shield stands upright, its face along the aim.

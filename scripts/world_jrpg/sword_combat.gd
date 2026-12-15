@@ -63,7 +63,7 @@ const FIST_WEIGHT := 0.6
 # Loadouts that can be sheathed (the model's "sheathed" meta): worn with no clips, moving as bare hands. The sword and
 # shield wear the shield on the back and the sword at the left hip, the daggers cross at the small of the back
 # (DG_BACK_*), the greatsword and greataxe hang across the back (GS_BACK_*, GA_BACK_*).
-const SHEATHABLE := ["sword_shield", "dual_daggers", "greatsword", "greataxe"]
+const SHEATHABLE := ["sword_shield", "sword_only", "dual_daggers", "greatsword", "greataxe"]
 # Sheathed shield on the back, from the middle of the back surface at chest height, in character axes
 # (+Z forward, -X right) leaned back along the surface. The shield hangs face out, its grip point BACK_SHIELD_DROP below
 # and BACK_SHIELD_OUT behind.
@@ -696,11 +696,12 @@ func install(model: Node3D, player: AnimationPlayer) -> bool:
 				_stow_on_back()
 				return true
 			_attach_sword()
-			_attach_shield()
-			has_shield = true
-			guard_clip = GUARD
+			has_shield = loadout != "sword_only"
+			if has_shield:
+				_attach_shield()
+				guard_clip = GUARD
 			var shield_grip: Basis = (_idle_global[rig["hand.L"]] as Transform3D).basis.inverse() * _shield_rest
-			rest_pose = SwordGait.install_armed(player, skeleton, grip.basis, shield_grip, float(model.get_meta("sword_walk_swing", 1.0)), model.get_meta("sword_walk_wrist", Vector3.ZERO))
+			rest_pose = SwordGait.install_armed(player, skeleton, grip.basis, shield_grip, float(model.get_meta("sword_walk_swing", 1.0)), model.get_meta("sword_walk_wrist", Vector3.ZERO), has_shield)
 			if not rest_pose.is_empty():
 				idle_clip = SwordGait.STANCE_CLIP
 				walk_clip = SwordGait.ARMED_WALK
@@ -1164,6 +1165,12 @@ func _stow_daggers() -> void:
 ## Sheathed shield on the back (see BACK_*), hung from the chest, and sword at the left hip (see HIP_SWORD_*).
 func _stow_on_back() -> void:
 	stowed = true
+	if loadout != "sword_only":
+		_stow_shield()
+	_stow_sword()
+
+
+func _stow_shield() -> void:
 	# The BACK_* offsets are in the back frame.
 	var frame := _back_frame()
 	var out := Vector3.FORWARD
@@ -1180,6 +1187,9 @@ func _stow_on_back() -> void:
 	shield.scale = Vector3.ONE * SHIELD_SCALE
 	shield.position = -SHIELD_GRIP * SHIELD_SCALE
 	shield_grip.add_child(shield)
+
+
+func _stow_sword() -> void:
 	# The sword hangs from the pelvis so it follows the hips rather than the chest.
 	var hip_bone: String = legs.hips if not legs.is_empty() else rig["spine"]
 	var hip_socket := BoneAttachment3D.new()
