@@ -359,8 +359,40 @@ float lid_height(float u) {
 	return .22+.09*u;
 }
 
+float lid_bottom(float u) {
+	return (shape==7 ? -.48 : (shape==1 || shape==3 ? -.79 : -.58))+.25*u*u+1.65*pow(abs(u),6.);
+}
+
+float lid_closed(float u) {
+	return -.36+.20*u*u;
+}
+
+float fox_arc(float u) {
+	return .10+.10*u-.25*u*u;
+}
+
 float eye_fill(float distance_to_edge, float aa) {
 	return 1.-smoothstep(-aa,aa,distance_to_edge);
+}
+
+// Reuse the painted iris of the normal eye, so a new lid shape only changes how much of it shows.
+vec3 standard_iris(vec2 p, float white, float aa) {
+	float size = 1.;
+	vec2 middle = vec2(-.125,-.033);
+	if (shape==1 || shape==3) {
+		size = 1.15; // fill the taller opening
+		middle.y = -.06;
+	}
+	// Pixels in mini_eyes.png (1024x384); one half-width of the opening is 152 px.
+	vec2 px = vec2(235.,205.)-152.*(p-middle)/size;
+	float t = clamp((px.y-116.)/178.,0.,1.);
+	float edge = max(abs(px.x-232.-12.*t)-80.+22.*pow(t,6.),px.y-293.);
+	// The painted lid covers the top of the iris: continue the first clear row upwards.
+	px.y = max(px.y,118.+.4*max(px.x-245.,0.));
+	vec3 paint = texture(eyes,px/vec2(1024.,384.)).rgb;
+	float tint = (1.-smoothstep(.67,.84,paint.r))*(1.-smoothstep(.0,.07,paint.r-paint.b));
+	vec3 fill = mix(vec3(paint.r),paint*eye/vec3(.549,.533,.580),tint);
+	return mix(vec3(white),fill,eye_fill(edge,aa*152./size));
 }
 
 vec3 styled_eye(vec2 q, float opening, float shut) {
@@ -370,18 +402,17 @@ vec3 styled_eye(vec2 q, float opening, float shut) {
 	float extent = eye_fill(abs(u)-1.,aa);
 	if (shape==6) {
 		// Smiling fox lids stay closed, including during a blink.
-		float arc = .10+.10*u-.25*u*u;
+		float arc = fox_arc(u);
 		float thick = .17*(1.-pow(abs(u),4.));
 		float band = eye_fill(abs(pos.y-arc)-thick,aa)*extent;
 		vec3 ink = mix(liner_color,vec3(.54,.40,.37),.53*eye_fill(length(vec2(u+.19,3.*(pos.y-arc)))-.16,aa));
 		return mix(skin,ink,band);
 	}
-	float closed = -.36+.20*u*u;
+	float closed = lid_closed(u);
 	float v = (pos.y-mix(closed,0.,min(opening,1.)))/max(.04,opening);
 	float top = lid_height(u);
 	bool eerie = shape==7;
-	float bottom = (eerie ? -.48 : (shape==1 || shape==3 ? -.79 : -.58))
-		+ .25*u*u+1.65*pow(abs(u),6.);
+	float bottom = lid_bottom(u);
 	float width = (.13+.06*u)*smoothstep(-1.1,-.74,u);
 	float depth = clamp((top-v)/.60,0.,1.);
 	float aperture = max(max(v-top,bottom-v),abs(u)-.87+.17*depth);
@@ -394,18 +425,13 @@ vec3 styled_eye(vec2 q, float opening, float shut) {
 	vec3 detail;
 	if (eye_type>=2) {
 		detail = patterned_eye(vec2(p.x,-p.y),white,mask,1.-r);
-	} else {
+	} else if (eerie) {
+		// The eerie eye keeps its own plain, pupil-less iris.
 		vec3 fill = eye*mix(.38,1.48,smoothstep(-.55,.82,-p.y));
-		if (!eerie) {
-			float pupil = shape==3 ? abs(p.x)-.21*(1.-p.y*p.y*2.6) : length(p*vec2(1.,.79))-.30;
-			fill = mix(fill,eye*.27,eye_fill(pupil,aa));
-			float glow = eye_fill(length((p+vec2(0.,.69))*vec2(.66,1.))-.23,.10);
-			fill = mix(fill,vec3(1.),.38*glow);
-			float shine = min(length(p-vec2(.46,.42))-.20,length(p+vec2(.68,.49))-.096);
-			fill = mix(fill,vec3(1.),eye_fill(shine,aa));
-		}
 		fill = mix(fill,eye*.32,smoothstep(.86,.97,r));
 		detail = mix(vec3(white),fill,mask);
+	} else {
+		detail = standard_iris(vec2(u,v),white,aa);
 	}
 	vec3 paint = mix(skin,detail,eye_fill(aperture,aa));
 	float lid = abs(v-top-width*.48)-width*.58;
@@ -414,19 +440,28 @@ vec3 styled_eye(vec2 q, float opening, float shut) {
 	paint = mix(paint,liner_color,extent*eye_fill(lid,aa));
 	float fold = abs(v-top-.30)-.022;
 	paint = mix(paint,liner_color,.48*eye_fill(max(fold,abs(u+.57)-.36),aa));
-	float lashes = 0.;
+	if (eerie) paint = mix(paint,liner_color,.76*eye_fill(max(abs(v-bottom)-.045,abs(u)-.71),aa));
+	return mix(paint,mix(skin,liner_color,extent*eye_fill(abs(pos.y-closed)-.052,aa)),shut);
+}
+
+// Same lash sizes as the normal eye, rooted on the lids of the selected shape.
+float styled_lashes(vec2 q, float opening, float shut) {
+	const vec2 middle = vec2(.074,.766);
+	float strokes = 0.;
 	for (int i=0;i<3;i++) {
 		float k = float(i);
-		float a = .57+.12*k;
-		lashes = max(lashes,stroke(vec2(u,v),vec2(a,lid_height(a)+.11),vec2(.40,.24)*lash,.036));
-		if (eerie) {
-			float b = .05+.31*k;
-			lashes = max(lashes,stroke(vec2(u,v),vec2(b,-.48+.25*b*b+1.65*pow(b,6.)),vec2(.17*b,-.20),.045));
+		float a = .34+.26*k;
+		float root = shape==6 ? fox_arc(a)+.06
+			: mix(lid_closed(a),0.,min(opening,1.))+opening*(lid_height(a)+.07);
+		strokes = max(strokes,stroke(q,middle+.038*vec2(a,root),vec2(.011+.002*k,.016)*lash,.0026));
+		if (shape!=6) {
+			float b = shape==7 ? .05+.31*k : .03+.21*k;
+			root = mix(lid_closed(b),0.,min(opening,1.))+opening*lid_bottom(b);
+			vec2 d = shape==7 ? vec2(.012*b,-.014) : vec2(.005,-.009);
+			strokes = max(strokes,stroke(q,middle+.038*vec2(b,root),d*lash,.0015)*(1.-shut));
 		}
 	}
-	if (eerie) paint = mix(paint,liner_color,.76*eye_fill(max(abs(v-bottom)-.045,abs(u)-.71),aa));
-	paint = mix(paint,lash_color,lashes);
-	return mix(paint,mix(skin,liner_color,extent*eye_fill(abs(pos.y-closed)-.052,aa)),shut);
+	return strokes*smoothstep(0.,.12,lash);
 }
 
 void fragment() {
@@ -474,7 +509,8 @@ void fragment() {
 				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,-.023,.18));
 				NORMAL = normalize(mix(NORMAL,soft_normal,mix(.65,1.,shut)*lid_area));
 				if (shape!=0) {
-					c = mix(face,styled_eye(q,opening,shut),edge);
+					float strokes = styled_lashes(q,opening,shut);
+					c = mix(face,mix(styled_eye(q,opening,shut),lash_color,strokes),max(edge,strokes));
 				} else {
 					float sample_y = .766+(q.y-center)/max(.01,opening);
 					vec3 paint = texture(eyes,vec2(.5-x/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
