@@ -349,6 +349,86 @@ vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
 	return mix(sclera,mix(fill,vec3(1.),shine),iris_mask);
 }
 
+// Local x runs from the nose (-1) to the temple (+1). Heights are in half-widths.
+float lid_height(float u) {
+	if (shape==1) return .68-.44*u*u;
+	if (shape==2) return .39+.31*u-.17*u*u;
+	if (shape==3) return .60+.20*u-.27*u*u;
+	if (shape==4) return .45-.26*u*u;
+	if (shape==5) return .41-.23*u-.21*u*u;
+	return .22+.09*u;
+}
+
+float eye_fill(float distance_to_edge, float aa) {
+	return 1.-smoothstep(-aa,aa,distance_to_edge);
+}
+
+vec3 styled_eye(vec2 q, float opening, float shut) {
+	vec2 pos = (q-vec2(.074,.766))/.038;
+	float u = pos.x;
+	float aa = clamp(fwidth(pos.y)*.55,.012,.11);
+	float extent = eye_fill(abs(u)-1.,aa);
+	if (shape==6) {
+		// Smiling fox lids stay closed, including during a blink.
+		float arc = .10+.10*u-.25*u*u;
+		float thick = .17*(1.-pow(abs(u),4.));
+		float band = eye_fill(abs(pos.y-arc)-thick,aa)*extent;
+		vec3 ink = mix(liner_color,vec3(.54,.40,.37),.53*eye_fill(length(vec2(u+.19,3.*(pos.y-arc)))-.16,aa));
+		return mix(skin,ink,band);
+	}
+	float closed = -.36+.20*u*u;
+	float v = (pos.y-mix(closed,0.,min(opening,1.)))/max(.04,opening);
+	float top = lid_height(u);
+	bool eerie = shape==7;
+	float bottom = (eerie ? -.48 : (shape==1 || shape==3 ? -.79 : -.58))
+		+ .25*u*u+1.65*pow(abs(u),6.);
+	float width = (.13+.06*u)*smoothstep(-1.1,-.74,u);
+	float depth = clamp((top-v)/.60,0.,1.);
+	float aperture = max(max(v-top,bottom-v),abs(u)-.87+.17*depth);
+	float white = mix(.76,.99,smoothstep(.05,.37,top-v));
+	vec2 radius = vec2(.57,shape==1 || shape==3 ? .81 : .69);
+	vec2 p = (vec2(u,v)+vec2(.14,.06))/radius;
+	if (eerie) p = (vec2(u,v)-vec2(-.14,.24))/.45;
+	float r = length(p);
+	float mask = eye_fill(r-1.,aa*2.);
+	vec3 detail;
+	if (eye_type>=2) {
+		detail = patterned_eye(vec2(p.x,-p.y),white,mask,1.-r);
+	} else {
+		vec3 fill = eye*mix(.38,1.48,smoothstep(-.55,.82,-p.y));
+		if (!eerie) {
+			float pupil = shape==3 ? abs(p.x)-.21*(1.-p.y*p.y*2.6) : length(p*vec2(1.,.79))-.30;
+			fill = mix(fill,eye*.27,eye_fill(pupil,aa));
+			float glow = eye_fill(length((p+vec2(0.,.69))*vec2(.66,1.))-.23,.10);
+			fill = mix(fill,vec3(1.),.38*glow);
+			float shine = min(length(p-vec2(.46,.42))-.20,length(p+vec2(.68,.49))-.096);
+			fill = mix(fill,vec3(1.),eye_fill(shine,aa));
+		}
+		fill = mix(fill,eye*.32,smoothstep(.86,.97,r));
+		detail = mix(vec3(white),fill,mask);
+	}
+	vec3 paint = mix(skin,detail,eye_fill(aperture,aa));
+	float lid = abs(v-top-width*.48)-width*.58;
+	float wing = abs(u-.87+.17*depth)-.13*(1.-depth);
+	lid = min(lid,max(wing,max(v-top,top-v-.60)));
+	paint = mix(paint,liner_color,extent*eye_fill(lid,aa));
+	float fold = abs(v-top-.30)-.022;
+	paint = mix(paint,liner_color,.48*eye_fill(max(fold,abs(u+.57)-.36),aa));
+	float lashes = 0.;
+	for (int i=0;i<3;i++) {
+		float k = float(i);
+		float a = .57+.12*k;
+		lashes = max(lashes,stroke(vec2(u,v),vec2(a,lid_height(a)+.11),vec2(.40,.24)*lash,.036));
+		if (eerie) {
+			float b = .05+.31*k;
+			lashes = max(lashes,stroke(vec2(u,v),vec2(b,-.48+.25*b*b+1.65*pow(b,6.)),vec2(.17*b,-.20),.045));
+		}
+	}
+	if (eerie) paint = mix(paint,liner_color,.76*eye_fill(max(abs(v-bottom)-.045,abs(u)-.71),aa));
+	paint = mix(paint,lash_color,lashes);
+	return mix(paint,mix(skin,liner_color,extent*eye_fill(abs(pos.y-closed)-.052,aa)),shut);
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
@@ -381,8 +461,6 @@ void fragment() {
 				float edge = smoothstep(.0,.016,min(.128-x,min(e.y-.709,.816-e.y)))
 					*smoothstep(.006,.038,x);
 				float local = x-.067;
-				if (shape==1) e.y=.767+(e.y-.767)*.89;
-				if (shape==2) e.y-=local*.22;
 				// Mirror one contour and keep lashes in the same coordinates as the lids.
 				float opening = (1.-blink)*(eye_size<.4 ? eye_size/.4 : 1.+.45*(eye_size-.4));
 				if (eye_type==1) opening = 0.;
@@ -390,49 +468,53 @@ void fragment() {
 				float closed = .752+5.*local*local;
 				float center = mix(closed,.766,min(opening,1.));
 				vec2 q = vec2(x,e.y);
-				float sample_y = .766+(q.y-center)/max(.01,opening);
-				vec3 paint = texture(eyes,vec2(.5-x/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
-				float visible_eye = smoothstep(.730,.741,sample_y)*(1.-smoothstep(.799,.805,sample_y));
-				// Separate the dark warm lid, cool iris and neutral whites before tinting.
-				float liner = (1.-smoothstep(.43,.68,paint.r))*smoothstep(.015,.105,paint.r-paint.b);
-				float iris = (1.-smoothstep(.67,.84,paint.r))*(1.-smoothstep(.0,.07,paint.r-paint.b));
-				float white = smoothstep(.58,.74,paint.r)*(1.-smoothstep(.07,.115,paint.g-paint.b))
-					*(1.-smoothstep(.16,.25,paint.r-paint.b));
-				float coverage = visible_eye*smoothstep(0.,.08,opening);
 				float lid_area = smoothstep(.030,.050,x)*(1.-smoothstep(.102,.123,x))
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
 				vec3 lid_skin = skin;
 				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,-.023,.18));
 				NORMAL = normalize(mix(NORMAL,soft_normal,mix(.65,1.,shut)*lid_area));
-				vec3 detail = mix(lid_skin,vec3(paint.r),white);
-				detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
-				if (eye_type>=2) {
-					vec2 p = vec2((.069-x)/.021,(.766-sample_y)/.026);
-					// The two painted glints read as white inside the standard iris.
-					// Cover only those interior spots so each pattern can add its own shine.
-					float glints = min(length(p-vec2(-.71,-.38)),length(p-vec2(.66,-.39)));
-					float iris_mask = max(iris,1.-smoothstep(.11,.22,glints));
-					vec3 pattern = patterned_eye(p,mix(.78,.99,smoothstep(-.9,.15,p.y)),iris_mask,paint.r);
-					// Include antialiased iris edges and the shaded whites below the lid.
-					float interior = 1.-smoothstep(.06,.115,paint.g-paint.b);
-					detail = mix(detail,pattern,max(interior,max(white,iris)));
+				if (shape!=0) {
+					c = mix(face,styled_eye(q,opening,shut),edge);
+				} else {
+					float sample_y = .766+(q.y-center)/max(.01,opening);
+					vec3 paint = texture(eyes,vec2(.5-x/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
+					float visible_eye = smoothstep(.730,.741,sample_y)*(1.-smoothstep(.799,.805,sample_y));
+					// Separate the dark warm lid, cool iris and neutral whites before tinting.
+					float liner = (1.-smoothstep(.43,.68,paint.r))*smoothstep(.015,.105,paint.r-paint.b);
+					float iris = (1.-smoothstep(.67,.84,paint.r))*(1.-smoothstep(.0,.07,paint.r-paint.b));
+					float white = smoothstep(.58,.74,paint.r)*(1.-smoothstep(.07,.115,paint.g-paint.b))
+						*(1.-smoothstep(.16,.25,paint.r-paint.b));
+					float coverage = visible_eye*smoothstep(0.,.08,opening);
+					vec3 detail = mix(lid_skin,vec3(paint.r),white);
+					detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
+					if (eye_type>=2) {
+						vec2 p = vec2((.069-x)/.021,(.766-sample_y)/.026);
+						// The two painted glints read as white inside the standard iris.
+						// Cover only those interior spots so each pattern can add its own shine.
+						float glints = min(length(p-vec2(-.71,-.38)),length(p-vec2(.66,-.39)));
+						float iris_mask = max(iris,1.-smoothstep(.11,.22,glints));
+						vec3 pattern = patterned_eye(p,mix(.78,.99,smoothstep(-.9,.15,p.y)),iris_mask,paint.r);
+						// Include antialiased iris edges and the shaded whites below the lid.
+						float interior = 1.-smoothstep(.06,.115,paint.g-paint.b);
+						detail = mix(detail,pattern,max(interior,max(white,iris)));
+					}
+					detail = mix(detail,liner_color*(.5+1.8*paint.r),liner);
+					paint = mix(lid_skin,detail,coverage*(1.-shut*lid_area));
+					float line = (1.-smoothstep(.001,.0025,abs(q.y-closed)))*smoothstep(.038,.045,x)*(1.-smoothstep(.108,.116,x));
+					paint = mix(paint,liner_color,line*shut);
+					float strokes = 0.;
+					for (int i=0;i<3;i++) {
+						float k = float(i);
+						float u = .087+.010*k;
+						float root = mix(.752+5.*(u-.067)*(u-.067),.766,min(opening,1.));
+						vec2 top = vec2(u,root+opening*(.031-.0015*k*k));
+						vec2 bottom = vec2(.075+.008*k,center+opening*(-.024+.001*k+.0018*k*k));
+						strokes = max(strokes,stroke(q,top,vec2(.011+.002*k,.016)*lash,.0026));
+						strokes = max(strokes,stroke(q,bottom,vec2(.005,-.009)*lash,.0015)*(1.-shut));
+					}
+					paint = mix(paint,lash_color,strokes*smoothstep(0.,.12,lash));
+					c = mix(face,paint,max(edge,strokes));
 				}
-				detail = mix(detail,liner_color*(.5+1.8*paint.r),liner);
-				paint = mix(lid_skin,detail,coverage*(1.-shut*lid_area));
-				float line = (1.-smoothstep(.001,.0025,abs(q.y-closed)))*smoothstep(.038,.045,x)*(1.-smoothstep(.108,.116,x));
-				paint = mix(paint,liner_color,line*shut);
-				float strokes = 0.;
-				for (int i=0;i<3;i++) {
-					float k = float(i);
-					float u = .087+.010*k;
-					float root = mix(.752+5.*(u-.067)*(u-.067),.766,min(opening,1.));
-					vec2 top = vec2(u,root+opening*(.031-.0015*k*k));
-					vec2 bottom = vec2(.075+.008*k,center+opening*(-.024+.001*k+.0018*k*k));
-					strokes = max(strokes,stroke(q,top,vec2(.011+.002*k,.016)*lash,.0026));
-					strokes = max(strokes,stroke(q,bottom,vec2(.005,-.009)*lash,.0015)*(1.-shut));
-				}
-				paint = mix(paint,lash_color,strokes*smoothstep(0.,.12,lash));
-				c = mix(face,paint,max(edge,strokes));
 			} else {
 				float brow = smoothstep(.814,.820,e.y)*(1.-smoothstep(.86,.87,e.y))
 					*smoothstep(.025,.036,x)*(1.-smoothstep(.116,.128,x))*smoothstep(.05,.075,z);
