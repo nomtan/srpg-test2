@@ -10,6 +10,7 @@ uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
 uniform bool semi_long;
 uniform bool two_block;
+uniform vec3 hair_fit; // uniform scale, height, depth
 uniform float build = 1.0;
 uniform float arms = 1.0;
 uniform float legs = 1.0;
@@ -151,7 +152,13 @@ void vertex() {
 		p.xz *= 1.-.18*tuck;
 		rest = p;
 	}
-	if (part == 1) {
+	if (part == 1 && hair_fit.x > 0.) {
+		p = p * hair_fit.x + vec3(0., hair_fit.yz);
+		// Clear the skull along the lower back of the hair.
+		float back = smoothstep(.01,.065,-p.z)*(1.-smoothstep(.76,.87,p.y));
+		p.z -= smoothstep(.59,.71,p.y)*back*mix(.07,.016,smoothstep(.075,.155,-p.z));
+		rest = p;
+	} else if (part == 1) {
 		if (two_block) {
 			p = p*vec3(1.12,1.12,1.04)+vec3(0.,.676,-.006);
 			// Give the temples clearance without widening the bangs or crown.

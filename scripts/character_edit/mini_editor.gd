@@ -1,6 +1,15 @@
 extends Node3D
 
 const BASE := "res://assets/characters/tripo/base/mini_"
+const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
+# Keep the original silhouettes by using a uniform scale and translation.
+const MINI_CUTS := {
+	"2ブロック-2": ["2block", 1.10, .698],
+	"オールバック": ["allback", 1.10, .675],
+	"センター分け": ["center", 1.06, .685],
+	"マッシュ": ["mash", 1.12, .688],
+	"ウルフカット": ["wolf", 1.08, .601],
+}
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
 const ARMPIT_COLOR := Color("141416")
@@ -37,6 +46,25 @@ var sheathe_button := CheckButton.new()
 var weapon_index := 0
 var actions := GridContainer.new()
 
+# The wolf mesh includes a brow joined to the inside of the fringe.
+# Remove its triangles in source coordinates, keeping the outer locks and UVs.
+func _without_wolf_brow(mesh: Mesh) -> ArrayMesh:
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var brow := AABB(Vector3(.035, .194, .094), Vector3(.057, .031, .037))
+	var kept := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		if brow.has_point(points[indices[i]]) or brow.has_point(points[indices[i+1]]) or brow.has_point(points[indices[i+2]]):
+			continue
+		kept.append(indices[i])
+		kept.append(indices[i+1])
+		kept.append(indices[i+2])
+	arrays[Mesh.ARRAY_INDEX] = kept
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return result
+
 func _ready() -> void:
 	add_child(pivot)
 	pivot.add_child(combat)
@@ -53,9 +81,13 @@ func _ready() -> void:
 	add_child(light)
 	light.rotation_degrees = Vector3(-35,-32,0)
 	light.light_energy = .75
-	for file in ["male/model", "female/model", "male/sample", "female/sample", "female/hair3"]:
-		var is_hair: bool = not file.ends_with("/model")
+	var parts := ["male/model", "female/model", "male/sample", "female/sample", "female/hair3"]
+	for file in parts + MINI_CUTS.keys():
+		var fit: Array = MINI_CUTS.get(file, [])
+		var is_hair: bool = not str(file).ends_with("/model")
 		var path: String = BASE+file+".glb"
+		if not fit.is_empty():
+			path = HAIR_ROOT + fit[0] + "/model.glb"
 		var scene: Node
 		if not is_hair and ResourceLoader.exists(path):
 			scene = load(path).instantiate()
@@ -70,11 +102,13 @@ func _ready() -> void:
 		if not mesh:
 			mesh = scene.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
 		var item := MeshInstance3D.new()
-		item.mesh = mesh.mesh
+		item.mesh = _without_wolf_brow(mesh.mesh) if path == HAIR_ROOT + "wolf/model.glb" else mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
 		_attach(item,1 if is_hair else 0,source.albedo_texture)
 		if is_hair:
 			hairstyles.append(item)
+			if not fit.is_empty():
+				item.material_override.set_shader_parameter("hair_fit", Vector3(fit[1], fit[2], 0.0))
 			item.material_override.set_shader_parameter("semi_long",file == "female/sample")
 			item.material_override.set_shader_parameter("two_block",file == "female/hair3")
 		scene.free()
@@ -348,7 +382,7 @@ func _ui() -> void:
 	_pick("髭","beard",["なし","あり"])
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
 	_category("ヘア")
-	_pick("髪型","cut",["ショート","セミロング","2ブロック","なし"])
+	_pick("髪型","cut",["ショート","セミロング","2ブロック"] + MINI_CUTS.keys() + ["なし"])
 	_color("髪の色","hair","e18a50")
 	_pick("染め方","gradient_on",["単色","グラデーション"])
 	_color("毛先の色","tips","783a50")
