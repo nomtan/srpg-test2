@@ -110,6 +110,7 @@ func _ready() -> void:
 			if not fit.is_empty():
 				item.material_override.set_shader_parameter("hair_fit", Vector3(fit[1], fit[2], 0.0))
 			item.material_override.set_shader_parameter("semi_long",file == "female/sample")
+			item.material_override.set_shader_parameter("tuck_ears",not fit.is_empty() and fit[0] in ["wolf","allback"])
 			item.material_override.set_shader_parameter("two_block",file == "female/hair3")
 		scene.free()
 	var ring := TorusMesh.new()
@@ -247,6 +248,8 @@ func _change(key: String, value: Variant) -> void:
 		"cut":
 			for i in hairstyles.size():
 				hairstyles[i].visible = value == i
+			for model in models:
+				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < hairstyles.size())
 			return
 		"outfit":
 			scarf.visible = value == 2

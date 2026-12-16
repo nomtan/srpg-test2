@@ -54,6 +54,8 @@ uniform vec3 brow_color;
 uniform vec3 liner_color;
 uniform vec3 lash_color;
 uniform vec3 hair;
+uniform bool has_hair;
+uniform bool tuck_ears;
 uniform vec3 tips;
 uniform vec3 under;
 uniform bool two_tone;
@@ -179,6 +181,20 @@ void vertex() {
 			p.y -= .008*behind_ear*(1.-smoothstep(.02,.075,abs(p.z+.015)));
 		}
 		p.z -= nape*mix(.058,.012,smoothstep(.075,.155,-p.z));
+		rest = p;
+	}
+	if (part == 1) {
+		// Ease recessed locks over the temples without moving the outer silhouette.
+		float temple = smoothstep(.105,.13,abs(p.x)) * (1.-smoothstep(.15,.18,abs(p.x)))
+			* (1.-smoothstep(.025,.085,abs(p.z+.028)))
+			* (1.-smoothstep(.024,.076,abs(p.y-.814)));
+		p.x += sign(p.x)*.009*temple;
+		p.y -= .009*temple;
+		if (tuck_ears) {
+			// Tuck the long strand behind the ear until it clears the lobe.
+			float rim = length((p.zy-vec2(-.022,.754))/vec2(.032,.047));
+			p.x = sign(p.x)*mix(min(abs(p.x),.108),abs(p.x),smoothstep(.84,1.45,rim));
+		}
 		rest = p;
 	}
 	float side = sign(p.x);
@@ -523,15 +539,19 @@ vec3 draw_mouth(vec3 base, vec2 pos) {
 	return mix(clean,ink.rgb,ink.a);
 }
 
+vec3 hair_tint(float y, float z) {
+	float t = gradient_on ? 1.-smoothstep(.69,.93,y) : 0.;
+	vec3 base = two_tone ? mix(under,hair,smoothstep(.71,.765,y+z*.32)) : hair;
+	return mix(base,tips,t);
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
 	float y = rest.y;
 	float z = rest.z;
 	if (part == 1) {
-		float t = gradient_on ? 1.-smoothstep(.69,.93,y) : 0.;
-		vec3 base = two_tone ? mix(under,hair,smoothstep(.71,.765,y+z*.32)) : hair;
-		c = mix(base,tips,t)*(.25+.95*c.g);
+		c = hair_tint(y,z)*(.25+.95*c.g);
 	} else if (part == 2) {
 		c = cloth;
 	} else if (part == 7) {
@@ -640,6 +660,17 @@ void fragment() {
 			}
 			if (mouth_shape>0 && z>.061) {
 				c = draw_mouth(c,rest.xy);
+			}
+			if (has_hair && z<.04 && y>.712) {
+				// Follow the ear rim in bind space, tapering to a short sideburn.
+				vec2 ear = (vec2(z,y)-vec2(-.022,.755))/vec2(.029,.046);
+				ear.x += .16*ear.y;
+				float edge = .715 + .044*smoothstep(-.075,.012,z);
+				float coat = smoothstep(edge,edge+.009,y)*smoothstep(.96,1.07,length(ear));
+				float temple_z = .008+.015*smoothstep(.758,.804,y);
+				coat *= 1.-smoothstep(temple_z,temple_z+.006,z);
+				float depth = smoothstep(.765,.819,y+.36*z);
+				c = mix(c,hair_tint(y,z)*(.31+.23*shade+.12*depth),coat);
 			}
 			if (beard && z>.061) {
 				bool chin = y<.677+.54*x && x<.093;
