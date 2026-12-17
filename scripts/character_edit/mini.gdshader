@@ -122,13 +122,18 @@ const float CLOAK_PRESS = -.145;
 const float CLOAK_FOLDS = .15;
 
 const float SUIT_DROP = .014;
-// The suit was modelled in front of the body: how far the trunk and the arms move back.
-const float SUIT_BACK = .025;
-const float SUIT_ARM_BACK = .037;
+// The suits were modelled off the depth of the body: how far the trunk and the arms move back.
+// Outfit 4 is armour 0002, outfit 5 armour 0003.
+float suit_back() {
+	return outfit == 5 ? .008 : .025;
+}
+float suit_arm_back() {
+	return outfit == 5 ? -.011 : .037;
+}
 // How far a point of the suit belongs to the arm: the whole cuff, but not the pouches below it.
 float suit_arm_weight(float x, float y) {
 	// Below the cuff the limit runs over the pouches, then drops under the glove.
-	float below = .428-.9*max(x-.19,0.);
+	float below = outfit == 5 ? .452-.9*max(x-.165,0.) : .428-.9*max(x-.19,0.);
 	// A tight bend at the armpit, a wide one over the shoulder.
 	float top = smoothstep(.47,.54,y);
 	return smoothstep(below-.006,below+.006,y)
@@ -158,7 +163,7 @@ void vertex() {
 		// The suit is one mesh: blend between the fits of the separate pieces.
 		if (part == 8) {
 			suit_arm = suit_arm_weight(abs(p.x)*1.085,p.y);
-			p.z -= mix(SUIT_BACK,SUIT_ARM_BACK,suit_arm);
+			p.z -= mix(suit_back(),suit_arm_back(),suit_arm);
 		}
 		p.x *= part == 4 ? 1.085 : mix(1.11,1.085,suit_arm);
 		// Match the inner shirt's shoulder line. Keep sleeves rigid and blend
@@ -180,10 +185,10 @@ void vertex() {
 		shoulder = max(shoulder,smoothstep(.032,.059,abs(p.x)));
 		p.y -= .075*shoulder*tuck;
 		p.xz *= 1.-.18*tuck;
-		if (outfit == 4) {
+		if (outfit >= 4) {
 			// Follow the lower collar of the suit, and keep the nape inside it.
 			p.y -= SUIT_DROP*shoulder*tuck;
-			p.z = mix(p.z,max(p.z,-.028-SUIT_BACK),tuck);
+			p.z = mix(p.z,max(p.z,-.028-suit_back()),tuck);
 		}
 		rest = p;
 	}
@@ -557,6 +562,8 @@ vec3 hair_tint(float y, float z) {
 vec3 armor_tint(vec3 c) {
 	float warm = c.r - c.b;
 	float metal = smoothstep(.15,.28,warm);
+	// The cream fur of armour 0003 is no trim: dye it evenly with the plates.
+	if (outfit == 5) metal *= smoothstep(.34,.46,warm/max(c.r,.01));
 	float gold = smoothstep(.55,.81,c.r) * smoothstep(.055,.16,c.g-c.b);
 	float plate = smoothstep(.35,.63,c.g) * (1.-metal);
 	vec3 base_delta = (armor_base-vec3(248.,233.,220.)/255.) * (c.r*255./248.);
@@ -576,8 +583,13 @@ vec3 suit_tint(vec3 c, vec3 p) {
 		*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))
 		*(1.-smoothstep(.14,.19,c.g-c.b))*smoothstep(.45,.60,c.r)*smoothstep(.15,.17,abs(p.x));
 	// So is the throat in the notch of the collar.
-	bare = max(bare,smoothstep(.618,.628,p.y+SUIT_DROP)*(1.-smoothstep(.066,.072,p.z+SUIT_BACK+.35*abs(p.x)))
-		*step(.03,p.z+SUIT_BACK)*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))*smoothstep(.45,.60,c.r));
+	bare = max(bare,smoothstep(.618,.628,p.y+SUIT_DROP)*(1.-smoothstep(.066,.072,p.z+suit_back()+.35*abs(p.x)))
+		*step(.03,p.z+suit_back())*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))*smoothstep(.45,.60,c.r));
+	if (outfit == 5) {
+		// The notch of armour 0003 is deeper and its skin paler, between steel and dark leather.
+		bare = smoothstep(.572,.582,p.y+SUIT_DROP)*(1.-smoothstep(.080,.088,p.z+suit_back()+.35*abs(p.x)))
+			*step(0.,p.z)*step(abs(p.x),.058)*smoothstep(.18,.26,c.r-c.b)*smoothstep(.58,.70,c.r);
+	}
 	return mix(result,c*skin/vec3(1.,.79,.66),bare);
 }
 

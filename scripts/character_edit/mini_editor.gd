@@ -12,6 +12,7 @@ const MINI_CUTS := {
 	"オールバック": ["allback2/hair", Vector4(1.12,-.05,-.016,0)],
 	"センター分け": ["center2/hair", Vector4(1.1,-.046,-.005,0)],
 	"マッシュ": ["mash2/hair", Vector4(1.03,-.002,0,0)],
+	"無造作パーマ": ["muzosaparma/hair", Vector4(1.1,-.025,-.005,0)],
 	"ウルフカット": ["wolf2/hair", Vector4(1.08,-.03,-.02,0)],
 	"ポニーテール": ["ponytail/hair", Vector4(1.12,-.044,-.04,0)],
 	"三つ編み": ["mitsuami/hair", Vector4(1.1,-.07,-.004,-3)],
@@ -39,6 +40,7 @@ var hairstyles: Array[MeshInstance3D] = []
 var scarf := MeshInstance3D.new()
 var armor: Array[MeshInstance3D] = []
 var suit: Array[MeshInstance3D] = []
+var fur_armor: Array[MeshInstance3D] = []
 var cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var column: VBoxContainer
@@ -123,6 +125,7 @@ func _ready() -> void:
 	_load_gear("armor/0001",armor)
 	_line_armpits()
 	_load_gear("armor/0002",suit)
+	_load_gear("armor/0003",fur_armor)
 	_load_gear("cloak/0001",cloak)
 	_ui()
 	get_viewport().size_changed.connect(_layout)
@@ -158,6 +161,37 @@ func _strip_head(mesh: Mesh) -> ArrayMesh:
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	return result
 
+# Armour 0003 is a whole character too, but its fur collar reaches up among the hair of the nape,
+# where no plane separates them. Tell them apart by the paint: the skin and the hair are far more
+# saturated than the fur and the steel. The leather of the collar is as warm, so it is kept by place.
+func _strip_head_from_fur(mesh: Mesh, paint: Image) -> ArrayMesh:
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var size := paint.get_size()
+	var kept := PackedInt32Array()
+	for i in range(0,indices.size(),3):
+		var a := indices[i]
+		var b := indices[i+1]
+		var c := indices[i+2]
+		var p := (points[a]+points[b]+points[c])/3.
+		if p.y > .555:
+			var uv := (uvs[a]+uvs[b]+uvs[c])/3.
+			var colour := paint.get_pixel(posmod(int(uv.x*size.x),size.x),posmod(int(uv.y*size.y),size.y))
+			# Dark strands have a low difference, but a high one for their brightness.
+			var span := colour.r-colour.b
+			var warm := span > .30 or (p.y > .615 and colour.r > .28 and span > .5*colour.r)
+			# The neck stands inside the collar. Its front, in the notch, stays to close the collar.
+			var neck := Vector2(p.x,p.z).length() < .052 and (p.y > .597 or p.z < .03)
+			if p.y > .655 or (warm and (neck or p.y > .612)):
+				continue
+		kept.append_array([a,b,c])
+	arrays[Mesh.ARRAY_INDEX] = kept
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return result
+
 # All exports use identity transforms and one atlas per piece.
 func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 	var path := "res://assets/characters/tripo/%s/model.glb" % folder
@@ -173,7 +207,7 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		var part := 3 # torso
 		if folder.begins_with("cloak"):
 			part = 7
-		elif folder == "armor/0002":
+		elif folder in ["armor/0002","armor/0003"]:
 			part = 8 # the whole outfit, gloves included
 		elif bounds.position.y < .01:
 			part = 5 # boots
@@ -182,8 +216,12 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		elif bounds.end.y < .40:
 			part = 6 # skirt and trousers
 		var item := MeshInstance3D.new()
-		item.mesh = _strip_head(source.mesh) if part == 8 else source.mesh
 		var material := source.get_active_material(0) as BaseMaterial3D
+		item.mesh = source.mesh
+		if folder == "armor/0002":
+			item.mesh = _strip_head(source.mesh)
+		elif folder == "armor/0003":
+			item.mesh = _strip_head_from_fur(source.mesh,material.albedo_texture.get_image())
 		_attach(item,part,material.albedo_texture)
 		pieces.append(item)
 	scene.free()
@@ -288,6 +326,8 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 3
 			for piece in suit:
 				piece.visible = value == 4
+			for piece in fur_armor:
+				piece.visible = value == 5
 		"cloak":
 			combat.cloaked = value == 1
 			for piece in cloak:
@@ -444,7 +484,7 @@ func _ui() -> void:
 	_color_reset()
 	_category("衣装")
 	_color("インナー","inner","544150")
-	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002"])
+	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003"])
 	_color("服の色","cloth","456199")
 	_color("鎧・ベース","armor_base","f8e9dc")
 	_color("鎧・装飾","armor_trim","efb171")

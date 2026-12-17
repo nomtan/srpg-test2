@@ -163,6 +163,13 @@ SOURCES = {
         "outwards": [((-.1168, .73, .045), (-.11, .80, .095)), ((.11, .73, .045), (.1168, .80, .095))],
         "hairline": (0, 0, 0),
     },
+    # Told by colour too. Only the back of the ears is as dark as hair; the strand behind them faces forwards.
+    "mini-muzosaparma": {
+        "saturation": .6, "hue": .03,
+        "chest": .6,
+        "backwards": [((-.145, .675, -.034), (-.108, .757, -.015)), ((.108, .675, -.034), (.145, .757, -.015))],
+        "hairline": (0, 0, 0),
+    },
 }
 SMOOTHING = 8
 SPLITS = 3
