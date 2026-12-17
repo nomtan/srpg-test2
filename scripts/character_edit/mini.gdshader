@@ -8,9 +8,7 @@ uniform vec3 cloak_color;
 uniform bool cloak_pressed; // a shield is worn over the cloak
 uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
-uniform bool semi_long;
-uniform bool two_block;
-uniform vec3 hair_fit; // uniform scale, height, depth
+uniform vec4 hair_fit = vec4(1.,0.,0.,0.);
 uniform float build = 1.0;
 uniform float arms = 1.0;
 uniform float legs = 1.0;
@@ -55,7 +53,6 @@ uniform vec3 liner_color;
 uniform vec3 lash_color;
 uniform vec3 hair;
 uniform bool has_hair;
-uniform bool tuck_ears;
 uniform vec3 tips;
 uniform vec3 under;
 uniform bool two_tone;
@@ -154,47 +151,13 @@ void vertex() {
 		p.xz *= 1.-.18*tuck;
 		rest = p;
 	}
-	if (part == 1 && hair_fit.x > 0.) {
-		p = p * hair_fit.x + vec3(0., hair_fit.yz);
-		// Clear the skull along the lower back of the hair.
-		float back = smoothstep(.01,.065,-p.z)*(1.-smoothstep(.76,.87,p.y));
-		p.z -= smoothstep(.59,.71,p.y)*back*mix(.07,.016,smoothstep(.075,.155,-p.z));
-		rest = p;
-	} else if (part == 1) {
-		if (two_block) {
-			p = p*vec3(1.12,1.12,1.04)+vec3(0.,.676,-.006);
-			// Give the temples clearance without widening the bangs or crown.
-			p.x *= 1.0 + .045 * smoothstep(.12,.17,abs(p.x))
-				* (1.0 - smoothstep(.035,.085,abs(p.y-.825)));
-		} else if (semi_long) {
-			p = p*vec3(1.03,1.12,1.03)+vec3(0.,.661,.003);
-		} else {
-			p = p*1.08+vec3(0.,.695,.003);
-		}
-		// Push inner locks over the nape, tapering toward the crown.
-		float nape = smoothstep(.005,.052,-p.z)*(1.-smoothstep(.755,.866,p.y));
-		if (two_block) {
-			// Keep the side locks close to the back of the ears.
-			float behind_ear = smoothstep(.055,.12,abs(p.x)) * (1.-smoothstep(.76,.84,p.y));
-			nape *= 1.-behind_ear;
-			p.x *= 1.+.10*behind_ear*smoothstep(.005,.045,-p.z);
-			p.y -= .008*behind_ear*(1.-smoothstep(.02,.075,abs(p.z+.015)));
-		}
-		p.z -= nape*mix(.058,.012,smoothstep(.075,.155,-p.z));
-		rest = p;
-	}
 	if (part == 1) {
-		// Ease recessed locks over the temples without moving the outer silhouette.
-		float temple = smoothstep(.105,.13,abs(p.x)) * (1.-smoothstep(.15,.18,abs(p.x)))
-			* (1.-smoothstep(.025,.085,abs(p.z+.028)))
-			* (1.-smoothstep(.024,.076,abs(p.y-.814)));
-		p.x += sign(p.x)*.009*temple;
-		p.y -= .009*temple;
-		if (tuck_ears) {
-			// Tuck the long strand behind the ear until it clears the lobe.
-			float rim = length((p.zy-vec2(-.022,.754))/vec2(.032,.047));
-			p.x = sign(p.x)*mix(min(abs(p.x),.108),abs(p.x),smoothstep(.84,1.45,rim));
-		}
+		p = p * hair_fit.x + vec3(0., hair_fit.yz);
+		float angle = radians(hair_fit.w);
+		mat2 pitch = mat2(vec2(cos(angle),sin(angle)),vec2(-sin(angle),cos(angle)));
+		vec2 centre = vec2(.83,0.);
+		p.yz = centre + pitch*(p.yz-centre);
+		NORMAL.yz = pitch*NORMAL.yz;
 		rest = p;
 	}
 	float side = sign(p.x);
@@ -661,12 +624,13 @@ void fragment() {
 			if (mouth_shape>0 && z>.061) {
 				c = draw_mouth(c,rest.xy);
 			}
-			if (has_hair && z<.04 && y>.712) {
+			if (has_hair && z<.04 && y>.700) {
 				// Follow the ear rim in bind space, tapering to a short sideburn.
 				vec2 ear = (vec2(z,y)-vec2(-.022,.755))/vec2(.029,.046);
 				ear.x += .16*ear.y;
-				float edge = .715 + .044*smoothstep(-.075,.012,z);
-				float coat = smoothstep(edge,edge+.009,y)*smoothstep(.96,1.07,length(ear));
+				float nape = smoothstep(.035,.088,-z);
+				float edge = .715 + .044*smoothstep(-.075,.012,z) - .014*nape;
+				float coat = smoothstep(edge,edge+.009+.016*nape,y)*smoothstep(.96,1.07,length(ear));
 				float temple_z = .008+.015*smoothstep(.758,.804,y);
 				coat *= 1.-smoothstep(temple_z,temple_z+.006,z);
 				float depth = smoothstep(.765,.819,y+.36*z);

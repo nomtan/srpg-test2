@@ -2,13 +2,18 @@ extends Node3D
 
 const BASE := "res://assets/characters/tripo/base/mini_"
 const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
-# Keep the original silhouettes by using a uniform scale and translation.
+# Uniform scale, vertical offset, depth and pitch (degrees) around head centre.
+const BASE_HAIR_FITS := {
+	"male/sample": Vector4(1.12,.676,-.014,5),
+	"female/sample": Vector4(1.08,.657,-.005,0),
+	"female/hair3": Vector4(1.12,.667,-.01,3),
+}
 const MINI_CUTS := {
-	"2ブロック-2": ["2block", 1.10, .698],
-	"オールバック": ["allback", 1.10, .675],
-	"センター分け": ["center", 1.06, .685],
-	"マッシュ": ["mash", 1.12, .688],
-	"ウルフカット": ["wolf", 1.08, .601],
+	"2ブロック-2": ["2block", Vector4(1.16,.684,-.008,5)],
+	"オールバック": ["allback", Vector4(1.16,.658,-.021,1)],
+	"センター分け": ["center", Vector4(1.09,.675,-.006,1)],
+	"マッシュ": ["mash", Vector4(1.12,.679,-.006,1)],
+	"ウルフカット": ["wolf", Vector4(1.08,.601,-.005,0)],
 }
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
@@ -48,7 +53,7 @@ var actions := GridContainer.new()
 
 # The wolf mesh includes a brow joined to the inside of the fringe.
 # Remove its triangles in source coordinates, keeping the outer locks and UVs.
-func _without_wolf_brow(mesh: Mesh) -> ArrayMesh:
+func _fit_wolf_mesh(mesh: Mesh, fit: Vector4) -> ArrayMesh:
 	var arrays := mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -61,6 +66,16 @@ func _without_wolf_brow(mesh: Mesh) -> ArrayMesh:
 		kept.append(indices[i+1])
 		kept.append(indices[i+2])
 	arrays[Mesh.ARRAY_INDEX] = kept
+	# Tuck the right lock under the scalp along mini.gdshader's ear contour.
+	for i in points.size():
+		var p := points[i] * fit.x + Vector3(0, fit.y, fit.z)
+		if p.x >= -.095:
+			continue
+		var ear := Vector2((p.z + .022) / .029, (p.y - .755) / .046)
+		ear.x += .16 * ear.y
+		var tuck := 1.0 - smoothstep(.95, 1.45, ear.length())
+		points[i].x = lerpf(p.x, -.095, tuck) / fit.x
+	arrays[Mesh.ARRAY_VERTEX] = points
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return result
@@ -102,16 +117,13 @@ func _ready() -> void:
 		if not mesh:
 			mesh = scene.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
 		var item := MeshInstance3D.new()
-		item.mesh = _without_wolf_brow(mesh.mesh) if path == HAIR_ROOT + "wolf/model.glb" else mesh.mesh
+		item.mesh = _fit_wolf_mesh(mesh.mesh, fit[1]) if path == HAIR_ROOT + "wolf/model.glb" else mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
 		_attach(item,1 if is_hair else 0,source.albedo_texture)
 		if is_hair:
 			hairstyles.append(item)
-			if not fit.is_empty():
-				item.material_override.set_shader_parameter("hair_fit", Vector3(fit[1], fit[2], 0.0))
-			item.material_override.set_shader_parameter("semi_long",file == "female/sample")
-			item.material_override.set_shader_parameter("tuck_ears",not fit.is_empty() and fit[0] in ["wolf","allback"])
-			item.material_override.set_shader_parameter("two_block",file == "female/hair3")
+			var placement: Vector4 = BASE_HAIR_FITS[file] if fit.is_empty() else fit[1]
+			item.material_override.set_shader_parameter("hair_fit", placement)
 		scene.free()
 	var ring := TorusMesh.new()
 	ring.inner_radius = .044
