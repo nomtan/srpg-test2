@@ -56,6 +56,7 @@ uniform vec3 brow_color;
 uniform vec3 liner_color;
 uniform vec3 lash_color;
 uniform vec3 hair;
+uniform float hair_shade = 1.; // evens out atlases painted paler than the other cuts
 uniform bool has_hair;
 uniform float scalp_tone = 1.; // brightness of the hair painted on the scalp
 uniform vec3 ear_reach = vec3(0.); // moves the ears: outwards, then the left and the right one forwards
@@ -586,7 +587,7 @@ void fragment() {
 	float y = rest.y;
 	float z = rest.z;
 	if (part == 1) {
-		c = hair_tint(y,z)*(.25+.95*c.g);
+		c = hair_tint(y,z)*(.25+.95*c.g*hair_shade);
 	} else if (part == 2) {
 		c = cloth;
 	} else if (part == 7) {

@@ -10,8 +10,8 @@ const MINI_CUTS := {
 	"ショートボブ": ["shortbob/hair", Vector4(1.1,-.068,-.012,0)],
 	"2ブロック": ["2block3/hair", Vector4(1.16,-.076,0,0)],
 	"オールバック": ["allback2/hair", Vector4(1.12,-.05,-.016,0)],
-	"センター分け": ["center/model", Vector4(1.09,.675,-.006,1)],
-	"マッシュ": ["mash/model", Vector4(1.12,.679,-.006,1)],
+	"センター分け": ["center2/hair", Vector4(1.1,-.046,-.005,0)],
+	"マッシュ": ["mash2/hair", Vector4(1.03,-.002,0,0)],
 	"ウルフカット": ["wolf2/hair", Vector4(1.08,-.03,-.02,0)],
 	"ポニーテール": ["ponytail/hair", Vector4(1.12,-.044,-.04,0)],
 	"三つ編み": ["mitsuami/hair", Vector4(1.1,-.07,-.004,-3)],
@@ -19,7 +19,9 @@ const MINI_CUTS := {
 # Cuts whose mesh includes sideburns, which the painted ones would double.
 const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "セミロング", "ショートボブ"]
 # Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
-const SCALP_TONES := {"セミロング": 1.6}
+const SCALP_TONES := {"セミロング": 1.36}
+# Cuts painted paler than the others: scales their shading to the same range, so that a dye looks the same on all.
+const HAIR_SHADES := {"セミロング": .79}
 # Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
 const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016)}
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
@@ -103,6 +105,7 @@ func _ready() -> void:
 		if is_hair:
 			hairstyles.append(item)
 			item.material_override.set_shader_parameter("hair_fit", fit[1])
+			item.material_override.set_shader_parameter("hair_shade", HAIR_SHADES.get(file, 1.))
 		scene.free()
 	var ring := TorusMesh.new()
 	ring.inner_radius = .044

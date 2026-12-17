@@ -137,6 +137,32 @@ SOURCES = {
         },
         "hairline": (0, 0, 0),
     },
+    # Even the shaded skin is less saturated than the hair. Only the tips of the side locks are painted like the cheek.
+    "mini-mash2": {
+        "saturation": .6, "hue": .03,
+        "chest": .62,
+        # The left brow, joined to the fringe just in front of it.
+        "skin": [((.0355, .79, .12), (.045, .7975, .1435)), ((.045, .79, .12), (.06, .801, .1395)),
+                 ((.06, .79, .11), (.0715, .803, .1365)), ((.0715, .795, .11), (.084, .805, .1285)),
+                 ((.084, .795, .105), (.0985, .806, .121))],
+        "jaw": [((-.10, .712, -.02), (-.08, .72, -.005)), ((.09, .712, -.018), (.102, .722, -.01))],
+        "tips": (((.10, .725, .045), (.132, .7555, .077)), .1775),
+        "hairline": (0, 0, 0),
+    },
+    # Told by colour too. Only the shade behind the lobes of the ears and beside the side locks is as dark as hair.
+    "mini-center2": {
+        "saturation": .6, "hue": .03,
+        "chest": .62,
+        "sided": [((.094, .684, -.0055), (.135, .6905, .02))],  # the underside of the lobes
+        # The back of the lobes. Only faces turned down and back: the strands of the nape in front of it face forwards.
+        "jaw": [((-.14, .684, -.0185), (-.083, .694, .02)), ((-.14, .694, -.03), (-.083, .712, .02)),
+                ((.083, .684, -.0185), (.14, .694, .02)), ((.083, .694, -.03), (.14, .712, .02))],
+        # The back of the ears, which would show through the rim of the ears of the base.
+        "backwards": [((-.149, .704, -.034), (-.10, .7605, -.015)), ((.10, .704, -.034), (.149, .7605, -.015))],
+        # The temples, flat against the inside of the side locks.
+        "outwards": [((-.1168, .73, .045), (-.11, .80, .095)), ((.11, .73, .045), (.1168, .80, .095))],
+        "hairline": (0, 0, 0),
+    },
 }
 SMOOTHING = 8
 SPLITS = 3
@@ -258,7 +284,7 @@ def select(points, faces, share, limits):
     body |= inside(centre, limits.get("skin", []))
     a, b, c = points[faces].transpose(1, 0, 2)
     normal = np.cross(b - a, c - a)
-    body |= inside(centre, limits.get("outwards", [])) & (normal[:, 0] < 0)
+    body |= inside(centre, limits.get("outwards", [])) & (normal[:, 0] * centre[:, 0] > 0)
     body |= inside(centre, limits.get("upwards", [])) & (normal[:, 1] > 0)
     body |= inside(centre, limits.get("jaw", [])) & (normal[:, 1:] < 0).all(1)
     body |= inside(centre, limits.get("backwards", [])) & (normal[:, 2] < -.45 * np.linalg.norm(normal, axis=1))
@@ -266,6 +292,14 @@ def select(points, faces, share, limits):
     if "strand" in limits:
         box, depth = limits["strand"]
         strand = inside(centre, [box]) & ((normal[:, 2] < 0) | (centre[:, 2] > depth))
+    if "tips" in limits:
+        # Unlike the cheek, the tips of the side locks stand out from the face, or are turned towards it or down.
+        # The box is on both sides, as |x|, y, z.
+        box, reach = limits["tips"]
+        out = np.abs(centre[:, 0])
+        steep = normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+        strand |= inside(np.column_stack((out, centre[:, 1:])), [box]) & (
+            (out + centre[:, 2] > reach) | (steep[:, 0] * centre[:, 0] < 0) | (steep[:, 1] < -.6))
     pale = ((share < .5) & ~strand) | body
     label, _ = components(pale, neighbours)
     hair = ~np.isin(label, np.unique(label[body]))

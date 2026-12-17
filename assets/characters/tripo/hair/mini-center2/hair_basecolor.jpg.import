@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://v5ikvman4m1o"
-path.s3tc="res://.godot/imported/model_boy_with_mushroom_hair_3d_model_Clone1_basecolor.jpg-574f8acebfd434a1e76d10190faaeb7a.s3tc.ctex"
+uid="uid://1s47mvmrjfl2"
+path.s3tc="res://.godot/imported/hair_basecolor.jpg-ceccc1c04e29bf5251eb0b0a85256d02.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "c58453ab535ca2341eb5899ce7d1faa0"
+"md5": "da92fbe44db55dfe6fe4658aaefa8a9b"
 }
 
 [deps]
 
-source_file="res://assets/characters/tripo/hair/mini-mash/model_boy_with_mushroom_hair_3d_model_Clone1_basecolor.jpg"
-dest_files=["res://.godot/imported/model_boy_with_mushroom_hair_3d_model_Clone1_basecolor.jpg-574f8acebfd434a1e76d10190faaeb7a.s3tc.ctex"]
+source_file="res://assets/characters/tripo/hair/mini-center2/hair_basecolor.jpg"
+dest_files=["res://.godot/imported/hair_basecolor.jpg-ceccc1c04e29bf5251eb0b0a85256d02.s3tc.ctex"]
 
 [params]
 
