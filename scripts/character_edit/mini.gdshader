@@ -5,6 +5,9 @@ uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
 uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak
 uniform vec3 cloak_color;
+uniform vec3 armor_base = vec3(.972549,.913725,.862745);
+uniform vec3 armor_trim = vec3(.937255,.694118,.443137);
+uniform vec3 armor_leather = vec3(.509804,.282353,.184314);
 uniform bool cloak_pressed; // a shield is worn over the cloak
 uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
@@ -508,6 +511,19 @@ vec3 hair_tint(float y, float z) {
 	return mix(base,tips,t);
 }
 
+// Work in the atlas's sRGB space. Scale the dye offset by the painted
+// brightness so the reference palette reproduces the original texture.
+vec3 armor_tint(vec3 c) {
+	float warm = c.r - c.b;
+	float metal = smoothstep(.15,.28,warm);
+	float gold = smoothstep(.55,.81,c.r) * smoothstep(.055,.16,c.g-c.b);
+	float plate = smoothstep(.35,.63,c.g) * (1.-metal);
+	vec3 base_delta = (armor_base-vec3(248.,233.,220.)/255.) * (c.r*255./248.);
+	vec3 trim_delta = (armor_trim-vec3(239.,177.,113.)/255.) * (c.r*255./239.);
+	vec3 leather_delta = (armor_leather-vec3(130.,72.,47.)/255.) * (c.r*255./130.);
+	return clamp(c + plate*base_delta + metal*mix(leather_delta,trim_delta,gold),0.,1.);
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
@@ -525,6 +541,8 @@ void fragment() {
 	} else if ((part == 3 || part == 4) && !FRONT_FACING && x > .05 && y < .64) {
 		// The inside of the shells, seen through the armhole of a swinging arm.
 		c = lining;
+	} else if (part >= 3 && part <= 6) {
+		c = armor_tint(c);
 	} else if (part == 0) {
 		if (outfit == 3) {
 			// Trim the raised undershirt edges along the flare of the collar.
