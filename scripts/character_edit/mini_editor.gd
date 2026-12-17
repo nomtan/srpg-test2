@@ -9,6 +9,7 @@ const BASE_HAIR_FITS := {
 const MINI_CUTS := {
 	# The "/hair" files are cut out of whole characters by tools/asset_gen/character_pipeline/extract_mini_hair.py.
 	"セミロング": ["semilong/hair", Vector4(1.12,-.066,-.027,0)],
+	"ショートボブ": ["shortbob/hair", Vector4(1.1,-.068,-.012,0)],
 	"2ブロック": ["2block3/hair", Vector4(1.16,-.076,0,0)],
 	"オールバック": ["allback2/hair", Vector4(1.12,-.05,-.016,0)],
 	"センター分け": ["center/model", Vector4(1.09,.675,-.006,1)],
@@ -18,11 +19,11 @@ const MINI_CUTS := {
 	"三つ編み": ["mitsuami/hair", Vector4(1.1,-.07,-.004,-3)],
 }
 # Cuts whose mesh includes sideburns, which the painted ones would double.
-const OWN_SIDEBURNS := ["2ブロック", "オールバック", "セミロング"]
+const OWN_SIDEBURNS := ["2ブロック", "オールバック", "セミロング", "ショートボブ"]
 # Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
 const SCALP_TONES := {"セミロング": 1.6}
 # Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
-const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022)}
+const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016)}
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
 const ARMPIT_COLOR := Color("141416")

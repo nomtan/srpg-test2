@@ -104,6 +104,22 @@ SOURCES = {
         },
         "hairline": (0, 0, 0),  # the folds are the outline
     },
+    # The shade under the hair is as red as the shaded neck, but the folds are as sharp as those of the semilong hair.
+    "mini-shortbob": {
+        "creases": {
+            "skin": [((-1, 0, -1), (1, .62, 1)), ((-.045, .62, -.02), (.045, .655, .05)),  # body, neck
+                     ((-.085, .69, .09), (.085, .775, .16)), ((-.06, .665, .05), (.06, .70, .13)),  # face, jaw
+                     ((.046, .82, .126), (.072, .856, .1385)),  # the forehead in the left gap of the fringe
+                     ((.14, .735, -.012), (.17, .782, .016)), ((-.17, .735, -.012), (-.14, .782, .016)),  # ears
+                     ((-.1695, .743, -.0182), (-.163, .768, -.012))],  # rear rim of the right ear
+            "hair": [((-1, .89, -1), (1, 2, 1)), ((-1, .70, -1), (1, 2, -.07)),  # crown, back
+                     ((-1, .64, .04), (-.135, 2, 1)), ((.135, .64, .04), (1, 2, 1)),  # side locks
+                     ((-1, .64, -1), (-.12, 2, -.04)), ((.12, .64, -1), (1, 2, -.04)),  # behind the ears
+                     ((-.18, .73, -.04), (-.165, .80, -.019)), ((-.18, .7785, -.02), (-.166, .80, -.005)),  # around that rim
+                     ((-.12, .655, -.2), (.12, .70, -.06))],  # nape
+        },
+        "hairline": (0, 0, 0),
+    },
 }
 SMOOTHING = 8
 SPLITS = 3
