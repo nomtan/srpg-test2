@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bxguedsnwmbpb"
-path.s3tc="res://.godot/imported/hair3_female_character_3d_model_Clone1_basecolor.jpg-cf910d1f317e96b98639592ce01774db.s3tc.ctex"
+uid="uid://ckomlh0yo3m8i"
+path.s3tc="res://.godot/imported/model_boy_character_3d_model_basecolor.jpg-1e1bc00a6dccce00d209b9e4cca723fa.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "de38b696c947b89cd0c79677b512d225"
+"md5": "132e6936545b9ddf802ff47811061542"
 }
 
 [deps]
 
-source_file="res://assets/characters/tripo/base/mini_female/hair3_female_character_3d_model_Clone1_basecolor.jpg"
-dest_files=["res://.godot/imported/hair3_female_character_3d_model_Clone1_basecolor.jpg-cf910d1f317e96b98639592ce01774db.s3tc.ctex"]
+source_file="res://assets/characters/tripo/hair/mini-allback2/model_boy_character_3d_model_basecolor.jpg"
+dest_files=["res://.godot/imported/model_boy_character_3d_model_basecolor.jpg-1e1bc00a6dccce00d209b9e4cca723fa.s3tc.ctex"]
 
 [params]
 

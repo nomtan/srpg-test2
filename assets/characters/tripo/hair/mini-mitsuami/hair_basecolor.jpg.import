@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://3p3w8p7lne50"
-path.s3tc="res://.godot/imported/model_boy_character_3d_model_Clone1_basecolor.jpg-db41ea8766e810bbcc15cce4984bb484.s3tc.ctex"
+uid="uid://cvt02ohyxn176"
+path.s3tc="res://.godot/imported/hair_basecolor.jpg-16642dbaf2481779c0c88c26cf6a43b6.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "2975e67aca8d742f58bd60393d82cbdc"
+"md5": "687c02a8c182fc469284193c1526ae92"
 }
 
 [deps]
 
-source_file="res://assets/characters/tripo/hair/mini-2block/model_boy_character_3d_model_Clone1_basecolor.jpg"
-dest_files=["res://.godot/imported/model_boy_character_3d_model_Clone1_basecolor.jpg-db41ea8766e810bbcc15cce4984bb484.s3tc.ctex"]
+source_file="res://assets/characters/tripo/hair/mini-mitsuami/hair_basecolor.jpg"
+dest_files=["res://.godot/imported/hair_basecolor.jpg-16642dbaf2481779c0c88c26cf6a43b6.s3tc.ctex"]
 
 [params]
 

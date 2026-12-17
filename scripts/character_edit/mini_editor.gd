@@ -5,18 +5,24 @@ const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
 # Uniform scale, vertical offset, depth and pitch (degrees) around head centre.
 const BASE_HAIR_FITS := {
 	"male/sample": Vector4(1.12,.676,-.014,5),
-	"female/sample": Vector4(1.08,.657,-.005,0),
-	"female/hair3": Vector4(1.12,.667,-.01,3),
 }
 const MINI_CUTS := {
-	"2ブロック-2": ["2block/model", Vector4(1.16,.684,-.008,5)],
-	"オールバック": ["allback/model", Vector4(1.16,.658,-.021,1)],
+	# The "/hair" files are cut out of whole characters by tools/asset_gen/character_pipeline/extract_mini_hair.py.
+	"セミロング": ["semilong/hair", Vector4(1.12,-.066,-.027,0)],
+	"2ブロック": ["2block3/hair", Vector4(1.16,-.076,0,0)],
+	"オールバック": ["allback2/hair", Vector4(1.12,-.05,-.016,0)],
 	"センター分け": ["center/model", Vector4(1.09,.675,-.006,1)],
 	"マッシュ": ["mash/model", Vector4(1.12,.679,-.006,1)],
-	"ウルフカット": ["wolf/model", Vector4(1.08,.601,-.005,0)],
-	# Cut out of the whole character by tools/asset_gen/character_pipeline/extract_mini_hair.py.
+	"ウルフカット": ["wolf2/hair", Vector4(1.08,-.03,-.02,0)],
 	"ポニーテール": ["ponytail/hair", Vector4(1.12,-.044,-.04,0)],
+	"三つ編み": ["mitsuami/hair", Vector4(1.1,-.07,-.004,-3)],
 }
+# Cuts whose mesh includes sideburns, which the painted ones would double.
+const OWN_SIDEBURNS := ["2ブロック", "オールバック", "セミロング"]
+# Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
+const SCALP_TONES := {"セミロング": 1.6}
+# Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
+const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022)}
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
 const ARMPIT_COLOR := Color("141416")
@@ -55,35 +61,6 @@ var sheathe_button := CheckButton.new()
 var weapon_index := 0
 var actions := GridContainer.new()
 
-# The wolf mesh includes a brow joined to the inside of the fringe.
-# Remove its triangles in source coordinates, keeping the outer locks and UVs.
-func _fit_wolf_mesh(mesh: Mesh, fit: Vector4) -> ArrayMesh:
-	var arrays := mesh.surface_get_arrays(0)
-	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var brow := AABB(Vector3(.035, .194, .094), Vector3(.057, .031, .037))
-	var kept := PackedInt32Array()
-	for i in range(0, indices.size(), 3):
-		if brow.has_point(points[indices[i]]) or brow.has_point(points[indices[i+1]]) or brow.has_point(points[indices[i+2]]):
-			continue
-		kept.append(indices[i])
-		kept.append(indices[i+1])
-		kept.append(indices[i+2])
-	arrays[Mesh.ARRAY_INDEX] = kept
-	# Tuck the right lock under the scalp along mini.gdshader's ear contour.
-	for i in points.size():
-		var p := points[i] * fit.x + Vector3(0, fit.y, fit.z)
-		if p.x >= -.095:
-			continue
-		var ear := Vector2((p.z + .022) / .029, (p.y - .755) / .046)
-		ear.x += .16 * ear.y
-		var tuck := 1.0 - smoothstep(.95, 1.45, ear.length())
-		points[i].x = lerpf(p.x, -.095, tuck) / fit.x
-	arrays[Mesh.ARRAY_VERTEX] = points
-	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return result
-
 func _ready() -> void:
 	add_child(pivot)
 	pivot.add_child(combat)
@@ -100,7 +77,7 @@ func _ready() -> void:
 	add_child(light)
 	light.rotation_degrees = Vector3(-35,-32,0)
 	light.light_energy = .75
-	var parts := ["male/model", "female/model", "male/sample", "female/sample", "female/hair3"]
+	var parts := ["male/model", "female/model", "male/sample"]
 	for file in parts + MINI_CUTS.keys():
 		var fit: Array = MINI_CUTS.get(file, [])
 		var is_hair: bool = not str(file).ends_with("/model")
@@ -121,7 +98,7 @@ func _ready() -> void:
 		if not mesh:
 			mesh = scene.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
 		var item := MeshInstance3D.new()
-		item.mesh = _fit_wolf_mesh(mesh.mesh, fit[1]) if path == HAIR_ROOT + "wolf/model.glb" else mesh.mesh
+		item.mesh = mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
 		_attach(item,1 if is_hair else 0,source.albedo_texture)
 		if is_hair:
@@ -297,8 +274,12 @@ func _change(key: String, value: Variant) -> void:
 		"cut":
 			for i in hairstyles.size():
 				hairstyles[i].visible = value == i
+			var cut_name: String = (BASE_HAIR_FITS.keys() + MINI_CUTS.keys() + [""])[value]
 			for model in models:
 				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < hairstyles.size())
+				model.material_override.set_shader_parameter("own_sideburns", cut_name in OWN_SIDEBURNS)
+				model.material_override.set_shader_parameter("scalp_tone", SCALP_TONES.get(cut_name, 1.))
+				model.material_override.set_shader_parameter("ear_reach", EAR_REACHES.get(cut_name, Vector3.ZERO))
 			return
 		"outfit":
 			scarf.visible = value == 2
@@ -453,7 +434,7 @@ func _ui() -> void:
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
 	_color_reset()
 	_category("ヘア")
-	_pick("髪型","cut",["ショート","セミロング","2ブロック"] + MINI_CUTS.keys() + ["なし"])
+	_pick("髪型","cut",["ショート"] + MINI_CUTS.keys() + ["なし"])
 	_color("髪の色","hair","e18a50")
 	_pick("染め方","gradient_on",["単色","グラデーション"])
 	_color("毛先の色","tips","783a50")

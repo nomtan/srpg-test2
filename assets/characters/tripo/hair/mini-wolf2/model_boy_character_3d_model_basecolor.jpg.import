@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://q3b5u8vyoy68"
-path.s3tc="res://.godot/imported/sample_female_base_character_3d_model_Clone1_basecolor.jpg-b69b2022ce9d858c57ecffffa658f63b.s3tc.ctex"
+uid="uid://pqck7y70kog"
+path.s3tc="res://.godot/imported/model_boy_character_3d_model_basecolor.jpg-78b5809009975ef93eb54a837beffc81.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "253f4aa52b4a6b52a06e1e5686e2181e"
+"md5": "2a15c55f087e99255ce75376384542ae"
 }
 
 [deps]
 
-source_file="res://assets/characters/tripo/base/mini_female/sample_female_base_character_3d_model_Clone1_basecolor.jpg"
-dest_files=["res://.godot/imported/sample_female_base_character_3d_model_Clone1_basecolor.jpg-b69b2022ce9d858c57ecffffa658f63b.s3tc.ctex"]
+source_file="res://assets/characters/tripo/hair/mini-wolf2/model_boy_character_3d_model_basecolor.jpg"
+dest_files=["res://.godot/imported/model_boy_character_3d_model_basecolor.jpg-78b5809009975ef93eb54a837beffc81.s3tc.ctex"]
 
 [params]
 

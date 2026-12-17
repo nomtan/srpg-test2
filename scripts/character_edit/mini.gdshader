@@ -57,6 +57,9 @@ uniform vec3 liner_color;
 uniform vec3 lash_color;
 uniform vec3 hair;
 uniform bool has_hair;
+uniform float scalp_tone = 1.; // brightness of the hair painted on the scalp
+uniform vec3 ear_reach = vec3(0.); // moves the ears: outwards, then the left and the right one forwards
+uniform bool own_sideburns; // the hair mesh has them: paint none in front of the ear
 uniform vec3 tips;
 uniform vec3 under;
 uniform bool two_tone;
@@ -118,6 +121,9 @@ const float CLOAK_PRESS = -.145;
 const float CLOAK_FOLDS = .15;
 
 const float SUIT_DROP = .014;
+// The suit was modelled in front of the body: how far the trunk and the arms move back.
+const float SUIT_BACK = .025;
+const float SUIT_ARM_BACK = .037;
 // How far a point of the suit belongs to the arm: the whole cuff, but not the pouches below it.
 float suit_arm_weight(float x, float y) {
 	// Below the cuff the limit runs over the pouches, then drops under the glove.
@@ -149,7 +155,10 @@ void vertex() {
 		p.y *= 1.055;
 		p.z = p.z*1.12+.008;
 		// The suit is one mesh: blend between the fits of the separate pieces.
-		if (part == 8) suit_arm = suit_arm_weight(abs(p.x)*1.085,p.y);
+		if (part == 8) {
+			suit_arm = suit_arm_weight(abs(p.x)*1.085,p.y);
+			p.z -= mix(SUIT_BACK,SUIT_ARM_BACK,suit_arm);
+		}
 		p.x *= part == 4 ? 1.085 : mix(1.11,1.085,suit_arm);
 		// Match the inner shirt's shoulder line. Keep sleeves rigid and blend
 		// the breastplate into the unchanged waist below the chest.
@@ -173,7 +182,7 @@ void vertex() {
 		if (outfit == 4) {
 			// Follow the lower collar of the suit, and keep the nape inside it.
 			p.y -= SUIT_DROP*shoulder*tuck;
-			p.z = mix(p.z,max(p.z,-.028),tuck);
+			p.z = mix(p.z,max(p.z,-.028-SUIT_BACK),tuck);
 		}
 		rest = p;
 	}
@@ -185,6 +194,13 @@ void vertex() {
 		p.yz = centre + pitch*(p.yz-centre);
 		NORMAL.yz = pitch*NORMAL.yz;
 		rest = p;
+	}
+	if (part == 0 && ear_reach != vec3(0.)) {
+		// Only the ear, the more the further it stands out from the head. The paint follows the rest pose.
+		float about = length((p.zy-vec2(-.022,.760))/vec2(.034,.050));
+		float out_w = clamp((abs(p.x)-.126)/.030,0.,1.)*(1.-smoothstep(1.,1.35,about));
+		p.x += sign(p.x)*ear_reach.x*out_w;
+		p.z += (p.x > 0. ? ear_reach.y : ear_reach.z)*out_w;
 	}
 	float side = sign(p.x);
 	float x = abs(p.x);
@@ -559,8 +575,8 @@ vec3 suit_tint(vec3 c, vec3 p) {
 		*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))
 		*(1.-smoothstep(.14,.19,c.g-c.b))*smoothstep(.45,.60,c.r)*smoothstep(.15,.17,abs(p.x));
 	// So is the throat in the notch of the collar.
-	bare = max(bare,smoothstep(.618,.628,p.y+SUIT_DROP)*(1.-smoothstep(.066,.072,p.z+.35*abs(p.x)))
-		*step(.03,p.z)*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))*smoothstep(.45,.60,c.r));
+	bare = max(bare,smoothstep(.618,.628,p.y+SUIT_DROP)*(1.-smoothstep(.066,.072,p.z+SUIT_BACK+.35*abs(p.x)))
+		*step(.03,p.z+SUIT_BACK)*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))*smoothstep(.45,.60,c.r));
 	return mix(result,c*skin/vec3(1.,.79,.66),bare);
 }
 
@@ -693,8 +709,9 @@ void fragment() {
 				float coat = smoothstep(edge,edge+.009+.016*nape,y)*smoothstep(.96,1.07,length(ear));
 				float temple_z = .008+.015*smoothstep(.758,.804,y);
 				coat *= 1.-smoothstep(temple_z,temple_z+.006,z);
+				if (own_sideburns) coat *= 1.-smoothstep(-.016,-.012,z)*(1.-smoothstep(.806,.812,y));
 				float depth = smoothstep(.765,.819,y+.36*z);
-				c = mix(c,hair_tint(y,z)*(.31+.23*shade+.12*depth),coat);
+				c = mix(c,hair_tint(y,z)*(.31+.23*shade+.12*depth)*scalp_tone,coat);
 			}
 			if (beard && z>.061) {
 				bool chin = y<.677+.54*x && x<.093;
