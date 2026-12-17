@@ -2,7 +2,7 @@
 
 Usage: python extract_mini_hair.py <model.glb> <hair.glb>
 
-Faces are only selected, and those on the hairline at the nape and ears are cut along a smooth contour:
+Faces are only selected, and those on the hairline at the nape, ears and right temple are cut along a smooth contour:
 no vertex moves and no surface is added. The hair keeps the coordinates of the whole character (feet at y 0), so its placement in mini_editor.gd is a fit from the source head to the base head.
 A face is hair by the colour of its texels. Highlights on the strands are as pale as skin, but they are
 islands: only pale faces joined to the body through other pale faces are removed.
@@ -22,7 +22,13 @@ NECK_Z = .015
 # Reddish shaded skin behind the side locks: the underside of the jaw, and the inside of the ears.
 JAW = ((-.001, .60, -.004), (.10, .70, .043))  # |x|, y, z
 EAR = ((.10, .69, -.003), (.132, .757, .036))
-BROW = ((-.092, .779, .12), (-.0575, .7905, .17))  # joins the fringe on the right side only
+# On the right side only: the brow joined to the fringe, and shaded skin of the temple beside the side lock.
+BROW_END = ((-.092, .779, .12), (-.076, .7905, .155))  # a strand of the fringe hangs just in front
+BROW = ((-.076, .779, .12), (-.0575, .7905, .17))
+TEMPLE = ((-.112, .73, .09), (-.098, .803, .133))  # only faces turned outwards: the lock turns inwards
+TEMPLE_LINE = ((-.125, .715, .08), (-.09, .825, .142))  # the cut is smoothed here too
+LOCK_RIM = ((-.125, .745, .09), (-.09, .794, .133))  # the inner rim of that lock ends at this x
+LOCK_RIM_X = -.1055
 HAIRLINE = (.775, .04)  # below this y and behind this z the cut is smoothed
 SMOOTHING = 8
 CHEST = .60  # no strand reaches below this
@@ -92,8 +98,11 @@ def select(points, faces, share):
     neck = (centre[:, 1] < NECK_TOP) & (np.hypot(centre[:, 0], centre[:, 2] - NECK_Z) < NECK_RADIUS)
     body = neck | (centre[:, 1] < CHEST)
     sided = np.column_stack((np.abs(centre[:, 0]), centre[:, 1:]))
-    for at, (low, high) in ((sided, JAW), (sided, EAR), (centre, BROW)):
+    for at, (low, high) in ((sided, JAW), (sided, EAR), (centre, BROW_END), (centre, BROW)):
         body |= ((at > low) & (at < high)).all(1)
+    a, b, c = points[faces].transpose(1, 0, 2)
+    outwards = np.cross(b - a, c - a)[:, 0] < 0
+    body |= ((centre > TEMPLE[0]) & (centre < TEMPLE[1])).all(1) & outwards
     pale = (share < .5) | body
     label, _ = components(pale, neighbours)
     hair = ~np.isin(label, np.unique(label[body]))
@@ -119,7 +128,10 @@ def trim(points, normals, uv, faces, keep):
     for _ in range(SMOOTHING):
         field = .5 * field + .5 * np.bincount(a, field[b], size) / np.bincount(a, minlength=size)
     value = field[weld.ravel()] - .5
+    rim = ((points > LOCK_RIM[0]) & (points < LOCK_RIM[1])).all(1)
+    value[rim] = np.minimum(value[rim], (LOCK_RIM_X - points[rim, 0]) * 100)
     line = ((points[faces][..., 1] < HAIRLINE[0]) & (points[faces][..., 2] < HAIRLINE[1])).all(1)
+    line |= ((points[faces] > TEMPLE_LINE[0]) & (points[faces] < TEMPLE_LINE[1])).all((1, 2))
     data = [np.hstack((points, normals, uv)).astype(float)]
     made = {}
     out = [tuple(f) for f in faces[keep & ~line]]
