@@ -9,11 +9,13 @@ const BASE_HAIR_FITS := {
 	"female/hair3": Vector4(1.12,.667,-.01,3),
 }
 const MINI_CUTS := {
-	"2ブロック-2": ["2block", Vector4(1.16,.684,-.008,5)],
-	"オールバック": ["allback", Vector4(1.16,.658,-.021,1)],
-	"センター分け": ["center", Vector4(1.09,.675,-.006,1)],
-	"マッシュ": ["mash", Vector4(1.12,.679,-.006,1)],
-	"ウルフカット": ["wolf", Vector4(1.08,.601,-.005,0)],
+	"2ブロック-2": ["2block/model", Vector4(1.16,.684,-.008,5)],
+	"オールバック": ["allback/model", Vector4(1.16,.658,-.021,1)],
+	"センター分け": ["center/model", Vector4(1.09,.675,-.006,1)],
+	"マッシュ": ["mash/model", Vector4(1.12,.679,-.006,1)],
+	"ウルフカット": ["wolf/model", Vector4(1.08,.601,-.005,0)],
+	# Cut out of the whole character by tools/asset_gen/character_pipeline/extract_mini_hair.py.
+	"ポニーテール": ["ponytail/hair", Vector4(1.12,-.044,-.04,0)],
 }
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
@@ -104,7 +106,7 @@ func _ready() -> void:
 		var is_hair: bool = not str(file).ends_with("/model")
 		var path: String = BASE+file+".glb"
 		if not fit.is_empty():
-			path = HAIR_ROOT + fit[0] + "/model.glb"
+			path = HAIR_ROOT + fit[0] + ".glb"
 		var scene: Node
 		if not is_hair and ResourceLoader.exists(path):
 			scene = load(path).instantiate()
