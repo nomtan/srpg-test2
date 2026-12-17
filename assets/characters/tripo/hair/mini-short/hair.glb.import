@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ckhmjpkgsr740"
-path="res://.godot/imported/sample.glb-ff662d74cf9d57ad13b399d6c9360268.scn"
+uid="uid://bwug3a51rc3ph"
+path="res://.godot/imported/hair.glb-cbad1e4c06b92f1107bfe99b8bd58ec5.scn"
 
 [deps]
 
-source_file="res://assets/characters/tripo/base/mini_male/sample.glb"
-dest_files=["res://.godot/imported/sample.glb-ff662d74cf9d57ad13b399d6c9360268.scn"]
+source_file="res://assets/characters/tripo/hair/mini-short/hair.glb"
+dest_files=["res://.godot/imported/hair.glb-cbad1e4c06b92f1107bfe99b8bd58ec5.scn"]
 
 [params]
 

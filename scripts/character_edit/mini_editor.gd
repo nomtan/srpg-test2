@@ -2,12 +2,10 @@ extends Node3D
 
 const BASE := "res://assets/characters/tripo/base/mini_"
 const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
-# Uniform scale, vertical offset, depth and pitch (degrees) around head centre.
-const BASE_HAIR_FITS := {
-	"male/sample": Vector4(1.12,.676,-.014,5),
-}
+# File, then uniform scale, vertical offset, depth and pitch (degrees) around head centre.
 const MINI_CUTS := {
 	# The "/hair" files are cut out of whole characters by tools/asset_gen/character_pipeline/extract_mini_hair.py.
+	"ショート": ["short/hair", Vector4(1.1,-.002,-.035,0)],
 	"セミロング": ["semilong/hair", Vector4(1.12,-.066,-.027,0)],
 	"ショートボブ": ["shortbob/hair", Vector4(1.1,-.068,-.012,0)],
 	"2ブロック": ["2block3/hair", Vector4(1.16,-.076,0,0)],
@@ -19,7 +17,7 @@ const MINI_CUTS := {
 	"三つ編み": ["mitsuami/hair", Vector4(1.1,-.07,-.004,-3)],
 }
 # Cuts whose mesh includes sideburns, which the painted ones would double.
-const OWN_SIDEBURNS := ["2ブロック", "オールバック", "セミロング", "ショートボブ"]
+const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "セミロング", "ショートボブ"]
 # Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
 const SCALP_TONES := {"セミロング": 1.6}
 # Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
@@ -78,12 +76,12 @@ func _ready() -> void:
 	add_child(light)
 	light.rotation_degrees = Vector3(-35,-32,0)
 	light.light_energy = .75
-	var parts := ["male/model", "female/model", "male/sample"]
+	var parts := ["male/model", "female/model"]
 	for file in parts + MINI_CUTS.keys():
 		var fit: Array = MINI_CUTS.get(file, [])
-		var is_hair: bool = not str(file).ends_with("/model")
+		var is_hair := not fit.is_empty()
 		var path: String = BASE+file+".glb"
-		if not fit.is_empty():
+		if is_hair:
 			path = HAIR_ROOT + fit[0] + ".glb"
 		var scene: Node
 		if not is_hair and ResourceLoader.exists(path):
@@ -104,8 +102,7 @@ func _ready() -> void:
 		_attach(item,1 if is_hair else 0,source.albedo_texture)
 		if is_hair:
 			hairstyles.append(item)
-			var placement: Vector4 = BASE_HAIR_FITS[file] if fit.is_empty() else fit[1]
-			item.material_override.set_shader_parameter("hair_fit", placement)
+			item.material_override.set_shader_parameter("hair_fit", fit[1])
 		scene.free()
 	var ring := TorusMesh.new()
 	ring.inner_radius = .044
@@ -275,7 +272,7 @@ func _change(key: String, value: Variant) -> void:
 		"cut":
 			for i in hairstyles.size():
 				hairstyles[i].visible = value == i
-			var cut_name: String = (BASE_HAIR_FITS.keys() + MINI_CUTS.keys() + [""])[value]
+			var cut_name: String = (MINI_CUTS.keys() + [""])[value]
 			for model in models:
 				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < hairstyles.size())
 				model.material_override.set_shader_parameter("own_sideburns", cut_name in OWN_SIDEBURNS)
@@ -435,7 +432,7 @@ func _ui() -> void:
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
 	_color_reset()
 	_category("ヘア")
-	_pick("髪型","cut",["ショート"] + MINI_CUTS.keys() + ["なし"])
+	_pick("髪型","cut",MINI_CUTS.keys() + ["なし"])
 	_color("髪の色","hair","e18a50")
 	_pick("染め方","gradient_on",["単色","グラデーション"])
 	_color("毛先の色","tips","783a50")

@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dqhmq7rfgwa8r"
-path.s3tc="res://.godot/imported/sample_chibi_knight_3d_model_basecolor.jpg-d19456c7c4064872d8e2644462b40dac.s3tc.ctex"
+uid="uid://dfdqo65kp2yhw"
+path.s3tc="res://.godot/imported/hair_basecolor.jpg-a9251b4bc4c65d3da9eeb05bfb23c713.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "f42efa0cb38dc33c1fe0416923edc2f0"
+"md5": "c9ee14cfb09c688cea104643c75faf50"
 }
 
 [deps]
 
-source_file="res://assets/characters/tripo/base/mini_male/sample_chibi_knight_3d_model_basecolor.jpg"
-dest_files=["res://.godot/imported/sample_chibi_knight_3d_model_basecolor.jpg-d19456c7c4064872d8e2644462b40dac.s3tc.ctex"]
+source_file="res://assets/characters/tripo/hair/mini-short/hair_basecolor.jpg"
+dest_files=["res://.godot/imported/hair_basecolor.jpg-a9251b4bc4c65d3da9eeb05bfb23c713.s3tc.ctex"]
 
 [params]
 

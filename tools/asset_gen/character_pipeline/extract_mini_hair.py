@@ -6,7 +6,8 @@ Faces are only selected, and those on the hairline are cut along a smooth contou
 no vertex moves and no surface is added. The hair keeps the coordinates of the whole character (feet at y 0), so its placement in mini_editor.gd is a fit from the source head to the base head.
 A face is hair by the colour of its texels. Highlights on the strands are as pale as skin, but they are
 islands: only pale faces joined to the body through other pale faces are removed.
-Where the hair is as pale as the skin, a source with "creases" is parted along the folds between strands and skin instead.
+Where the hair is as pale as the skin, a source with "creases" is parted along the folds between strands and skin instead;
+with a "saturation" as well, the pale faces joined to the skin are parted from the hair beforehand.
 The limits in SOURCES were measured on each source, found by the name of its folder; add an entry for another one.
 """
 import io
@@ -117,6 +118,22 @@ SOURCES = {
                      ((-1, .64, -1), (-.12, 2, -.04)), ((.12, .64, -1), (1, 2, -.04)),  # behind the ears
                      ((-.18, .73, -.04), (-.165, .80, -.019)), ((-.18, .7785, -.02), (-.166, .80, -.005)),  # around that rim
                      ((-.12, .655, -.2), (.12, .70, -.06))],  # nape
+        },
+        "hairline": (0, 0, 0),
+    },
+    # Skin and scarf are told by colour where they are lit; folds settle the red shade along the hairline and the neck.
+    "mini-short": {
+        "saturation": .55, "hue": .04,
+        "creases": {
+            "skin": [((-1, 0, -1), (1, .595, 1)), ((-.045, .595, -.03), (.045, .655, .06)),  # body, neck
+                     ((-.06, .66, .09), (.06, .70, .2)), ((-.05, .655, .02), (.05, .69, .1))],  # chin, jaw
+            "hair": [((-1, .87, -1), (1, 2, 1)), ((-1, .69, -1), (1, 2, -.06)),  # crown, back
+                     ((-1, .79, -1), (-.15, 2, 1)), ((.15, .79, -1), (1, 2, 1)),  # sides
+                     ((-.07, .70, .156), (.07, 2, 1)),  # fringe
+                     ((-1, .67, .042), (-.121, 2, .1)), ((.121, .67, .042), (1, 2, .1)),  # side locks
+                     ((-1, .69, .1), (-.106, 2, 1)), ((.106, .69, .1), (1, 2, 1)),
+                     ((-.12, .595, -.2), (.12, .69, -.032)),  # nape, then the locks behind the ears
+                     ((-.13, .595, -.06), (-.058, .70, -.002)), ((.058, .595, -.06), (.13, .70, -.002))],
         },
         "hairline": (0, 0, 0),
     },
@@ -262,8 +279,10 @@ def select(points, faces, share, limits):
     return label == sizes.argmax()
 
 
-def part(points, faces, seeds):
-    """Part hair from skin along concave folds: spread the seeds over the faces, hardly passing across a fold."""
+def part(points, faces, seeds, pale=None):
+    """Part hair from skin along concave folds: spread the seeds over the faces, hardly passing across a fold.
+
+    Faces in pale, if given, are seeds of the skin too where they are joined to its boxes."""
     neighbours = adjacency(points, faces)
     centre = points[faces].mean(1)
     a, b, c = points[faces].transpose(1, 0, 2)
@@ -275,6 +294,9 @@ def part(points, faces, seeds):
     concave = ((centre[there] - centre[here]) * (normal[here] - normal[there])).sum(1) > 0
     bond = np.exp(-angle / np.where(concave, FOLD, 90))
     skin = inside(centre, seeds["skin"])
+    if pale is not None:
+        label, _ = components(pale | skin, neighbours)
+        skin = np.isin(label, np.unique(label[skin]))
     hair = inside(centre, seeds["hair"]) & ~skin
     value = np.where(hair, 1., np.where(skin, 0., .5))
     total = np.maximum(np.bincount(here, bond, len(faces)), 1e-9)
@@ -373,7 +395,8 @@ def main(source, target):
     total = len(faces)
     points, normals, uv, faces = split(points, normals, uv, faces, np.asarray(image), limits)
     if "creases" in limits:
-        keep = part(points, faces, limits["creases"])
+        pale = hair_share(uv[faces], np.asarray(image), limits) < .5 if "saturation" in limits else None
+        keep = part(points, faces, limits["creases"], pale)
     else:
         keep = select(points, faces, hair_share(uv[faces], np.asarray(image), limits), limits)
     jpeg = io.BytesIO()
