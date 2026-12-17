@@ -29,9 +29,11 @@ var models: Array[MeshInstance3D] = []
 var hairstyles: Array[MeshInstance3D] = []
 var scarf := MeshInstance3D.new()
 var armor: Array[MeshInstance3D] = []
+var suit: Array[MeshInstance3D] = []
 var cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var column: VBoxContainer
+var swatches: Array[Callable] = [] # puts back each colour of the category being built
 var panel := PanelContainer.new()
 var details := PanelContainer.new()
 var categories := VBoxContainer.new()
@@ -138,16 +140,47 @@ func _ready() -> void:
 	collar.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	scarf.mesh = collar
 	_attach(scarf,2,null)
-	_load_gear("armor",armor)
+	_load_gear("armor/0001",armor)
 	_line_armpits()
-	_load_gear("cloak",cloak)
+	_load_gear("armor/0002",suit)
+	_load_gear("cloak/0001",cloak)
 	_ui()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
-# Both exports use identity transforms and one atlas per piece.
+# Armour 0002 is one connected mesh of a whole character. Drop the head above the sloping
+# rim of the collar, then the neck standing inside it, in source coordinates. The skin in the
+# notch of the collar stays: it closes the front when the body leans.
+func _strip_head(mesh: Mesh) -> ArrayMesh:
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var kept := PackedInt32Array()
+	for i in range(0,indices.size(),3):
+		var a := indices[i]
+		var b := indices[i+1]
+		var c := indices[i+2]
+		var p := (points[a]+points[b]+points[c])/3.
+		var normal := normals[a]+normals[b]+normals[c]
+		# Just over the rim, the collar faces up while the chin and the hair face down.
+		var above := p.y-.6275+.198*(p.z+.0486)
+		if above > .007 or (above > 0. and normal.y < 0.) or (p.y > .620 and p.z < -.052):
+			continue
+		# The neck faces away from its axis, the lining of the collar towards it.
+		var radial := Vector3(p.x,0,p.z-.012)
+		var reach := .047 if p.y > .612 else .0555
+		if (p.y > .597 or p.z < .03) and p.y > .555 and radial.length() < reach and radial.dot(normal) > 0.:
+			continue
+		kept.append_array([a,b,c])
+	arrays[Mesh.ARRAY_INDEX] = kept
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return result
+
+# All exports use identity transforms and one atlas per piece.
 func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
-	var path := "res://assets/characters/tripo/%s/0001/model.glb" % folder
+	var path := "res://assets/characters/tripo/%s/model.glb" % folder
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	if doc.append_from_file(path,state) != OK:
@@ -158,8 +191,10 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		var source := node as MeshInstance3D
 		var bounds := source.mesh.get_aabb()
 		var part := 3 # torso
-		if folder == "cloak":
+		if folder.begins_with("cloak"):
 			part = 7
+		elif folder == "armor/0002":
+			part = 8 # the whole outfit, gloves included
 		elif bounds.position.y < .01:
 			part = 5 # boots
 		elif absf(bounds.get_center().x) > .10:
@@ -167,7 +202,7 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		elif bounds.end.y < .40:
 			part = 6 # skirt and trousers
 		var item := MeshInstance3D.new()
-		item.mesh = source.mesh
+		item.mesh = _strip_head(source.mesh) if part == 8 else source.mesh
 		var material := source.get_active_material(0) as BaseMaterial3D
 		_attach(item,part,material.albedo_texture)
 		pieces.append(item)
@@ -267,6 +302,8 @@ func _change(key: String, value: Variant) -> void:
 			scarf.visible = value == 2
 			for piece in armor:
 				piece.visible = value == 3
+			for piece in suit:
+				piece.visible = value == 4
 		"cloak":
 			combat.cloaked = value == 1
 			for piece in cloak:
@@ -328,6 +365,21 @@ func _color(title: String,key: String,hex: String) -> void:
 	picker.color_changed.connect(func(c): _change(key,c))
 	_row(title,picker)
 	_change(key,picker.color)
+	swatches.append(func():
+		picker.color = Color(hex)
+		_change(key,picker.color))
+
+# Put every colour of the current category back to its initial value.
+func _color_reset() -> void:
+	var resets := swatches.duplicate()
+	swatches.clear()
+	var button := Button.new()
+	button.text = "色をリセット"
+	button.custom_minimum_size.y = 38
+	button.pressed.connect(func():
+		for reset: Callable in resets:
+			reset.call())
+	column.add_child(button)
 
 func _category(title: String) -> void:
 	var index := pages.get_tab_count()
@@ -383,6 +435,7 @@ func _ui() -> void:
 	_slider("手の長さ","arms",82,115)
 	_slider("足の長さ","legs",82,118)
 	_color("肌の色","skin","ffcaa8")
+	_color_reset()
 	_category("顔")
 	_pick("目の形","shape",["ノーマル","丸目","ツリ目","猫目","大人し目","タレ目","キツネ目","不気味目"])
 	_pick("瞳の種類","eye_type",["標準","糸目","竜眼","魔族","魔眼","悪魔","渦巻き","星眼","白濁","異形"])
@@ -396,6 +449,7 @@ func _ui() -> void:
 	_pick("口の形","mouth_shape",["ノーマル","すまし","逆三角形","ニヤリ","ギザ歯","舌出し","ぽかん","むっ","への字","波口","大口"])
 	_pick("髭","beard",["なし","あり"])
 	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
+	_color_reset()
 	_category("ヘア")
 	_pick("髪型","cut",["ショート","セミロング","2ブロック"] + MINI_CUTS.keys() + ["なし"])
 	_color("髪の色","hair","e18a50")
@@ -403,15 +457,18 @@ func _ui() -> void:
 	_color("毛先の色","tips","783a50")
 	_pick("インナー染め","two_tone",["なし","あり"])
 	_color("髪の内側","under","774756")
+	_color_reset()
 	_category("衣装")
 	_color("インナー","inner","544150")
-	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001"])
+	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002"])
 	_color("服の色","cloth","456199")
 	_color("鎧・ベース","armor_base","f8e9dc")
 	_color("鎧・装飾","armor_trim","efb171")
 	_color("鎧・革","armor_leather","82482f")
+	_color("鎧 0002・布","suit_cloth","91895c")
 	_pick("マント","cloak",["なし","マント 0001"])
 	_color("マントの色","cloak_color","315db0")
+	_color_reset()
 	_category("武器・攻撃プレビュー")
 	_pick("武器","weapon",Reference.WARDROBE.weapon.values())
 	sheathe_button.text = "納刀"

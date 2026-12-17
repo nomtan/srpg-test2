@@ -3,11 +3,12 @@ render_mode cull_disabled, specular_disabled;
 
 uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
-uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak
+uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak, one-piece suit
 uniform vec3 cloak_color;
 uniform vec3 armor_base = vec3(.972549,.913725,.862745);
 uniform vec3 armor_trim = vec3(.937255,.694118,.443137);
 uniform vec3 armor_leather = vec3(.509804,.282353,.184314);
+uniform vec3 suit_cloth = vec3(.568627,.537255,.360784);
 uniform bool cloak_pressed; // a shield is worn over the cloak
 uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
@@ -116,8 +117,21 @@ const float CLOAK_BASE = .152;
 const float CLOAK_PRESS = -.145;
 const float CLOAK_FOLDS = .15;
 
+const float SUIT_DROP = .014;
+// How far a point of the suit belongs to the arm: the whole cuff, but not the pouches below it.
+float suit_arm_weight(float x, float y) {
+	// Below the cuff the limit runs over the pouches, then drops under the glove.
+	float below = .428-.9*max(x-.19,0.);
+	// A tight bend at the armpit, a wide one over the shoulder.
+	float top = smoothstep(.47,.54,y);
+	return smoothstep(below-.006,below+.006,y)
+		*smoothstep(mix(.102,.080,top),mix(.120,.150,top),x+(min(y,.52)-.50)*.5);
+}
+
 void vertex() {
 	vec3 p = VERTEX;
+	bool has_arms = part == 0 || part == 4 || part == 8;
+	float suit_arm = 0.;
 	// Fit the pieces before applying body proportions and pose.
 	if (part == 7) {
 		p.y += CLOAK_BASE;
@@ -134,24 +148,33 @@ void vertex() {
 	} else if (part >= 3) {
 		p.y *= 1.055;
 		p.z = p.z*1.12+.008;
-		p.x *= part == 4 ? 1.085 : 1.11;
+		// The suit is one mesh: blend between the fits of the separate pieces.
+		if (part == 8) suit_arm = suit_arm_weight(abs(p.x)*1.085,p.y);
+		p.x *= part == 4 ? 1.085 : mix(1.11,1.085,suit_arm);
 		// Match the inner shirt's shoulder line. Keep sleeves rigid and blend
 		// the breastplate into the unchanged waist below the chest.
 		float shoulder_raise = (female ? .015 : .027) + GEAR_LIFT;
+		// The suit sits lower at the collar and shoulders; its gloves stay on the hands.
+		if (part == 8) shoulder_raise -= SUIT_DROP*(1.-smoothstep(.17,.28,abs(p.x)));
 		if (part == 4) {
 			p.y += shoulder_raise;
-		} else if (part == 3) {
-			p.y += shoulder_raise*smoothstep(.452,.57,p.y);
+		} else if (part == 3 || part == 8) {
+			p.y += shoulder_raise*max(suit_arm,smoothstep(.452,.57,p.y));
 		}
 	}
 	rest = p;
-	if (part == 0 && outfit == 3) {
+	if (part == 0 && outfit >= 3) {
 		// Tuck the shoulders under the breastplate, fading out at the jaw.
 		float tuck = 1.-smoothstep(.652,.668,p.y);
 		float shoulder = smoothstep(.029,.073,length(p.xz));
 		shoulder = max(shoulder,smoothstep(.032,.059,abs(p.x)));
 		p.y -= .075*shoulder*tuck;
 		p.xz *= 1.-.18*tuck;
+		if (outfit == 4) {
+			// Follow the lower collar of the suit, and keep the nape inside it.
+			p.y -= SUIT_DROP*shoulder*tuck;
+			p.z = mix(p.z,max(p.z,-.028),tuck);
+		}
 		rest = p;
 	}
 	if (part == 1) {
@@ -175,13 +198,14 @@ void vertex() {
 		*smoothstep(.098,.145,x + (y-.55)*.52);
 	float leg = (1.-smoothstep(.275,.374,y))*smoothstep(.0,.006+.042*smoothstep(.225,.33,y),x);
 	if (part == 4) arm = smoothstep(.085,.15,x);
+	if (part == 8) arm = suit_arm;
 	if (part == 7 || part == 3 || part == 4) leg = 0.;
 	float torso = 1.-smoothstep(.60,.68,y);
 	float wide = (build-1.)*torso;
 	p.x += wide*side*min(x,.116);
 	p.z *= 1.+wide;
 	vec3 n = NORMAL;
-	if ((part==0 || part==4) && arm>0.) {
+	if (has_arms && arm>0.) {
 		// Scale perpendicular to the forearm through the palm.
 		vec2 across = vec2(.70710678*side,.70710678);
 		float thickness = wide*smoothstep(.15,.25,x);
@@ -196,12 +220,12 @@ void vertex() {
 		// Pelvis below the waist, chest above it, the head turning about the neck.
 		vec3 neck = vec3(0.,.64+extra,0.);
 		float upper_w = smoothstep(.36,.46,y);
-		float head_w = (part == 3 || part == 4) ? 0. : smoothstep(.62,.68,y);
+		float head_w = (part == 3 || part == 4 || part == 8) ? 0. : smoothstep(.62,.68,y);
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
 		r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head_w);
 		vec3 rn = mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w);
 		rn = mix(rn,rig_head*n,head_w);
-		if ((part==0 || part==4) && arm>0.) {
+		if (has_arms && arm>0.) {
 			// Upper arm from the shoulder, forearm and hand from the elbow (mini_combat.gd: UPPER, FORE).
 			vec3 axis = normalize(vec3(side,-1.,0.));
 			vec3 l = (q-vec3(side*.111*build,.60+extra,.012))*arms;
@@ -276,7 +300,7 @@ void vertex() {
 		VERTEX = r;
 		NORMAL = normalize(rn);
 	} else {
-		if ((part==0 || part==4) && arm>0.) {
+		if (has_arms && arm>0.) {
 			vec3 shoulder = vec3(side*.111*build,.60,.012);
 			vec3 a = (p-shoulder)*arms;
 			float drop = -.61*side*active_mix;
@@ -524,6 +548,22 @@ vec3 armor_tint(vec3 c) {
 	return clamp(c + plate*base_delta + metal*mix(leather_delta,trim_delta,gold),0.,1.);
 }
 
+// The green cloth has its own colour; trim and leather share those of the plate armour.
+vec3 suit_tint(vec3 c, vec3 p) {
+	float green = smoothstep(-.11,-.04,c.g-c.r)*smoothstep(.18,.30,(c.g-c.b)/max(c.g,.01));
+	vec3 dyed = c+(suit_cloth-vec3(145.,137.,92.)/255.)*(c.g*255./137.);
+	vec3 result = mix(armor_tint(c),clamp(dyed,0.,1.),green);
+	// The forearm is bare between the cuff and the bracelet.
+	float along = (abs(p.x)-.111-p.y+(female ? .608 : .620))*.70710678;
+	float bare = smoothstep(.108,.118,along)*(1.-smoothstep(.160,.168,along))
+		*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))
+		*(1.-smoothstep(.14,.19,c.g-c.b))*smoothstep(.45,.60,c.r)*smoothstep(.15,.17,abs(p.x));
+	// So is the throat in the notch of the collar.
+	bare = max(bare,smoothstep(.618,.628,p.y+SUIT_DROP)*(1.-smoothstep(.066,.072,p.z+.35*abs(p.x)))
+		*step(.03,p.z)*smoothstep(.52,.64,(c.r-c.g)/max(c.r-c.b,.01))*smoothstep(.45,.60,c.r));
+	return mix(result,c*skin/vec3(1.,.79,.66),bare);
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
@@ -541,10 +581,12 @@ void fragment() {
 	} else if ((part == 3 || part == 4) && !FRONT_FACING && x > .05 && y < .64) {
 		// The inside of the shells, seen through the armhole of a swinging arm.
 		c = lining;
+	} else if (part == 8) {
+		c = suit_tint(c,rest)*(FRONT_FACING ? 1. : .55);
 	} else if (part >= 3 && part <= 6) {
 		c = armor_tint(c);
 	} else if (part == 0) {
-		if (outfit == 3) {
+		if (outfit >= 3) {
 			// Trim the raised undershirt edges along the flare of the collar.
 			float half_width = .043+.016*(1.-smoothstep(.597,.642,y));
 			if (y < .56 || (y < .662 && x > half_width)) discard;
@@ -659,7 +701,7 @@ void fragment() {
 				bool lip = abs(y-.714+.28*x)<.008 && x<.046;
 				if ((style==0 && lip)||(style==1 && chin && x<.034)||(style==2 && (lip||chin))) c=hair*shade;
 			}
-		} else if (outfit == 3) {
+		} else if (outfit >= 3) {
 			vec3 neck_skin = skin*mix(vec3(.94,.78,.68),c/vec3(1.,.79,.66),smoothstep(.646,.672,y));
 			c = mix(inner,neck_skin,smoothstep(.60,.632,y));
 		} else if (x>.235 && y>.30 && y<.53) {
