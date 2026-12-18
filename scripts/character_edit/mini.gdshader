@@ -211,7 +211,7 @@ void vertex() {
 		float amount = maturity();
 		float front = smoothstep(.008,.075,p.z);
 		float jaw = smoothstep(.640,.684,p.y)*(1.-smoothstep(.697,.772,p.y));
-		p.x *= 1.-.085*amount*jaw*front;
+		p.x *= 1.-.04*float(min(face_style, 4))*jaw*front;
 		p.y -= .004*amount*jaw*front*(1.-smoothstep(.018,.090,abs(p.x)));
 		// Lengthen the lower face in four equal steps. Keep the lids, hairline
 		// and neck fixed, translating the mouth with the surrounding skin.
