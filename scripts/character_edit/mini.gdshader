@@ -213,6 +213,12 @@ void vertex() {
 		float jaw = smoothstep(.640,.684,p.y)*(1.-smoothstep(.697,.772,p.y));
 		p.x *= 1.-.085*amount*jaw*front;
 		p.y -= .004*amount*jaw*front*(1.-smoothstep(.018,.090,abs(p.x)));
+		// Lengthen the lower face in four equal steps. Keep the lids, hairline
+		// and neck fixed, translating the mouth with the surrounding skin.
+		float length_step = float(min(face_style, 4)) * .0035;
+		float lower_face = 1. - smoothstep(.674, .748, rest.y);
+		float chin_front = smoothstep(.040, .090, rest.z);
+		p.y -= length_step * lower_face * chin_front * smoothstep(.625, .659, rest.y);
 		// Raise the eyes slightly towards the brows without moving the hairline.
 		float midface = smoothstep(.703,.748,p.y)*(1.-smoothstep(.788,.835,p.y));
 		p.y += .005*amount*midface*front;
