@@ -68,6 +68,7 @@ uniform vec3 inner;
 uniform vec3 cloth;
 uniform int shape;
 uniform int eye_type;
+uniform int face_style = 0;
 uniform int mouth_shape = 0;
 uniform sampler2D mouths : filter_linear_mipmap, repeat_disable;
 uniform float lash;
@@ -200,6 +201,16 @@ void vertex() {
 		p.yz = centre + pitch*(p.yz-centre);
 		NORMAL.yz = pitch*NORMAL.yz;
 		rest = p;
+	}
+	// Keep rest coordinates intact so the painted features follow the face.
+	if (part == 0 && face_style == 1) {
+		float front = smoothstep(.008,.075,p.z);
+		float jaw = smoothstep(.640,.684,p.y)*(1.-smoothstep(.697,.772,p.y));
+		p.x *= 1.-.085*jaw*front;
+		p.y -= .004*jaw*front*(1.-smoothstep(.018,.090,abs(p.x)));
+		// Raise the eyes slightly towards the brows without moving the hairline.
+		float midface = smoothstep(.703,.748,p.y)*(1.-smoothstep(.788,.835,p.y));
+		p.y += .005*midface*front;
 	}
 	if (part == 0 && ear_reach != vec3(0.)) {
 		// Only the ear, the more the further it stands out from the head. The paint follows the rest pose.
@@ -632,6 +643,7 @@ void fragment() {
 				float local = x-.067;
 				// Mirror one contour and keep lashes in the same coordinates as the lids.
 				float opening = (1.-blink)*(eye_size<.4 ? eye_size/.4 : 1.+.45*(eye_size-.4));
+				if (face_style==1) opening *= .84;
 				if (eye_type==1) opening = 0.;
 				float shut = 1.-smoothstep(.02,.24,opening);
 				float closed = .752+5.*local*local;
