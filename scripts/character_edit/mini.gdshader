@@ -71,7 +71,7 @@ uniform int eye_type;
 uniform int face_style = 0;
 // Shape the jaw and eyes together. Keep the original subtle preset at 1.0.
 float maturity() {
-	return face_style == 0 ? 0. : (face_style == 1 ? 1. : (face_style == 2 ? 1.5 : 2.));
+	return face_style == 0 ? 0. : .5 * (1. + float(clamp(face_style, 1, 4)));
 }
 uniform int mouth_shape = 0;
 uniform sampler2D mouths : filter_linear_mipmap, repeat_disable;
