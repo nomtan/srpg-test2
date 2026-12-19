@@ -13,6 +13,7 @@ uniform bool cloak_pressed; // a shield is worn over the cloak
 uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
 uniform vec4 hair_fit = vec4(1.,0.,0.,0.);
+uniform int body_type = 0;
 uniform float build = 1.0;
 uniform float arms = 1.0;
 uniform float legs = 1.0;
@@ -145,6 +146,65 @@ float suit_arm_weight(float x, float y) {
 		*smoothstep(mix(.102,.080,top),mix(.120,.150,top),x+(min(y,.52)-.50)*.5);
 }
 
+// Apply the preset in rest space before the existing build and pose controls.
+// Index order matches the body_type menu. Widths are relative to the base mesh.
+vec3 body_profile(vec3 p) {
+	float y = p.y;
+	float x = abs(p.x);
+	float side = sign(p.x);
+	float chest = smoothstep(.40,.57,y);
+	float hips = 1.-smoothstep(.34,.47,y);
+	float hand = smoothstep(.20,.32,x);
+	float torso;
+	float sleeve;
+	float thigh;
+	float stance;
+	if (body_type == 1) { // Broad chest, heavy fists and lean legs
+		torso = mix(1.22,1.68,chest)-.20*hips;
+		sleeve = mix(1.24,1.65,hand);
+		thigh = .79;
+		stance = .034;
+	} else if (body_type == 2) { // Slender
+		torso = .68+.09*chest;
+		sleeve = .71;
+		thigh = .70;
+		stance = -.011;
+	} else if (body_type == 3) { // Stocky
+		torso = 1.27+.12*chest;
+		sleeve = 1.35;
+		thigh = 1.32;
+		stance = .024;
+	} else if (body_type == 4) { // Narrow waist and flared lower legs
+		torso = .59+.14*chest+.29*hips;
+		sleeve = .72+.28*hand;
+		thigh = mix(1.53,.91,smoothstep(.05,.30,y));
+		stance = .014;
+	} else { // Round belly
+		torso = 1.16+.65*(1.-smoothstep(.0,.235,abs(y-.461)));
+		sleeve = 1.10;
+		thigh = 1.12;
+		stance = .018;
+	}
+
+	// Blend at the shoulders and hips. Follow the diagonal arm axis instead
+	// of scaling fingers and toes away from the centre of the character.
+	float arm = smoothstep(.60,.67,x+y)*smoothstep(.105,.168,x);
+	float leg = 1.-smoothstep(.26,.365,y);
+	float neck = 1.-smoothstep(.575,.652,y);
+	vec3 trunk = vec3(p.x*torso,y,p.z*torso);
+	if (body_type == 5) trunk.z += .048*(1.-smoothstep(.0,.19,abs(y-.423)));
+	float axis = .105-.09*y;
+	float leg_side = smoothstep(-.017,.017,p.x)*2.-1.;
+	vec3 lower = vec3(leg_side*(axis+stance)+(p.x-leg_side*axis)*thigh,y,p.z*thigh);
+	vec3 limb = p;
+	vec2 across = vec2(side,1.)*.707107;
+	limb.xy += across*dot(across,p.xy-vec2(side*.30,.416))*(sleeve-1.);
+	limb.z *= sleeve;
+	float shoulder_width = body_type == 1 ? 1.56 : torso;
+	limb.x += side*.125*(shoulder_width-1.);
+	return mix(p,mix(mix(trunk,lower,leg),limb,arm),neck);
+}
+
 void vertex() {
 	vec3 p = VERTEX;
 	bool has_arms = part == 0 || part == 4 || part == 8;
@@ -245,6 +305,7 @@ void vertex() {
 	if (part == 8) arm = suit_arm;
 	if (part == 7 || part == 3 || part == 4) leg = 0.;
 	float torso = 1.-smoothstep(.60,.68,y);
+	if (part == 0 && outfit == 0 && body_type > 0 && y < .652) p = body_profile(p);
 	float wide = (build-1.)*torso;
 	p.x += wide*side*min(x,.116);
 	p.z *= 1.+wide;
