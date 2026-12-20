@@ -257,6 +257,7 @@ func _line_armpits() -> void:
 func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
+	mat.set_shader_parameter("arm_landmarks",combat.ARM_LANDMARKS)
 	mat.set_shader_parameter("part",part)
 	mat.set_shader_parameter("atlas",texture)
 	mat.set_shader_parameter("lining",Vector3(ARMPIT_COLOR.r,ARMPIT_COLOR.g,ARMPIT_COLOR.b))

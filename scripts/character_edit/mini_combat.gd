@@ -23,8 +23,9 @@ const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
 # The mini body's joints at rest (mini.gdshader bends about the same points). Shoulder and hip for the left side
 # (x mirrored for the right), the knee and ankle from the hip; heights stretch with the legs slider.
 const SHOULDER := Vector3(.111, .60, .012)
-const UPPER := .135
-const FORE := .135
+# Shoulder-axis distances on the fitted mini mesh: elbow, narrowest wrist section, grip.
+# Pass these rest landmarks to mini.gdshader too; curled fingers never change the IK length.
+const ARM_LANDMARKS := Vector3(.135, .190, .270)
 const HIP := Vector3(.076, .33, .016)
 const KNEE := Vector3(.013, -.165, -.016)
 const ANKLE := Vector3(.022, -.276, -.011)
@@ -398,8 +399,13 @@ func _leg_length() -> float:
 	return -ANKLE.y * legs
 
 
+func _fore_to_grip() -> float:
+	# The elbow-to-wrist segment scales; the part of the hand around the handle does not.
+	return (ARM_LANDMARKS.y - ARM_LANDMARKS.x) * reach + (ARM_LANDMARKS.z - ARM_LANDMARKS.y)
+
+
 func _arm_length() -> float:
-	return (UPPER + FORE) * reach
+	return ARM_LANDMARKS.x * reach + _fore_to_grip()
 
 
 func _pelvis() -> Vector3:
@@ -639,7 +645,7 @@ func _hold(pose: Dictionary, side: String, point: Vector3, blade: Vector3, elbow
 ## Two-bone arm IK: the palm to target, the elbow bending toward hint.
 func _reach(pose: Dictionary, side: String, target: Vector3, hint: Vector3) -> void:
 	var shoulder := _shoulder(pose, side)
-	var joints := _two_bone(shoulder, target, UPPER * reach, FORE * reach, hint)
+	var joints := _two_bone(shoulder, target, ARM_LANDMARKS.x * reach, _fore_to_grip(), hint)
 	pose["upper_" + side] = (joints[0] - shoulder).normalized()
 	pose["fore_" + side] = (joints[1] - joints[0]).normalized()
 
@@ -726,8 +732,8 @@ func _key_weight(time: float, weight_of: Callable) -> float:
 ## The joints of a pose: per side the shoulder, elbow and palm.
 func _arm_joints(pose: Dictionary, side: String) -> Array:
 	var shoulder := _shoulder(pose, side)
-	var elbow: Vector3 = shoulder + pose["upper_" + side] * UPPER * reach
-	return [shoulder, elbow, elbow + pose["fore_" + side] * FORE * reach]
+	var elbow: Vector3 = shoulder + pose["upper_" + side] * ARM_LANDMARKS.x * reach
+	return [shoulder, elbow, elbow + pose["fore_" + side] * _fore_to_grip()]
 
 
 ## The left palm moved onto the handle below the right one, by weight.

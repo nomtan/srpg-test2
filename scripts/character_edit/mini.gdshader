@@ -19,6 +19,8 @@ uniform float head_scale = 1.0;
 uniform float build = 1.0;
 uniform float arms = 1.0;
 uniform float arm_width = 1.0;
+// Shoulder-space distances to elbow, wrist and grip, supplied by the same rig that places held gear.
+uniform vec3 arm_landmarks;
 uniform float torso_offset = 0.0;
 uniform float legs = 1.0;
 uniform float phase;
@@ -220,13 +222,28 @@ vec3 body_profile(vec3 p, float suit_arm) {
 	return mix(p,mix(mix(trunk,lower,leg),limb,arm),neck);
 }
 
-// Shoulder-local coordinates. Only reach changes the elbow and wrist distances.
-vec3 scale_arm(vec3 offset, vec3 axis, inout vec3 normal) {
+// Deform the arm up to the wrist, not the palm. Classify vertices on the fitted rest mesh,
+// before body presets, finger curl or either slider can move them across the cuff.
+vec3 scale_arm(vec3 offset, vec3 axis, float rest_along, inout vec3 normal) {
 	if (arms == 1. && arm_width == 1.) return offset;
-	vec3 along = axis*dot(offset,axis);
-	vec3 axial_normal = axis*dot(normal,axis);
-	normal = normalize(axial_normal/arms+(normal-axial_normal)/arm_width);
-	return along*arms+(offset-along)*arm_width;
+	float wrist = arm_landmarks.y;
+	const float seam = .010;
+	if (rest_along >= wrist+seam) return offset + axis*wrist*(arms-1.);
+
+	// Smoothly cap axial stretch at the wrist. Above the cuff the offset stays rigid.
+	float t = clamp((rest_along-(wrist-seam))/(2.*seam),0.,1.);
+	float bone = rest_along-seam*t*t;
+	float span = wrist+seam-arm_landmarks.x;
+	float u = clamp((rest_along-arm_landmarks.x)/span,0.,1.);
+	float width = mix(arm_width,1.,u*u*(3.-2.*u));
+	vec3 radial = offset-axis*dot(offset,axis);
+
+	// Inverse-transpose of the tapered radial scale and axial stretch.
+	vec3 radial_n = (normal-axis*dot(normal,axis))/width;
+	float slope = (1.-arm_width)*6.*u*(1.-u)/span;
+	float stretch = mix(arms,1.,t);
+	normal = normalize(radial_n + axis*(dot(normal,axis)-slope*dot(radial,radial_n))/stretch);
+	return offset + axis*bone*(arms-1.) + radial*(width-1.);
 }
 
 void vertex() {
@@ -315,6 +332,8 @@ void vertex() {
 		p.z += (p.x > 0. ? ear_reach.y : ear_reach.z)*out_w;
 	}
 	float side = sign(p.x);
+	vec3 arm_axis = vec3(side,-1.,0.)*.70710678;
+	float rest_along = dot(rest-vec3(side*.111,.60,.012),arm_axis);
 	float x = abs(p.x);
 	float y = p.y;
 	float sprint = step(2.5,pace);
@@ -328,6 +347,7 @@ void vertex() {
 	if (part == 4) arm = smoothstep(.085,.15,x);
 	if (part == 8) arm = suit_arm;
 	if (part == 7 || part == 3 || part == 4) leg = 0.;
+	if (has_arms) leg *= 1.-arm; // The lowest fingertips can share a thigh's height.
 	float torso = 1.-smoothstep(.60,.68,y);
 	// Fit after recording rest/UV and before posing. Hair stays on the original head.
 	if (body_type > 0 && part != 1 && y < .652) p = body_profile(p,suit_arm);
@@ -373,8 +393,8 @@ void vertex() {
 		vec3 rn = mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w);
 		rn = mix(rn,rig_head*n,head_w);
 		if (has_arms && arm>0.) {
-			// Upper arm from the shoulder, forearm and hand from the elbow (mini_combat.gd: UPPER, FORE).
-			vec3 axis = normalize(vec3(side,-1.,0.));
+			// Upper arm from the shoulder, forearm and hand from the elbow.
+			vec3 axis = arm_axis;
 			vec3 l = p-vec3(side*.111*build,.60,.012);
 			if (side < 0. ? grip_right : grip_left) {
 				// Bend the four fingers around the palm centre, leaving the opposing thumb in place.
@@ -387,12 +407,14 @@ void vertex() {
 					vec3 radial = axis*sin(angle)+back*cos(angle);
 					vec3 tangent = axis*cos(angle)-back*sin(angle);
 					float radius = max(.010,depth*.72+.007);
-					l += bend*(axis*(.270-along)-back*depth+radial*radius);
+					l += bend*(axis*(arm_landmarks.z-along)-back*depth+radial*radius);
 					n += bend*((tangent-axis)*dot(n,axis)+(radial-back)*dot(n,back));
 				}
 			}
-			l = scale_arm(l,axis,n);
-			float fore_w = smoothstep(.115*arms,.155*arms,dot(l,axis));
+			// Pose weights must not change with either slider, even with curled fingers.
+			float pose_along = dot(l,axis);
+			float fore_w = smoothstep(.115,.155,rest_along);
+			l = scale_arm(l,axis,rest_along,n);
 			vec3 s = rig_shoulder_l;
 			vec3 e = rig_elbow_l;
 			mat3 u = rig_upper_l;
@@ -406,14 +428,14 @@ void vertex() {
 			vec4 wrist = side < 0. ? sword_wrist : left_wrist;
 			if (wrist.w < 1.) {
 				// Spread wrist rotation along the forearm, before curling reaches the palm.
-				vec3 palm = axis*.270*arms;
-				float weight = smoothstep(.165,.245,dot(l,axis)/arms);
+				vec3 palm = axis*(arm_landmarks.z+arm_landmarks.y*(arms-1.));
+				float weight = smoothstep(.165,.245,pose_along);
 				vec4 rot = normalize(mix(vec4(0.,0.,0.,1.),wrist,weight));
 				vec3 offset = l-palm;
 				l += 2.*cross(rot.xyz,cross(rot.xyz,offset)+rot.w*offset);
 				n += 2.*cross(rot.xyz,cross(rot.xyz,n)+rot.w*n);
 			}
-			r = mix(r,mix(s+u*l,e+f*(l-axis*.135*arms),fore_w),arm);
+			r = mix(r,mix(s+u*l,e+f*(l-axis*arm_landmarks.x*arms),fore_w),arm);
 			rn = mix(rn,mix(u*n,f*n,fore_w),arm);
 		}
 		if (leg>0.) {
@@ -451,11 +473,14 @@ void vertex() {
 		if (has_arms && arm>0.) {
 			vec3 shoulder = vec3(side*.111*build,.60,.012);
 			vec3 an = n;
-			vec3 a = scale_arm(p-shoulder,normalize(vec3(side,-1.,0.)),an);
+			vec3 neutral = p-shoulder;
+			vec3 a = scale_arm(neutral,arm_axis,rest_along,an);
 			float drop = -.61*side*active_mix;
 			a.xy = turn(drop)*a.xy;
 			an.xy = turn(drop)*an.xy;
-			float elbow = smoothstep(.105,.194,-a.y/arms);
+			float elbow = smoothstep(.105,.194,-(turn(drop)*neutral.xy).y);
+			// A slim preset can bring the hand close to the torso; do not then blend it into the upper arm.
+			elbow = mix(elbow,1.,smoothstep(arm_landmarks.x,arm_landmarks.y,rest_along));
 			mat2 bend = turn(-active_mix*elbow*(.28+.91*speed-.12*wave));
 			a.y += .151*arms;
 			a.yz = bend*a.yz;
@@ -473,7 +498,7 @@ void vertex() {
 			p = mix(p,stride_leg(p,y,side,sn),leg);
 			n = mix(n,sn,leg);
 		}
-		mat2 lean = turn((.19*min(speed,1.)+.20*sprint)*smoothstep(.32,.55,y));
+		mat2 lean = turn((.19*min(speed,1.)+.20*sprint)*mix(smoothstep(.32,.55,y),1.,has_arms ? arm : 0.));
 		p.y -= .33+extra;
 		p.yz = lean*p.yz;
 		p.yz += vec2(-.014,.036)*sprint*smoothstep(.085,.33,y);
