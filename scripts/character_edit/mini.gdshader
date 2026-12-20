@@ -18,6 +18,7 @@ uniform float neck_width = 1.0;
 uniform float head_scale = 1.0;
 uniform float build = 1.0;
 uniform float arms = 1.0;
+uniform float torso_offset = 0.0;
 uniform float legs = 1.0;
 uniform float phase;
 uniform float pace;
@@ -347,11 +348,14 @@ void vertex() {
 		p += (p-vec3(0.,.655,0.)) * ((head_scale-1.)*weight);
 	}
 	float extra = (legs-1.)*.33;
+	// Stretch between hip and shoulder in rest space. Arms and hair move as units.
+	float spine = (part == 1 || part == 2) ? 1. : clamp((y-.33)/.27,0.,1.);
+	float rise = torso_offset*spine;
 	if (rigged) {
 		vec3 q = p;
-		q.y += extra;
+		q.y += extra+rise;
 		// Pelvis below the waist, chest above it, the head turning about the neck.
-		vec3 neck = vec3(0.,.64+extra,0.);
+		vec3 neck = vec3(0.,.64+extra+torso_offset,0.);
 		float upper_w = smoothstep(.36,.46,y);
 		float head_w = (part == 3 || part == 4 || part == 8) ? 0. : smoothstep(.62,.68,y);
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
@@ -361,7 +365,7 @@ void vertex() {
 		if (has_arms && arm>0.) {
 			// Upper arm from the shoulder, forearm and hand from the elbow (mini_combat.gd: UPPER, FORE).
 			vec3 axis = normalize(vec3(side,-1.,0.));
-			vec3 l = (q-vec3(side*.111*build,.60+extra,.012))*arms;
+			vec3 l = (p-vec3(side*.111*build,.60,.012))*arms;
 			if (side < 0. ? grip_right : grip_left) {
 				// Bend the four fingers around the palm centre, leaving the opposing thumb in place.
 				vec3 back = vec3(-axis.y*side,axis.x*side,0.);
@@ -452,7 +456,7 @@ void vertex() {
 			p = mix(p,shoulder+a,arm);
 			n = mix(n,an,arm);
 		}
-		p.y += extra;
+		p.y += extra+mix(rise,torso_offset,has_arms ? arm : 0.);
 		if (leg>0.) {
 			vec3 sn = n;
 			p = mix(p,stride_leg(p,y,side,sn),leg);

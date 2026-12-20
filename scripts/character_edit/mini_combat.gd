@@ -71,6 +71,7 @@ var kind := ""
 var body := 1.
 var reach := 1.
 var legs := 1.
+var torso_offset := 0.0
 ## A cloak is worn: a shield on the back goes over it.
 var cloaked := false
 ## The materials of the mini's meshes, posed through their rig uniforms.
@@ -406,7 +407,7 @@ func _pelvis() -> Vector3:
 
 
 func _shoulder_rest(side: String) -> Vector3:
-	return Vector3(_s(side) * SHOULDER.x * body, SHOULDER.y + HIP.y * (legs - 1.), SHOULDER.z)
+	return Vector3(_s(side) * SHOULDER.x * body, SHOULDER.y + torso_offset + HIP.y * (legs - 1.), SHOULDER.z)
 
 
 func _hip_rest(side: String) -> Vector3:
@@ -1054,7 +1055,7 @@ func _apply(pose: Dictionary) -> void:
 	for material: ShaderMaterial in materials:
 		for key: String in values:
 			material.set_shader_parameter(key, values[key])
-	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + HIP.y * (legs - 1.) + .02, 0)))
+	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
 	rig.reset_bone_poses()
 
 
