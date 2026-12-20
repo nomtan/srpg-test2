@@ -19,6 +19,11 @@ uniform float leg_width = 1.;
 uniform float neck_width = 1.0;
 uniform float head_scale = 1.0;
 uniform float build = 1.0;
+uniform float waist_width = 1.0;
+uniform float waist_round = 0.0;
+uniform float waist_solid = 0.0;
+uniform float torso_round = 0.0;
+uniform float torso_solid = 0.0;
 uniform float arms = 1.0;
 uniform float arm_width = 1.0;
 // Shoulder-space distances to elbow, wrist and grip, supplied by the same rig that places held gear.
@@ -358,6 +363,25 @@ void vertex() {
 	float shoulder_weight = max(smoothstep(.36,.59,y)*torso,has_arms ? arm : 0.);
 	if (part != 1) p.x += (build-1.)*shoulder_weight*side*min(x,.111);
 	vec3 n = NORMAL;
+	// Shape the torso and fitted clothing in rest space, fading into limb joints.
+	if (part != 1 && y > .27 && y < .63) {
+		float trunk = smoothstep(.27,.36,y)*(1.-smoothstep(.56,.63,y));
+		if (has_arms) trunk *= 1.-arm;
+		float waist = (waist_width-1.)*(1.-smoothstep(.38,.51,y));
+		float belly = torso_round*(1.-smoothstep(.0,.16,abs(y-.435)));
+		float chest = torso_solid*smoothstep(.36,.53,y);
+		vec2 fit = vec2(1.)+trunk*vec2(waist+.36*belly+.26*chest,.46*belly+.38*chest);
+		p.xz *= fit;
+		p.z += .028*belly*trunk;
+		n.xz /= fit;
+		// Round the lower belly and hips, or thicken the waist evenly up to the ribs.
+		float hip_curve = waist_round*trunk*(1.-smoothstep(.0,.115,abs(y-.362)));
+		float core = waist_solid*trunk*(1.-smoothstep(.405,.49,y));
+		vec2 hip_fit = vec2(1.)+vec2(.21,.34)*hip_curve+vec2(.24,.18)*core;
+		p.xz *= hip_fit;
+		p.z += .015*hip_curve;
+		n.xz /= hip_fit;
+	}
 	if (leg > 0. && leg_width != 1.) {
 		// Follow the hip, knee and ankle rather than scaling from the body's centre.
 		vec2 axis = mix(vec2(.098,.005),vec2(.089,0.),clamp((y-.054)/.111,0.,1.));
@@ -731,6 +755,14 @@ vec3 armor_tint(vec3 c) {
 }
 
 // The green cloth has its own colour; trim and leather share those of the plate armour.
+// Retain baked shadows while reducing differences in the source skin hues.
+vec3 body_skin(vec3 paint) {
+	vec3 base = vec3(1.,.79,.66);
+	vec3 weights = vec3(.3,.55,.15);
+	float tone = dot(paint,weights)/dot(base,weights);
+	return skin*mix(paint/base,vec3(mix(tone,1.,.18)),.78);
+}
+
 vec3 suit_tint(vec3 c, vec3 p) {
 	float green = smoothstep(-.11,-.04,c.g-c.r)*smoothstep(.18,.30,(c.g-c.b)/max(c.g,.01));
 	vec3 dyed = c+(suit_cloth-vec3(145.,137.,92.)/255.)*(c.g*255./137.);
@@ -748,7 +780,7 @@ vec3 suit_tint(vec3 c, vec3 p) {
 		bare = smoothstep(.572,.582,p.y+SUIT_DROP)*(1.-smoothstep(.080,.088,p.z+suit_back()+.35*abs(p.x)))
 			*step(0.,p.z)*step(abs(p.x),.058)*smoothstep(.18,.26,c.r-c.b)*smoothstep(.58,.70,c.r);
 	}
-	return mix(result,c*skin/vec3(1.,.79,.66),bare);
+	return mix(result,body_skin(c),bare);
 }
 
 void fragment() {
@@ -898,11 +930,11 @@ void fragment() {
 				if ((style==0 && lip)||(style==1 && chin && x<.034)||(style==2 && (lip||chin))) c=hair*shade;
 			}
 		} else if (outfit >= 3) {
-			vec3 neck_skin = skin*mix(vec3(.94,.78,.68),c/vec3(1.,.79,.66),smoothstep(.646,.672,y));
+			vec3 neck_skin = mix(skin*.88,c*skin/vec3(1.,.79,.66),smoothstep(.646,.672,y));
 			c = mix(inner,neck_skin,smoothstep(.60,.632,y));
 		} else if (x>.235 && y>.30 && y<.53) {
 			// Keep the fingertips out of the clothing masks and soften baked palm shadows.
-			c *= skin/vec3(1.,.79,.66);
+			c = body_skin(c);
 			float hand = smoothstep(.235,.285,x);
 			float shadow = 1.-smoothstep(.34,.84,shade);
 			c = mix(c,skin*(.72+.32*shade),hand*shadow*.92);
@@ -914,7 +946,7 @@ void fragment() {
 		} else if (y>.257 && (x<.17 || y<.36) && shade<.53) {
 			c = inner*(.65+shade*1.3);
 		} else {
-			c *= skin/vec3(1.,.79,.66);
+			c = mix(body_skin(c),c*skin/vec3(1.,.79,.66),smoothstep(.646,.672,y));
 		}
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? c : pow(max(c,vec3(0.)),vec3(2.2));
