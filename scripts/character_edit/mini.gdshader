@@ -148,7 +148,7 @@ float suit_arm_weight(float x, float y) {
 
 // Apply the preset in rest space before the existing build and pose controls.
 // Index order matches the body_type menu. Widths are relative to the base mesh.
-vec3 body_profile(vec3 p) {
+vec3 body_profile(vec3 p, float suit_arm) {
 	float y = p.y;
 	float x = abs(p.x);
 	float side = sign(p.x);
@@ -188,9 +188,20 @@ vec3 body_profile(vec3 p) {
 
 	// Blend at the shoulders and hips. Follow the diagonal arm axis instead
 	// of scaling fingers and toes away from the centre of the character.
-	float arm = smoothstep(.60,.67,x+y)*smoothstep(.105,.168,x);
+	// Keep the hem and pouches out of the sleeves, even at the same height.
+	float arm = 0.;
+	if (part == 0) arm = smoothstep(.60,.67,x+y)*smoothstep(.105,.168,x);
+	if (part == 4) arm = smoothstep(.07,.145,x);
+	if (part == 8) arm = suit_arm;
 	float leg = 1.-smoothstep(.26,.365,y);
 	float neck = 1.-smoothstep(.575,.652,y);
+	// The cloak hangs behind the widest point and stays clear of the legs.
+	if (part == 7) {
+		float spread = max(1.,max(torso,thigh));
+		p.x *= 1.+.45*(spread-1.)*neck;
+		p.z -= .12*(spread-1.)*neck;
+		return p;
+	}
 	vec3 trunk = vec3(p.x*torso,y,p.z*torso);
 	if (body_type == 5) trunk.z += .048*(1.-smoothstep(.0,.19,abs(y-.423)));
 	float axis = .105-.09*y;
@@ -305,7 +316,8 @@ void vertex() {
 	if (part == 8) arm = suit_arm;
 	if (part == 7 || part == 3 || part == 4) leg = 0.;
 	float torso = 1.-smoothstep(.60,.68,y);
-	if (part == 0 && outfit == 0 && body_type > 0 && y < .652) p = body_profile(p);
+	// Fit after recording rest/UV and before posing. Hair stays on the original head.
+	if (body_type > 0 && part != 1 && y < .652) p = body_profile(p,suit_arm);
 	float wide = (build-1.)*torso;
 	p.x += wide*side*min(x,.116);
 	p.z *= 1.+wide;

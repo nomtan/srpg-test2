@@ -455,7 +455,6 @@ func _ui() -> void:
 	_category("体型")
 	_pick("性別","female",["男性","女性"])
 	_pick("体型","body_type",["標準","パワー型","細身","がっしり","下半身太め","ぽっちゃり"])
-	_label(column,"体型の変更はインナー着用時に反映",13,ACCENT)
 	_slider("身長","height",85,115)
 	_slider("体格","build",82,120)
 	_slider("手の長さ","arms",82,115)
