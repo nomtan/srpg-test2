@@ -298,7 +298,9 @@ func _change(key: String, value: Variant) -> void:
 			_layout()
 			return
 		"build": combat.body = value
-		"arms": combat.reach = value
+		"arms":
+			combat.reach = value
+			_layout()
 		"female":
 			models[0].visible = value == 0
 			models[1].visible = value == 1
@@ -469,8 +471,8 @@ func _ui() -> void:
 	_slider("首の太さ","neck_width",70,150)
 	_slider("胴体の長さ","torso_offset",80,150)
 	_slider("体格","build",82,120)
-	_slider("手の長さ","arms",82,115)
-	_slider("足の長さ","legs",82,118)
+	_slider("手の長さ","arms",80,150)
+	_slider("足の長さ","legs",80,150)
 	_color("肌の色","skin","ffcaa8")
 	_color_reset()
 	_category("顔")
@@ -544,7 +546,8 @@ func _layout() -> void:
 	var height := pivot.scale.y*(1.14+.33*(leg_ratio-1.)+combat.torso_offset)
 	# A weapon reaches well past the body (the greatsword stands over the head): pull back and look a little higher.
 	var armed := 0. if combat.kind.is_empty() else 1.
-	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),1.15*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
+	var span := 1.15 + .9 * maxf(combat.reach - 1.15, 0.)
+	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
 	var focus := lerpf(height*(.5+.08*armed),height-.33*pivot.scale.y+.155*(head_scale-1.)*pivot.scale.y,clampf(zoom-1.,0.,1.))
 	camera.rotation = Vector3(pitch, 0., 0.)
