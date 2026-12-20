@@ -16,13 +16,29 @@ const MINI_CUTS := {
 	"ウルフカット": ["wolf2/hair", Vector4(1.08,-.03,-.02,0)],
 	"ポニーテール": ["ponytail/hair", Vector4(1.12,-.044,-.04,0)],
 	"三つ編み": ["mitsuami/hair", Vector4(1.1,-.07,-.004,-3)],
+	"ベリーショート": ["veryshort/hair", Vector4(1.126,-.06,-.019,0)],
+	"アシンメトリー": ["asymmetry/hair", Vector4(1.11,-.052,.001,0)],
+	"ツインテール": ["twintails/hair", Vector4(1.066,-.035,-.018,0)],
+	"ハーフアップ": ["harfup/hair", Vector4(1.102,-.037,-.046,0)],
+	"お団子": ["odango/hair", Vector4(1.118,-.04,-.017,0)],
+	"モヒカン": ["mohawk/hair", Vector4(1.178,-.077,-.041,0)],
+	"ドレッド": ["dread/hair", Vector4(1.107,-.06,-.032,0)],
+	"ロングヘアー": ["longhair/hair", Vector4(1.049,-.032,-.012,0)],
+	"73分け": ["73part/hair", Vector4(1.178,-.106,-.054,0)],
+	"ツインお団子": ["twinodango/hair", Vector4(1.095,-.057,.007,0)],
+	"おさげ": ["osage/hair", Vector4(1.08,-.059,.001,0)],
+	"姫カット": ["himecut/hair", Vector4(1.062,-.049,-.025,0)],
+	"外ハネ": ["sotohane/hair", Vector4(1.067,-.043,-.023,0)],
+	"コーンロウ": ["cornrows/hair", Vector4(1.072,-.047,-.014,0)],
+	"ちょんまげ": ["topknot/hair", Vector4(1.155,-.068,-.022,0)],
 }
 # Cuts whose mesh includes sideburns, which the painted ones would double.
-const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "セミロング", "ショートボブ"]
+const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "セミロング", "ショートボブ",
+	"ベリーショート", "アシンメトリー", "モヒカン", "73分け", "コーンロウ", "ちょんまげ"]
 # Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
 const SCALP_TONES := {"セミロング": 1.36}
-# Cuts painted paler than the others: scales their shading to the same range, so that a dye looks the same on all.
-const HAIR_SHADES := {"セミロング": .79}
+# Cuts painted paler or darker than the others: scales their shading to the same range, so that a dye looks the same on all.
+const HAIR_SHADES := {"セミロング": .79, "ドレッド": 1.4, "コーンロウ": 1.2}
 # Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
 const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016)}
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")

@@ -19,6 +19,9 @@ import sys
 import numpy as np
 from PIL import Image
 
+# Face, ears and throat of the body shared by the later sources, for hair that parts them from each other.
+BARE = [((-.04, .66, .1), (.04, .75, .2)), ((.135, .73, -.025), (.16, .77, 0)), ((-.16, .73, -.025), (-.135, .77, 0)),
+        ((-.05, .6, .02), (.05, .68, .12))]
 # Measured per source, by the name of its folder. Boxes are (low, high) corners.
 SOURCES = {
     "mini-ponytail": {
@@ -170,6 +173,66 @@ SOURCES = {
         "backwards": [((-.145, .675, -.034), (-.108, .757, -.015)), ((.108, .675, -.034), (.145, .757, -.015))],
         "hairline": (0, 0, 0),
     },
+    # The sources below share one body and one palette: colour alone finds nearly all of the hair.
+    "mini-veryshort": {"saturation": .6, "hue": .03, "chest": .6, "hairline": (0, 0, 0)},
+    "mini-asymmetry": {"saturation": .6, "hue": .03, "chest": .6, "hairline": (0, 0, 0)},
+    "mini-harfup": {"saturation": .6, "hue": .03, "chest": .5, "hairline": (0, 0, 0)},
+    "mini-73part": {"saturation": .6, "hue": .03, "chest": .6, "hairline": (0, 0, 0)},
+    "mini-twinodango": {"saturation": .57, "hue": .005, "chest": .6, "hairline": (0, 0, 0)},
+    "mini-topknot": {"saturation": .56, "hue": .005, "chest": .6, "hairline": (0, 0, 0)},
+    "mini-cornrows": {"saturation": .55, "hue": .03, "chest": .5, "hairline": (0, 0, 0)},
+    "mini-mohawk": {
+        "saturation": .6, "hue": .03, "chest": .6,
+        "shade": (.5, .3, 1.1, [((-.3, .76, -.3), (.3, 1.1, .3))]),  # highlights as pale as the shaded neck
+        # The head is lower than in the others, and so are the ears.
+        "skin": BARE[:1] + BARE[3:] + [((.13, .69, -.04), (.16, .725, 0)), ((-.16, .69, -.04), (-.13, .725, 0))],
+        "hairline": (0, 0, 0),
+    },
+    "mini-odango": {
+        "saturation": .6, "hue": .03, "chest": .6,
+        "shade": (.53, .55, .82, [((.04, .65, -.2), (.14, .76, -.004))]),  # behind the left ear
+        "hairline": (0, 0, 0),
+    },
+    "mini-twintails": {
+        "saturation": .58, "hue": .03, "chest": .5,
+        "shade": (.46, .55, .85, [((-.2, .5, -.25), (.2, .72, -.05))]),
+        "skin": BARE,
+        "hairline": (0, 0, 0),
+    },
+    "mini-longhair": {
+        "saturation": .55, "hue": .005, "chest": .35,
+        "shade": (.46, .55, .86, [((-.25, .35, -.25), (.25, .72, -.06))]),
+        "skin": BARE,
+        "hairline": (0, 0, 0),
+    },
+    "mini-himecut": {
+        "saturation": .55, "hue": .03, "chest": .35,
+        "shade": (.46, .55, .95, [((-.25, .35, -.25), (.25, .72, -.06)), ((-.25, .6, -.25), (.25, .77, -.04))]),
+        "skin": BARE[:1] + BARE[3:],
+        "sided": [((.10, .72, .004), (.16, .78, .033))],  # the ears, in front of the long hair
+        "hairline": (0, 0, 0),
+    },
+    "mini-sotohane": {
+        "saturation": .57, "hue": .005, "chest": .6,
+        "shade": (.48, .55, .84, [((-.25, .6, -.25), (.25, .72, -.04)), ((-.25, .6, -.05), (-.06, .70, .03)),
+                                  ((.06, .6, -.05), (.25, .70, .03))]),
+        "strand": (((.103, .8175, .115), (.116, .834, .127)), -1),  # skin-coloured flecks on the left side lock
+        "hairline": (0, 0, 0),
+    },
+    # The neck and the braids part the face from the body.
+    "mini-osage": {
+        "saturation": .6, "hue": .03, "chest": .45,
+        "skin": BARE,
+        "hairline": (0, 0, 0),
+    },
+    # Darker than the skin everywhere, even where it is as pale.
+    "mini-dread": {
+        "saturation": .6, "hue": .03, "chest": .55,
+        "shade": (.3, .36, .66, [((-.2, .58, -.2), (.2, .70, .01))]),
+        # The throat, then the shaded underside of the lobes of the ears.
+        "skin": [((-.06, .6, 0), (.06, .70, .12)), ((.09, .69, .008), (.17, .722, .06)), ((-.17, .685, .014), (-.07, .725, .06))],
+        "hairline": (0, 0, 0),
+    },
 }
 SMOOTHING = 8
 SPLITS = 3
@@ -193,8 +256,8 @@ def accessor(doc, blob, index):
     return np.frombuffer(blob, kind, a["count"] * width, start).reshape(-1, width)
 
 
-def hair_share(uv, image, limits):
-    """Share of the texels sampled on each face that have the colour of hair."""
+def hair_share(uv, image, limits, centre):
+    """Share of the texels sampled on each face, whose centre is given too, that have the colour of hair."""
     reddest, brightest = limits.get("shaved", (0, 1))  # a hue below the first is hair only when darker than the second
     steps = np.array([(i, j, 6 - i - j) for i in range(7) for j in range(7 - i)]) + 1 / 3
     at = np.einsum("sk,nkd->nsd", steps / steps.sum(1, keepdims=True), uv) % 1.
@@ -204,7 +267,13 @@ def hair_share(uv, image, limits):
     chroma = np.maximum(high - low, 1e-5)
     hue = (rgb[..., 1] - rgb[..., 2]) / chroma / 6.
     coloured = (chroma / np.maximum(high, 1e-5) > limits["saturation"]) & (hue > limits["hue"]) & (high > .2)
-    return (coloured & ((hue > reddest) | (high < brightest))).mean(1)
+    coloured &= (hue > reddest) | (high < brightest)
+    if "shade" in limits:
+        # In these boxes, hair in the shade is as red and pale as skin, but darker than skin and lighter than clothes.
+        least, darkest, lightest, boxes = limits["shade"]
+        shaded = (chroma / np.maximum(high, 1e-5) > least) & (high > darkest) & (high < lightest)
+        coloured |= shaded & inside(centre, boxes)[:, None]
+    return coloured.mean(1)
 
 
 def components(mask, neighbours):
@@ -240,7 +309,7 @@ def adjacency(points, faces):
 def split(points, normals, uv, faces, image, limits):
     """Split the faces half covered by painted hair, at the middle of their edges, so that a cut can follow the paint."""
     for _ in range(SPLITS if "painted" in limits else 0):
-        share = hair_share(uv[faces], image, limits)
+        share = hair_share(uv[faces], image, limits, points[faces].mean(1))
         mixed = (share > .02) & (share < .98) & inside(points[faces].mean(1), limits["painted"])
         _, weld = np.unique(points.round(5), axis=0, return_inverse=True)
         weld = weld.ravel()
@@ -435,11 +504,12 @@ def main(source, target):
     image = Image.open(io.BytesIO(blob[start:start + view["byteLength"]])).convert("RGB")
     total = len(faces)
     points, normals, uv, faces = split(points, normals, uv, faces, np.asarray(image), limits)
+    share = hair_share(uv[faces], np.asarray(image), limits, points[faces].mean(1)) if "saturation" in limits else None
     if "creases" in limits:
-        pale = hair_share(uv[faces], np.asarray(image), limits) < .5 if "saturation" in limits else None
+        pale = share < .5 if "saturation" in limits else None
         keep = part(points, faces, limits["creases"], pale)
     else:
-        keep = select(points, faces, hair_share(uv[faces], np.asarray(image), limits), limits)
+        keep = select(points, faces, share, limits)
     jpeg = io.BytesIO()
     image.resize((ATLAS, ATLAS), Image.Resampling.LANCZOS).save(jpeg, "JPEG", quality=90)
     points, normals, uv, hair = trim(points, normals, uv, faces, keep, limits)
