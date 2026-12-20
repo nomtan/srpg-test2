@@ -819,9 +819,18 @@ void fragment() {
 			// Inverse-map the complete eye around its own centre, including lashes and blink.
 			float ex = .067+(x-.067)/eye_scale;
 			float ey = .766+(e.y-.766)/eye_scale;
-			if (eye_scale < 1. && z>.058) {
-				float original = smoothstep(.006,.038,x)*smoothstep(.0,.016,min(.128-x,min(e.y-.709,.816-e.y)));
-				face = mix(face,skin,original);
+			// The sculpted socket stays put even when the painted lids shrink.
+			// Blend lighting across the entire socket, independently of the blink mask.
+			if (z>.058 && x<.135 && e.y>.705 && e.y<.827) {
+				float socket = smoothstep(.006,.034,x)*(1.-smoothstep(.103,.135,x))
+					*smoothstep(.705,.735,e.y)*(1.-smoothstep(.810,.827,e.y))
+					*smoothstep(.058,.078,z);
+				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,e.y-.789,.18));
+				NORMAL = normalize(mix(NORMAL,soft_normal,socket));
+				if (eye_scale < 1.) {
+					float original = smoothstep(.006,.038,x)*smoothstep(.0,.016,min(.128-x,min(e.y-.709,.816-e.y)));
+					face = mix(face,skin,max(original,socket*(1.-smoothstep(.808,.816,e.y))));
+				}
 			}
 			if (z>.058 && ex<.128 && ey>.709 && ey<.816) {
 				float edge = smoothstep(.0,.016,min(.128-ex,min(ey-.709,.816-ey)))
@@ -838,8 +847,6 @@ void fragment() {
 				float lid_area = smoothstep(.030,.050,ex)*(1.-smoothstep(.102,.123,ex))
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
 				vec3 lid_skin = skin;
-				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,-.023,.18));
-				NORMAL = normalize(mix(NORMAL,soft_normal,mix(.65,1.,shut)*lid_area));
 				if (shape!=0) {
 					float strokes = styled_lashes(q,opening,shut);
 					c = mix(face,mix(styled_eye(q,opening,shut),lash_color,strokes),max(edge,strokes));
