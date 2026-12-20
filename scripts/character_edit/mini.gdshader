@@ -163,7 +163,13 @@ float suit_arm_weight(float x, float y) {
 		*smoothstep(mix(.102,.080,top),mix(.120,.150,top),x+(min(y,.52)-.50)*.5);
 }
 
-// Armor 0001: keep the centre ornament close to its painted proportions.
+// 0001 uses separate shells. 0002 and 0003 share the full suit mesh path.
+bool uses_plate_fit() {
+	return (outfit == 3 && (part == 3 || part == 4))
+		|| (part == 8 && (outfit == 4 || outfit == 5));
+}
+
+// Keep the centre ornament close to its painted proportions.
 // Let the sides take more of the width change where they meet the sleeves.
 float plate_response(float x) {
 	return .24 + .34*smoothstep(.032,.128,x);
@@ -235,7 +241,7 @@ vec3 body_profile(vec3 p, float suit_arm) {
 	limb.xy += across*dot(across,p.xy-vec2(side*.30,.416))*(sleeve-1.);
 	limb.z *= sleeve;
 	float shoulder_width = body_type == 1 ? 1.56 : torso;
-	if (outfit == 3 && (part == 3 || part == 4)) {
+	if (uses_plate_fit()) {
 		// Include the armpit lining in the same transition as the sleeve.
 		trunk = mix(p,trunk,vec3(plate_response(x),1.,.55));
 		limb = mix(p,limb,.42);
@@ -376,8 +382,11 @@ void vertex() {
 	// Move sleeves and arms with the shoulder, leaving the pelvis fixed.
 	float shoulder_weight = max(smoothstep(.36,.59,y)*torso,has_arms ? arm : 0.);
 	float plate = 1.;
-	if (outfit == 3 && (part == 3 || part == 4)) {
+	if (uses_plate_fit()) {
 		plate = mix(plate_response(x),1.,arm);
+		// The one-piece suits have no separate skirt. Fade into the belt
+		// response below the ribs, excluding the gloves at the same height.
+		if (part == 8) plate = mix(plate,.38,(1.-arm)*(1.-smoothstep(.34,.44,y)));
 		// Spread the extra width across the chest and upper arm, reaching
 		// full travel before the wrist so the grip stays on the weapon.
 		shoulder_weight *= mix(.48,1.,smoothstep(.105,.225,x));
