@@ -18,6 +18,7 @@ uniform float neck_width = 1.0;
 uniform float head_scale = 1.0;
 uniform float build = 1.0;
 uniform float arms = 1.0;
+uniform float arm_width = 1.0;
 uniform float torso_offset = 0.0;
 uniform float legs = 1.0;
 uniform float phase;
@@ -219,6 +220,15 @@ vec3 body_profile(vec3 p, float suit_arm) {
 	return mix(p,mix(mix(trunk,lower,leg),limb,arm),neck);
 }
 
+// Shoulder-local coordinates. Only reach changes the elbow and wrist distances.
+vec3 scale_arm(vec3 offset, vec3 axis, inout vec3 normal) {
+	if (arms == 1. && arm_width == 1.) return offset;
+	vec3 along = axis*dot(offset,axis);
+	vec3 axial_normal = axis*dot(normal,axis);
+	normal = normalize(axial_normal/arms+(normal-axial_normal)/arm_width);
+	return along*arms+(offset-along)*arm_width;
+}
+
 void vertex() {
 	vec3 p = VERTEX;
 	bool has_arms = part == 0 || part == 4 || part == 8;
@@ -365,22 +375,23 @@ void vertex() {
 		if (has_arms && arm>0.) {
 			// Upper arm from the shoulder, forearm and hand from the elbow (mini_combat.gd: UPPER, FORE).
 			vec3 axis = normalize(vec3(side,-1.,0.));
-			vec3 l = (p-vec3(side*.111*build,.60,.012))*arms;
+			vec3 l = p-vec3(side*.111*build,.60,.012);
 			if (side < 0. ? grip_right : grip_left) {
 				// Bend the four fingers around the palm centre, leaving the opposing thumb in place.
 				vec3 back = vec3(-axis.y*side,axis.x*side,0.);
-				float along = dot(l,axis)/arms;
-				float depth = dot(l,back)/arms;
+				float along = dot(l,axis);
+				float depth = dot(l,back);
 				float bend = smoothstep(.250,.279,along)*smoothstep(-.022,-.008,depth);
 				if (bend > 0.) {
 					float angle = clamp((along-.260)*44.,0.,2.95);
 					vec3 radial = axis*sin(angle)+back*cos(angle);
 					vec3 tangent = axis*cos(angle)-back*sin(angle);
 					float radius = max(.010,depth*.72+.007);
-					l += bend*arms*(axis*(.270-along)-back*depth+radial*radius);
+					l += bend*(axis*(.270-along)-back*depth+radial*radius);
 					n += bend*((tangent-axis)*dot(n,axis)+(radial-back)*dot(n,back));
 				}
 			}
+			l = scale_arm(l,axis,n);
 			float fore_w = smoothstep(.115*arms,.155*arms,dot(l,axis));
 			vec3 s = rig_shoulder_l;
 			vec3 e = rig_elbow_l;
@@ -439,10 +450,10 @@ void vertex() {
 	} else {
 		if (has_arms && arm>0.) {
 			vec3 shoulder = vec3(side*.111*build,.60,.012);
-			vec3 a = (p-shoulder)*arms;
+			vec3 an = n;
+			vec3 a = scale_arm(p-shoulder,normalize(vec3(side,-1.,0.)),an);
 			float drop = -.61*side*active_mix;
 			a.xy = turn(drop)*a.xy;
-			vec3 an = n;
 			an.xy = turn(drop)*an.xy;
 			float elbow = smoothstep(.105,.194,-a.y/arms);
 			mat2 bend = turn(-active_mix*elbow*(.28+.91*speed-.12*wave));

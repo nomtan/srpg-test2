@@ -472,6 +472,7 @@ func _ui() -> void:
 	_slider("胴体の長さ","torso_offset",80,150)
 	_slider("体格","build",82,120)
 	_slider("手の長さ","arms",80,150)
+	_slider("腕の太さ","arm_width",80,150)
 	_slider("足の長さ","legs",80,150)
 	_color("肌の色","skin","ffcaa8")
 	_color_reset()
