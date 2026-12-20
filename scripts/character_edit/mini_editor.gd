@@ -29,8 +29,8 @@ const MINI_CUTS := {
 	"おさげ": ["osage/hair", Vector4(1.08,-.059,.001,0)],
 	"姫カット": ["himecut/hair", Vector4(1.062,-.049,-.025,0)],
 	"外ハネ": ["sotohane/hair", Vector4(1.067,-.043,-.023,0)],
-	"コーンロウ": ["cornrows/hair", Vector4(1.072,-.047,-.014,0)],
-	"ちょんまげ": ["topknot/hair", Vector4(1.155,-.068,-.022,0)],
+	"コーンロウ": ["cornrows/hair", Vector4(1.072,-.047,-.004,0)],
+	"ちょんまげ": ["topknot/hair", Vector4(1.155,-.068,-.019,0)],
 }
 # Cuts whose mesh includes sideburns, which the painted ones would double.
 const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "セミロング", "ショートボブ",
@@ -40,7 +40,10 @@ const SCALP_TONES := {"セミロング": 1.36}
 # Cuts painted paler or darker than the others: scales their shading to the same range, so that a dye looks the same on all.
 const HAIR_SHADES := {"セミロング": .79, "ドレッド": 1.4, "コーンロウ": 1.2}
 # Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
-const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016)}
+const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016),
+	"外ハネ": Vector3(.012,-.008,-.008), "姫カット": Vector3(.014,-.006,-.004), "ロングヘアー": Vector3(.005,-.006,-.010), "ドレッド": Vector3(.004,.012,.012)}
+# The ears of the female base are larger: the same reach would push them through the strands behind.
+const FEMALE_EAR_REACHES := {"外ハネ": Vector3(.004,0,-.006), "姫カット": Vector3(.006,-.004,-.004), "ロングヘアー": Vector3(.002,-.003,-.004), "ドレッド": Vector3(0,.012,.012)}
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
 const ARMPIT_COLOR := Color("141416")
@@ -347,6 +350,7 @@ func _change(key: String, value: Variant) -> void:
 				model.material_override.set_shader_parameter("own_sideburns", cut_name in OWN_SIDEBURNS)
 				model.material_override.set_shader_parameter("scalp_tone", SCALP_TONES.get(cut_name, 1.))
 				model.material_override.set_shader_parameter("ear_reach", EAR_REACHES.get(cut_name, Vector3.ZERO))
+			models[1].material_override.set_shader_parameter("ear_reach", FEMALE_EAR_REACHES.get(cut_name, EAR_REACHES.get(cut_name, Vector3.ZERO)))
 			return
 		"outfit":
 			scarf.visible = value == 2

@@ -179,8 +179,25 @@ SOURCES = {
     "mini-harfup": {"saturation": .6, "hue": .03, "chest": .5, "hairline": (0, 0, 0)},
     "mini-73part": {"saturation": .6, "hue": .03, "chest": .6, "hairline": (0, 0, 0)},
     "mini-twinodango": {"saturation": .57, "hue": .005, "chest": .6, "hairline": (0, 0, 0)},
-    "mini-topknot": {"saturation": .56, "hue": .005, "chest": .6, "hairline": (0, 0, 0)},
-    "mini-cornrows": {"saturation": .55, "hue": .03, "chest": .5, "hairline": (0, 0, 0)},
+    # The hairline is painted across the faces of the forehead and the temples, as on the allback hair.
+    "mini-topknot": {
+        "saturation": .56, "hue": .005, "chest": .6,
+        "hairline": (0, 0, 0),
+        "painted": [((-.16, .71, .015), (.16, .88, .20))],
+        "lines": [((-.16, .71, .015), (.16, .88, .20))],
+    },
+    # The ends of the braids are painted across large faces of the forehead. Finer splits than usual follow their outline.
+    "mini-cornrows": {
+        "saturation": .55, "hue": .03, "chest": .5,
+        "hairline": (0, 0, 0),
+        "painted": [((-.18, .71, .015), (.18, .93, .20))],
+        "lines": [((-.18, .71, .015), (.18, .93, .20))],
+        "fine": (4, 12, .006),
+        # The shaded skin under the ears, which would show through the jaw of the base.
+        "jaw": [((-.105, .69, -.01), (-.05, .735, .03)), ((.05, .69, -.01), (.105, .735, .03))],
+        "skin": [((.10, .70, .005), (.12, .72, .03))],
+        "strand": (((-.2, .803, -.01), (.2, .875, .058)), -1),  # the pale scalp between the braids of the temples
+    },
     "mini-mohawk": {
         "saturation": .6, "hue": .03, "chest": .6,
         "shade": (.5, .3, 1.1, [((-.3, .76, -.3), (.3, 1.1, .3))]),  # highlights as pale as the shaded neck
@@ -196,20 +213,68 @@ SOURCES = {
     "mini-twintails": {
         "saturation": .58, "hue": .03, "chest": .5,
         "shade": (.46, .55, .85, [((-.2, .5, -.25), (.2, .72, -.05))]),
-        "skin": BARE,
+        # The forehead between the strands of the fringe, where their shadow is painted as dark as hair.
+        "skin": BARE + [((.019, .80, .150), (.0365, .855, .1585)), ((.019, .855, .150), (.0335, .8715, .157))],
         "hairline": (0, 0, 0),
     },
+    # The lashes, the hollow of the ears and the nape are as dark as hair, but every strand meets them in a sharp fold.
     "mini-longhair": {
-        "saturation": .55, "hue": .005, "chest": .35,
-        "shade": (.46, .55, .86, [((-.25, .35, -.25), (.25, .72, -.06))]),
-        "skin": BARE,
+        "saturation": .55, "hue": .005,
+        "creases": {
+            "skin": [((-1, 0, -1), (1, .35, 1)), ((-.045, .60, -.02), (.045, .66, .05)),  # body, neck
+                     ((-.04, .60, 0), (.04, .68, .12)), ((-.052, .655, -.012), (.052, .715, .03)),
+                     ((-.06, .665, .09), (.06, .74, .2)), ((-.09, .69, .08), (.09, .76, .126)),  # face
+                     ((-.105, .775, .07), (-.09, .80, .0955)),  # outer end of the right lashes
+                     ((.135, .725, -.027), (.158, .785, -.012)), ((-.158, .725, -.027), (-.135, .785, -.012))],  # ears
+            "hair": [((-1, .89, -1), (1, 2, 1)), ((-1, .35, -1), (1, 2, -.068)), ((-1, .64, -1), (1, 2, -.05)),  # crown, back
+                     ((-1, .35, -1), (-.165, 2, 1)), ((.165, .35, -1), (1, 2, 1)),  # sides
+                     ((-1, .66, .03), (-.135, 2, 1)), ((.135, .66, .03), (1, 2, 1)),
+                     ((-1, .66, -1), (-.12, 2, -.033)), ((.12, .66, -1), (1, 2, -.033)),  # behind the ears, then above
+                     ((-1, .7945, -1), (-.12, 2, -.01)), ((.12, .7945, -1), (1, 2, -.01)),
+                     ((-.045, .76, .152), (.045, 2, 1)),  # fringe
+                     ((-.135, .70, .09), (-.106, .77, 1)), ((-.135, .77, .09), (-.1125, .80, 1)),  # right side lock
+                     ((-.115, .70, .102), (-.094, .73, 1)),
+                     ((.1135, .70, .055), (1, .85, 1)),  # left side lock
+                     ((-.135, .56, .0745), (-.085, .66, 1)), ((.085, .56, .0745), (.135, .66, 1)),  # ends on the shoulders
+                     ((-.09, .56, .09), (-.06, .64, 1)), ((.06, .56, .09), (.09, .64, 1))],
+            "bright": [((-.045, .76, .1525), (.045, .80, 1)), ((.0185, .755, .1445), (.035, .775, 1)),  # tip of the fringe
+                       ((-.0945, .708, .1095), (-.086, .7155, .116))],  # tip of the right side lock
+            # The hair around the rims of the ears and under the lobes faces forwards, the back of the ears does not.
+            "forwards": [((-.17, .745, -.04), (-.145, .80, -.0226)), ((.145, .745, -.04), (.17, .80, -.0226)),
+                         ((-.16, .64, -.045), (-.105, .75, -.008)), ((.105, .64, -.045), (.16, .75, -.008))],
+        },
+        # The inner outline of the left side lock is painted across large faces of the temple.
+        "painted": [((.10, .72, .055), (.125, .83, .0995))],
+        "even": (.003, [((.10, .72, .055), (.125, .83, .0995))]),
+        "fine": (6, 20, .0031),
+        "lines": [((.10, .72, .055), (.125, .83, .0995)),
+                  ((-.135, .60, -.05), (-.045, .76, .01)), ((.045, .60, -.05), (.135, .76, .01))],  # sides of the nape
         "hairline": (0, 0, 0),
     },
+    # The jaw, the neck and the back of the ears are as dark as the long hair behind them, but the hair faces forwards there.
     "mini-himecut": {
-        "saturation": .55, "hue": .03, "chest": .35,
-        "shade": (.46, .55, .95, [((-.25, .35, -.25), (.25, .72, -.06)), ((-.25, .6, -.25), (.25, .77, -.04))]),
-        "skin": BARE[:1] + BARE[3:],
-        "sided": [((.10, .72, .004), (.16, .78, .033))],  # the ears, in front of the long hair
+        "saturation": .55, "hue": .03,
+        "shade": (.46, .55, .95, [((-.25, .35, -.25), (.25, .72, -.035)), ((-.25, .6, -.25), (.25, .77, -.025))]),
+        "creases": {
+            "skin": [((-1, 0, -1), (1, .35, 1)), ((-.085, .35, -.04), (.085, .62, .05)),  # body
+                     ((-.055, .35, .03), (.055, .655, 1)),
+                     ((.10, .35, -.01), (1, .61, .03)), ((-1, .35, -.01), (-.10, .61, .03)),  # arms
+                     ((-.035, .655, 0), (.035, .70, .12)), ((-.09, .70, .03), (.09, .725, .05)),  # neck, jaw
+                     ((-.04, .66, .1), (.04, .75, .2)), ((-.09, .70, .08), (.09, .743, .12)),  # face
+                     ((.13, .74, -.005), (.16, .785, .02)), ((-.16, .74, -.005), (-.13, .785, .02))],  # ears
+            "hair": [((-1, .89, -1), (1, 2, 1)), ((-1, .35, -1), (1, 2, -.07)), ((-1, .70, -1), (1, 2, -.045)),  # crown, back
+                     ((-1, .35, -1), (-.17, 2, -.05)), ((.17, .35, -1), (1, 2, -.05)),  # sides
+                     ((-.05, .82, .15), (.05, 2, 1)),  # fringe
+                     ((-.14, .60, .06), (-.10, .70, 1)), ((.10, .60, .06), (.14, .70, 1))],  # side locks
+            "bright": [((-.0945, .7135, .107), (-.087, .728, .1115)), ((-.1035, .7215, .0995), (-.0935, .745, .1075)),
+                       ((-.106, .728, .1), (-.1, .745, .1045))],  # tip of the right side lock
+            "coloured": [((-.2, .785, .018), (.2, 1, 1)), ((-.2, .745, .048), (.2, 1, 1))],  # fringe and side locks
+            # The inside of the long hair: on both sides of the neck, behind it, above the shoulders, behind the ears.
+            "forwards": [((-.12, .672, -.04), (-.028, .75, .0175)), ((.028, .672, -.04), (.12, .75, .0175)),
+                         ((-.03, .668, -.06), (.03, .70, -.005)),
+                         ((-.14, .62, -.06), (-.04, .672, -.0075)), ((.04, .62, -.06), (.14, .672, -.0075)),
+                         ((-.17, .67, -.06), (-.12, .80, -.0075)), ((.12, .67, -.06), (.17, .80, -.0075))],
+        },
         "hairline": (0, 0, 0),
     },
     "mini-sotohane": {
@@ -217,6 +282,16 @@ SOURCES = {
         "shade": (.48, .55, .84, [((-.25, .6, -.25), (.25, .72, -.04)), ((-.25, .6, -.05), (-.06, .70, .03)),
                                   ((.06, .6, -.05), (.25, .70, .03))]),
         "strand": (((.103, .8175, .115), (.116, .834, .127)), -1),  # skin-coloured flecks on the left side lock
+        # Chips of the forehead by the end of the right brow, behind the strands of the fringe.
+        "skin": [((-.1005, .8155, .12), (-.088, .8215, .135)), ((-.1055, .798, .105), (-.10, .8055, .1135)),
+                 ((.07, .810, .125), (.0985, .8195, .142))],  # the left brow, joined to the side lock
+        "hair": [((.107, .7575, .0855), (.1084, .7603, .0885))],  # a notch in the outline of that lock
+        # The inner outline of the left side lock is painted across large faces of the cheek and the temple,
+        # and so is a short stretch of the right one, by the end of the brow.
+        "painted": [((.07, .71, .05), (.15, .84, .17)), ((-.112, .795, .10), (-.095, .815, .13))],
+        "lines": [((.07, .71, .05), (.15, .84, .17))],
+        "even": (.003, [((.07, .71, .05), (.15, .84, .17))]),
+        "fine": (6, 20, .0031),
         "hairline": (0, 0, 0),
     },
     # The neck and the braids part the face from the body.
@@ -230,12 +305,24 @@ SOURCES = {
         "saturation": .6, "hue": .03, "chest": .55,
         "shade": (.3, .36, .66, [((-.2, .58, -.2), (.2, .70, .01))]),
         # The throat, then the shaded underside of the lobes of the ears.
-        "skin": [((-.06, .6, 0), (.06, .70, .12)), ((.09, .69, .008), (.17, .722, .06)), ((-.17, .685, .014), (-.07, .725, .06))],
+        "skin": [((-.06, .6, 0), (.06, .70, .12)), ((.09, .69, .008), (.17, .722, .06)), ((-.17, .685, .014), (-.07, .725, .06)),
+                 # The shaded temples above the ears, then the pockets between the ears and the head.
+                 ((-.1235, .77, .031), (-.116, .815, .05)), ((.116, .77, .031), (.1235, .815, .05)),
+                 ((-.132, .735, .009), (-.10, .775, .032)), ((.10, .735, .009), (.132, .775, .032)),
+                 ((-.08, .684, -.006), (-.045, .725, .02))],  # chips left along the right side of the neck
+        "hair": [((-.126, .763, .012), (-.12, .771, .019))],  # the hair behind the top of the right ear
+        # The top and the back of the ears are as dark as the hair behind them.
+        "upwards": [((-.149, .752, .009), (-.116, .782, .046)), ((.116, .752, .009), (.149, .782, .046))],
+        "backwards": [((-.149, .70, .004), (-.10, .765, .03)), ((.134, .70, .004), (.149, .765, .03)),
+                      ((.10, .70, .007), (.135, .765, .03))],
         "hairline": (0, 0, 0),
     },
 }
 SMOOTHING = 8
 SPLITS = 3
+# A source may set its own as "fine": (splits, smoothing, reach). Its cut also fills notches, in skin faces with no edge over the reach.
+# Splits that follow the paint leave small faces next to large ones, which smooth into a jagged line. "even": (longest edge, boxes)
+# splits all the faces in its boxes down to one size instead.
 FOLD = 12  # degrees of a concave fold that weaken the bond between two faces by a factor of e
 SPREADING = 6000
 ATLAS = 2048
@@ -308,9 +395,14 @@ def adjacency(points, faces):
 
 def split(points, normals, uv, faces, image, limits):
     """Split the faces half covered by painted hair, at the middle of their edges, so that a cut can follow the paint."""
-    for _ in range(SPLITS if "painted" in limits else 0):
+    for _ in range(limits.get("fine", (SPLITS,))[0] if "painted" in limits else 0):
         share = hair_share(uv[faces], image, limits, points[faces].mean(1))
         mixed = (share > .02) & (share < .98) & inside(points[faces].mean(1), limits["painted"])
+        if "even" in limits:
+            longest, boxes = limits["even"]
+            at = points[faces]
+            mixed |= inside(at.mean(1), boxes)
+            mixed &= np.linalg.norm(at - np.roll(at, 1, axis=1), axis=2).max(1) > longest
         _, weld = np.unique(points.round(5), axis=0, return_inverse=True)
         weld = weld.ravel()
         # Edges are named by position, so that faces on both sides of a seam are split alike.
@@ -368,6 +460,7 @@ def select(points, faces, share, limits):
     if "strand" in limits:
         box, depth = limits["strand"]
         strand = inside(centre, [box]) & ((normal[:, 2] < 0) | (centre[:, 2] > depth))
+    strand |= inside(centre, limits.get("hair", []))
     if "tips" in limits:
         # Unlike the cheek, the tips of the side locks stand out from the face, or are turned towards it or down.
         # The box is on both sides, as |x|, y, z.
@@ -392,7 +485,9 @@ def select(points, faces, share, limits):
 def part(points, faces, seeds, pale=None):
     """Part hair from skin along concave folds: spread the seeds over the faces, hardly passing across a fold.
 
-    Faces in pale, if given, are seeds of the skin too where they are joined to its boxes."""
+    Faces in pale, if given, are seeds of the skin too where they are joined to its boxes.
+    The "bright" boxes hold strands painted as pale as the skin, the "forwards" ones do where the faces are turned to the front.
+    In the "coloured" boxes, every face that is not pale is a seed of the hair."""
     neighbours = adjacency(points, faces)
     centre = points[faces].mean(1)
     a, b, c = points[faces].transpose(1, 0, 2)
@@ -403,11 +498,15 @@ def part(points, faces, seeds, pale=None):
     angle = np.degrees(np.arccos(np.clip((normal[here] * normal[there]).sum(1), -1, 1)))
     concave = ((centre[there] - centre[here]) * (normal[here] - normal[there])).sum(1) > 0
     bond = np.exp(-angle / np.where(concave, FOLD, 90))
-    skin = inside(centre, seeds["skin"])
+    bright = inside(centre, seeds.get("bright", []))
+    bright |= inside(centre, seeds.get("forwards", [])) & (normal[:, 2] > .2)
+    skin = inside(centre, seeds["skin"]) & ~bright
     if pale is not None:
-        label, _ = components(pale | skin, neighbours)
+        label, _ = components(pale & ~bright | skin, neighbours)
         skin = np.isin(label, np.unique(label[skin]))
-    hair = inside(centre, seeds["hair"]) & ~skin
+    hair = inside(centre, seeds["hair"]) & ~skin | bright
+    if pale is not None:
+        hair |= inside(centre, seeds.get("coloured", [])) & ~pale & ~skin
     value = np.where(hair, 1., np.where(skin, 0., .5))
     total = np.maximum(np.bincount(here, bond, len(faces)), 1e-9)
     for _ in range(SPREADING):
@@ -427,7 +526,7 @@ def trim(points, normals, uv, faces, keep, limits):
     field = np.bincount(corners.ravel(), np.repeat(keep, 3).astype(float), size) / np.bincount(corners.ravel(), minlength=size)
     pairs = np.unique(np.sort(np.vstack([corners[:, [i, (i + 1) % 3]] for i in range(3)]), 1), axis=0)
     a, b = np.vstack((pairs, pairs[:, ::-1])).T
-    for _ in range(SMOOTHING):
+    for _ in range(limits.get("fine", (0, SMOOTHING))[1]):
         field = .5 * field + .5 * np.bincount(a, field[b], size) / np.bincount(a, minlength=size)
     value = field[weld.ravel()] - .5
     if "rim" in limits:
@@ -439,7 +538,10 @@ def trim(points, normals, uv, faces, keep, limits):
     for box in limits.get("lines", []):
         line |= inside(points[faces], [box]).all(1)
     if "painted" in limits:
-        line &= keep  # next to split faces, smoothing would leave chips of the large faces of the skin
+        # Next to split faces, smoothing would leave chips of the large faces of the skin.
+        reach = limits.get("fine", (0, 0, 0))[2]
+        at = points[faces]
+        line &= keep | (np.linalg.norm(at - np.roll(at, 1, axis=1), axis=2).max(1) < reach)
     data = [np.hstack((points, normals, uv)).astype(float)]
     made = {}
     out = [tuple(f) for f in faces[keep & ~line]]
