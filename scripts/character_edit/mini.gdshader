@@ -161,7 +161,7 @@ vec3 body_profile(vec3 p, float suit_arm) {
 	float stance;
 	if (body_type == 1) { // Broad chest, heavy fists and lean legs
 		torso = mix(1.22,1.68,chest)-.20*hips;
-		sleeve = mix(1.24,1.65,hand);
+		sleeve = mix(1.60,2.05,hand);
 		thigh = .79;
 		stance = .034;
 	} else if (body_type == 2) { // Slender
