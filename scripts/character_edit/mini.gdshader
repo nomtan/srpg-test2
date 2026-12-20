@@ -163,6 +163,12 @@ float suit_arm_weight(float x, float y) {
 		*smoothstep(mix(.102,.080,top),mix(.120,.150,top),x+(min(y,.52)-.50)*.5);
 }
 
+// Armor 0001: keep the centre ornament close to its painted proportions.
+// Let the sides take more of the width change where they meet the sleeves.
+float plate_response(float x) {
+	return .24 + .34*smoothstep(.032,.128,x);
+}
+
 // Apply the preset in rest space before the existing build and pose controls.
 // Index order matches the body_type menu. Widths are relative to the base mesh.
 vec3 body_profile(vec3 p, float suit_arm) {
@@ -229,6 +235,11 @@ vec3 body_profile(vec3 p, float suit_arm) {
 	limb.xy += across*dot(across,p.xy-vec2(side*.30,.416))*(sleeve-1.);
 	limb.z *= sleeve;
 	float shoulder_width = body_type == 1 ? 1.56 : torso;
+	if (outfit == 3 && (part == 3 || part == 4)) {
+		// Include the armpit lining in the same transition as the sleeve.
+		trunk = mix(p,trunk,vec3(plate_response(x),1.,.55));
+		limb = mix(p,limb,.42);
+	}
 	limb.x += side*.125*(shoulder_width-1.);
 	return mix(p,mix(mix(trunk,lower,leg),limb,arm),neck);
 }
@@ -364,12 +375,23 @@ void vertex() {
 	if (body_type > 0 && part != 1 && y < .652) p = body_profile(p,suit_arm);
 	// Move sleeves and arms with the shoulder, leaving the pelvis fixed.
 	float shoulder_weight = max(smoothstep(.36,.59,y)*torso,has_arms ? arm : 0.);
+	float plate = 1.;
+	if (outfit == 3 && (part == 3 || part == 4)) {
+		plate = mix(plate_response(x),1.,arm);
+		// Spread the extra width across the chest and upper arm, reaching
+		// full travel before the wrist so the grip stays on the weapon.
+		shoulder_weight *= mix(.48,1.,smoothstep(.105,.225,x));
+	} else if (outfit == 3 && part == 6) {
+		// Limit the waist sliders on the belt pouches and skirt as well.
+		plate = .38;
+	}
 	if (part != 1) p.x += (build-1.)*shoulder_weight*side*min(x,.111);
 	vec3 n = NORMAL;
 	// Shape the torso and fitted clothing in rest space, fading into limb joints.
 	if (part != 1 && y > .27 && y < .63) {
 		float trunk = smoothstep(.27,.36,y)*(1.-smoothstep(.56,.63,y));
 		if (has_arms) trunk *= 1.-arm;
+		trunk *= plate;
 		float waist = (waist_width-1.)*(1.-smoothstep(.38,.51,y));
 		float belly = torso_round*(1.-smoothstep(.0,.16,abs(y-.435)));
 		float chest = torso_solid*smoothstep(.36,.53,y);
