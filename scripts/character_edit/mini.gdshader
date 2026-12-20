@@ -93,6 +93,7 @@ uniform sampler2D mouths : filter_linear_mipmap, repeat_disable;
 uniform float lash;
 uniform float eye_scale = 1.;
 uniform float eye_opening = .4;
+uniform float wrinkle = 0.;
 uniform float iris_size = 1.0;
 uniform float blink;
 uniform bool beard;
@@ -831,6 +832,38 @@ float styled_brow(vec2 p) {
 	return mask;
 }
 
+// Taper each crease at both ends. Coordinates are in thousandths of model units.
+float crease(float distance_to_line, float along, float width) {
+	float taper = 1.-smoothstep(.45,1.,abs(along));
+	return taper*(1.-smoothstep(0.,width*(.5+.5*taper),abs(distance_to_line)));
+}
+
+float face_wrinkles(vec2 p) {
+	float x = abs(p.x)*1000.;
+	float y = p.y*1000.;
+	float mask = 0.;
+	if (y > 810.) {
+		float wave = y + .002*x*x + 1.8*cos(x*.115);
+		mask = max(crease(wave-854.,x/59.,2.3),crease(wave-845.,x/69.,2.8));
+		mask = max(mask,crease(wave-836.,x/51.,2.));
+		float t = (y-814.)/16.;
+		mask = max(mask,crease(x-7.-3.*t-2.*t*t,t,2.4));
+	} else {
+		float t = (x-57.)/38.;
+		float arc = y-735.-10.*t*t;
+		mask = max(crease(arc,t,4.2),.78*crease(arc+8.,t,2.2));
+		float corner = (x-105.)/9.;
+		mask = max(mask,.7*crease(y-763.+2.*corner,corner,1.8));
+		mask = max(mask,.6*crease(y-758.+5.*corner,corner,1.8));
+		float u = (y-706.)/27.;
+		float cheek = x-33.+8.*u+5.*u*u;
+		mask = max(mask,crease(cheek,u,3.6));
+		mask = max(mask,.65*crease(cheek-9.,u,1.9));
+		mask = max(mask,crease(x-21.+.32*(y-692.),(y-692.)/12.,2.4));
+	}
+	return mask;
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
@@ -985,6 +1018,10 @@ void fragment() {
 			}
 			if (custom_brow) {
 				c = mix(c,brow_color,styled_brow(vec2(x,e.y))*smoothstep(.05,.075,z));
+			}
+			if (wrinkle > 0. && z > .04 && e.y < .87) {
+				float depth = wrinkle*face_wrinkles(e)*smoothstep(.04,.065,z);
+				c *= mix(vec3(1.),vec3(.48,.27,.23),depth);
 			}
 			if (mouth_shape>0 && z>.061) {
 				c = draw_mouth(c,rest.xy);
