@@ -56,6 +56,7 @@ var pivot := Node3D.new()
 var camera := Camera3D.new()
 var models: Array[MeshInstance3D] = []
 var hairstyles: Array[MeshInstance3D] = []
+var beard_mesh: MeshInstance3D
 var scarf := MeshInstance3D.new()
 var armor: Array[MeshInstance3D] = []
 var suit: Array[MeshInstance3D] = []
@@ -101,14 +102,16 @@ func _ready() -> void:
 	light.rotation_degrees = Vector3(-35,-32,0)
 	light.light_energy = .75
 	var parts := ["male/model", "female/model"]
-	for file in parts + MINI_CUTS.keys():
+	for file in parts + MINI_CUTS.keys() + ["beard"]:
 		var fit: Array = MINI_CUTS.get(file, [])
 		var is_hair := not fit.is_empty()
 		var path: String = BASE+file+".glb"
-		if is_hair:
+		if file == "beard":
+			path = "res://assets/characters/tripo/beard/0001/beard.glb"
+		elif is_hair:
 			path = HAIR_ROOT + fit[0] + ".glb"
 		var scene: Node
-		if not is_hair and ResourceLoader.exists(path):
+		if file in parts and ResourceLoader.exists(path):
 			scene = load(path).instantiate()
 		else:
 			var doc := GLTFDocument.new()
@@ -123,7 +126,11 @@ func _ready() -> void:
 		var item := MeshInstance3D.new()
 		item.mesh = mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
-		_attach(item,1 if is_hair else 0,source.albedo_texture)
+		_attach(item,1 if is_hair or file == "beard" else 0,source.albedo_texture)
+		if file == "beard":
+			beard_mesh = item
+			item.visible = false
+			item.material_override.set_shader_parameter("is_beard", true)
 		if is_hair:
 			hairstyles.append(item)
 			item.material_override.set_shader_parameter("hair_fit", fit[1])
@@ -365,7 +372,12 @@ func _change(key: String, value: Variant) -> void:
 			for piece in cloak:
 				piece.visible = value == 1
 			return
-		"gradient_on","beard","two_tone":
+		"beard":
+			beard_mesh.visible = value == 4
+			for mat in materials:
+				mat.set_shader_parameter("style", maxi(0, value - 1))
+			value = value > 0 and value < 4
+		"gradient_on","two_tone":
 			value = value == 1
 	if value is Color:
 		value = Vector3(value.r,value.g,value.b)
@@ -508,6 +520,7 @@ func _ui() -> void:
 	_pick("目の形","shape",["ノーマル","丸目","ツリ目","猫目","大人し目","タレ目","キツネ目","不気味目"])
 	_pick("瞳の種類","eye_type",["標準","糸目","竜眼","魔族","魔眼","悪魔","渦巻き","星眼","白濁","異形"])
 	_color("目の色","eye","8c8894")
+	_pick("眉毛の種類","brow_type",["ノーマル","太眉","細眉","つり眉","困り眉","麻呂眉","一文字眉","への字眉","三日月眉","ボサボサ眉"])
 	_color("眉毛の色","brow_color","b46851")
 	_color("アイラインの色","liner_color","431e19")
 	_color("まつ毛の色","lash_color","1f0c09")
@@ -516,11 +529,10 @@ func _ui() -> void:
 	_slider("瞳の大きさ","iris_size",60,140)
 	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("口の形","mouth_shape",["ノーマル","すまし","逆三角形","ニヤリ","ギザ歯","舌出し","ぽかん","むっ","への字","波口","大口"])
-	_pick("髭","beard",["なし","あり"])
-	_pick("髭の形","style",["口髭","あご髭","フルビアード"])
 	_color_reset()
 	_category("ヘア")
 	_pick("髪型","cut",MINI_CUTS.keys() + ["なし"])
+	_pick("髭","beard",["なし","口髭","あご髭","フルビアード","立体髭 0001"])
 	_color("髪の色","hair","e18a50")
 	_pick("染め方","gradient_on",["単色","グラデーション"])
 	_color("毛先の色","tips","783a50")

@@ -67,6 +67,7 @@ uniform mat3 rig_foot_l;
 uniform vec3 skin;
 uniform vec3 eye;
 uniform vec3 brow_color;
+uniform int brow_type = 0;
 uniform vec3 liner_color;
 uniform vec3 lash_color;
 uniform vec3 hair;
@@ -95,6 +96,7 @@ uniform float eye_opening = .4;
 uniform float iris_size = 1.0;
 uniform float blink;
 uniform bool beard;
+uniform bool is_beard;
 uniform int style;
 uniform bool gradient_on;
 uniform int outfit;
@@ -316,7 +318,7 @@ void vertex() {
 		rest = p;
 	}
 	// Keep rest coordinates intact so the painted features follow the face.
-	if (part == 0 && face_style > 0) {
+	if ((part == 0 || is_beard) && face_style > 0) {
 		float amount = maturity();
 		float front = smoothstep(.008,.075,p.z);
 		float jaw = smoothstep(.640,.684,p.y)*(1.-smoothstep(.697,.772,p.y));
@@ -419,6 +421,7 @@ void vertex() {
 		vec3 neck = vec3(0.,.64+neck_offset+extra+torso_offset,0.);
 		float upper_w = smoothstep(.36,.46,y);
 		float head_w = (part == 3 || part == 4 || part == 8) ? 0. : smoothstep(.62,.68,y);
+		if (is_beard) head_w = 1.;
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
 		r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head_w);
 		vec3 rn = mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w);
@@ -783,13 +786,65 @@ vec3 suit_tint(vec3 c, vec3 p) {
 	return mix(result,body_skin(c),bare);
 }
 
+// Mirrored face coordinates. t runs from the inner end to the temple.
+float styled_brow(vec2 p) {
+	float t = (p.x-.031)/.087;
+	float arch = 4.*t*(1.-t);
+	// Measure each style from the centre of the painted normal brow.
+	float base = female ? .8285 : .829;
+	float h = base+.009*(t-.5)+.006*(arch-.7);
+	float r = .0055;
+	if (brow_type==1) {
+		r = .011;
+	} else if (brow_type==2) {
+		r = .0026;
+	} else if (brow_type==3) {
+		h = base+.035*(t-.5);
+	} else if (brow_type==4) {
+		h = base-.019*(t-.5)-.006*(arch-.7);
+	} else if (brow_type==5) {
+		vec2 d = p-vec2(.049,base);
+		d.y -= .22*d.x;
+		return 1.-smoothstep(.009,.011,length(d*vec2(.66,1.)));
+	} else if (brow_type==6) {
+		h = base;
+	} else if (brow_type==7) {
+		h = base+.012-.043*abs(t-.66);
+	} else if (brow_type==8) {
+		h = base+.014*(arch-.8);
+		r *= max(arch,0.);
+	} else {
+		r = .008;
+	}
+	float taper = min(smoothstep(0.,.10,t),1.-smoothstep(.72,1.,t));
+	if (brow_type==2 || brow_type==4) taper *= 1.-.75*clamp(t,0.,1.);
+	float mask = 1.-smoothstep(-.0009,.0009,abs(p.y-h)-r*taper);
+	mask *= smoothstep(0.,.02,t)*(1.-smoothstep(.98,1.,t));
+	if (brow_type==9) {
+		for (int i=0;i<5;i++) {
+			float k = float(i);
+			vec2 root = vec2(.038+.014*k,base-.006+.002*k);
+			mask = max(mask,stroke(p,root,vec2(.012+.004*k,.019-.003*k),.005));
+			mask = max(mask,stroke(p,root,vec2(.021,-.004-.002*k),.004));
+		}
+	}
+	return mask;
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
 	float y = rest.y;
 	float z = rest.z;
 	if (part == 1) {
-		c = hair_tint(y,z)*(.25+.95*c.g*hair_shade);
+		if (is_beard) {
+			// The beard is painted dark with thin bright streaks, which look glossy beside the hair.
+			// Bring its tones to the range of the hair atlases, then shade it like the hair.
+			float tone = .655*(1.-exp(-pow(c.g/.20,1.6)));
+			c = hair*(.25+.95*tone);
+		} else {
+			c = hair_tint(y,z)*(.25+.95*c.g*hair_shade);
+		}
 	} else if (part == 2) {
 		c = cloth;
 	} else if (part == 7) {
@@ -816,6 +871,17 @@ void fragment() {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
 			vec3 face = c*skin/vec3(1.,.79,.66);
+			bool custom_brow = brow_type>0 && z>.05 && x<.135 && e.y>.800 && e.y<.875;
+			if (custom_brow && e.y>.812) {
+				// Remove the painted brow before compositing the scaled eyes.
+				float ridge = .823+.155*(x-.04)+(female ? .005 : 0.);
+				float patch = (1.-smoothstep(.007,.023,abs(e.y-ridge)))
+					*smoothstep(.018,.039,x)*(1.-smoothstep(.114,.135,x))*smoothstep(.05,.075,z);
+				face = mix(face,skin*(1.-.10*smoothstep(.058,.15,x)),patch);
+				// Soften the raised ridge left by the original brow geometry.
+				vec3 forehead = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,e.y-.789,z));
+				NORMAL = normalize(mix(NORMAL,forehead,patch));
+			}
 			// Inverse-map the complete eye around its own centre, including lashes and blink.
 			float ex = .067+(x-.067)/eye_scale;
 			float ey = .766+(e.y-.766)/eye_scale;
@@ -910,10 +976,15 @@ void fragment() {
 					paint = mix(paint,lash_color,strokes*smoothstep(0.,.12,lash));
 					c = mix(face,paint,max(edge,strokes));
 				}
-			} else {
+			} else if (brow_type==0) {
 				float brow = smoothstep(.814,.820,e.y)*(1.-smoothstep(.86,.87,e.y))
 					*smoothstep(.025,.036,x)*(1.-smoothstep(.116,.128,x))*smoothstep(.05,.075,z);
 				c = mix(face,brow_color*(.55+c.g),brow*(1.-smoothstep(.50,.72,c.g)));
+			} else {
+				c = face;
+			}
+			if (custom_brow) {
+				c = mix(c,brow_color,styled_brow(vec2(x,e.y))*smoothstep(.05,.075,z));
 			}
 			if (mouth_shape>0 && z>.061) {
 				c = draw_mouth(c,rest.xy);

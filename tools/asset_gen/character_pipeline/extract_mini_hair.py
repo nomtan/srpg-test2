@@ -174,11 +174,39 @@ SOURCES = {
         "hairline": (0, 0, 0),
     },
     # The sources below share one body and one palette: colour alone finds nearly all of the hair.
-    "mini-veryshort": {"saturation": .6, "hue": .03, "chest": .6, "hairline": (0, 0, 0)},
+    # The outline of the fringe and of the temples is painted across large faces, which would leave it jagged.
+    "mini-veryshort": {
+        "saturation": .6, "hue": .03, "chest": .6,
+        # Strands of the fringe painted as pale as the forehead behind them: a highlight on the left, a tip on the right.
+        "hair": [((.047, .8505, .133), (.068, .885, .2)), ((.052, .838, .1315), (.068, .8505, .2)),
+                 ((-.0745, .8385, .1245), (-.0665, .862, .2)), ((-.0665, .845, .1255), (-.06, .862, .2))],
+        # The shade of the side locks, painted on the temples.
+        "outwards": [((.112, .74, .046), (.1187, .785, .064)), ((-.1187, .74, .046), (-.112, .785, .064))],
+        "painted": [((-.16, .74, .02), (.16, .92, .20))],
+        "lines": [((-.16, .74, .02), (.16, .92, .20))],
+        "even": (.0045, [((-.11, .81, .09), (.11, .89, .175)),  # fringe, then the temples
+                         ((-.145, .74, .02), (-.09, .86, .13)), ((.09, .74, .02), (.145, .86, .13))]),
+        "fine": (6, 5, .0046),
+        "hairline": (0, 0, 0),
+    },
     "mini-asymmetry": {"saturation": .6, "hue": .03, "chest": .6, "hairline": (0, 0, 0)},
     "mini-harfup": {"saturation": .6, "hue": .03, "chest": .5, "hairline": (0, 0, 0)},
     "mini-73part": {"saturation": .6, "hue": .03, "chest": .6, "hairline": (0, 0, 0)},
-    "mini-twinodango": {"saturation": .57, "hue": .005, "chest": .6, "hairline": (0, 0, 0)},
+    # The outline of the fringe is painted across large faces here too.
+    "mini-twinodango": {
+        "saturation": .57, "hue": .005, "chest": .6,
+        # The left end of the fringe is painted as pale as the forehead, which runs obliquely just behind it.
+        "hair": [((.088, .789, .0905), (.093, .813, .125)), ((.093, .789, .0868), (.0975, .813, .125)),
+                 ((.0975, .787, .082), (.1015, .813, .12)), ((.1015, .785, .077), (.106, .813, .11)),
+                 # The strand over the left eye: its tip, then its side, as pale as the forehead well behind it.
+                 ((.042, .772, .119), (.054, .792, .14)), ((.034, .78, .1245), (.054, .84, .15)),
+                 ((.027, .78, .1262), (.054, .84, .15)), ((.012, .80, .13), (.06, .88, .2))],
+        "painted": [((-.14, .72, .03), (.14, .92, .20))],
+        "lines": [((-.14, .72, .03), (.14, .92, .20))],
+        "even": (.0045, [((-.14, .74, .03), (.14, .89, .20))]),
+        "fine": (6, 5, .0046),
+        "hairline": (0, 0, 0),
+    },
     # The hairline is painted across the faces of the forehead and the temples, as on the allback hair.
     "mini-topknot": {
         "saturation": .56, "hue": .005, "chest": .6,
