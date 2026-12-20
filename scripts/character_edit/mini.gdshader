@@ -14,6 +14,8 @@ uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
 uniform vec4 hair_fit = vec4(1.,0.,0.,0.);
 uniform int body_type = 0;
+uniform float neck_offset = 0.;
+uniform float leg_width = 1.;
 uniform float neck_width = 1.0;
 uniform float head_scale = 1.0;
 uniform float build = 1.0;
@@ -83,7 +85,8 @@ float maturity() {
 uniform int mouth_shape = 0;
 uniform sampler2D mouths : filter_linear_mipmap, repeat_disable;
 uniform float lash;
-uniform float eye_size = .4;
+uniform float eye_scale = 1.;
+uniform float eye_opening = .4;
 uniform float iris_size = 1.0;
 uniform float blink;
 uniform bool beard;
@@ -351,17 +354,18 @@ void vertex() {
 	float torso = 1.-smoothstep(.60,.68,y);
 	// Fit after recording rest/UV and before posing. Hair stays on the original head.
 	if (body_type > 0 && part != 1 && y < .652) p = body_profile(p,suit_arm);
-	float wide = (build-1.)*torso;
-	p.x += wide*side*min(x,.116);
-	p.z *= 1.+wide;
+	// Move sleeves and arms with the shoulder, leaving the pelvis fixed.
+	float shoulder_weight = max(smoothstep(.36,.59,y)*torso,has_arms ? arm : 0.);
+	if (part != 1) p.x += (build-1.)*shoulder_weight*side*min(x,.111);
 	vec3 n = NORMAL;
-	if (has_arms && arm>0.) {
-		// Scale perpendicular to the forearm through the palm.
-		vec2 across = vec2(.70710678*side,.70710678);
-		float thickness = wide*smoothstep(.15,.25,x);
-		p.xy += across*thickness*dot(across,vec2(rest.x-side*.30,y-.416));
-		n.xy -= across*dot(across,n.xy)*thickness/(1.+thickness);
-		n.z /= 1.+wide;
+	if (leg > 0. && leg_width != 1.) {
+		// Follow the hip, knee and ankle rather than scaling from the body's centre.
+		vec2 axis = mix(vec2(.098,.005),vec2(.089,0.),clamp((y-.054)/.111,0.,1.));
+		axis = mix(axis,vec2(.076,.016),clamp((y-.165)/.165,0.,1.));
+		axis.x *= side;
+		float width = mix(1.,leg_width,leg);
+		p.xz = axis+(p.xz-axis)*width;
+		n.xz /= width;
 	}
 	// Widen the exposed neck, tapering into the shoulders and under the jaw.
 	if (part == 0 && neck_width != 1.) {
@@ -377,6 +381,9 @@ void vertex() {
 		float weight = part == 1 ? 1. : smoothstep(.64,.674,y);
 		p += (p-vec3(0.,.655,0.)) * ((head_scale-1.)*weight);
 	}
+	if (part == 0 || part == 1) {
+		p.y += neck_offset*(part == 1 ? 1. : smoothstep(.605,.660,y));
+	}
 	float extra = (legs-1.)*.33;
 	// Stretch between hip and shoulder in rest space. Arms and hair move as units.
 	float spine = (part == 1 || part == 2) ? 1. : clamp((y-.33)/.27,0.,1.);
@@ -385,7 +392,7 @@ void vertex() {
 		vec3 q = p;
 		q.y += extra+rise;
 		// Pelvis below the waist, chest above it, the head turning about the neck.
-		vec3 neck = vec3(0.,.64+extra+torso_offset,0.);
+		vec3 neck = vec3(0.,.64+neck_offset+extra+torso_offset,0.);
 		float upper_w = smoothstep(.36,.46,y);
 		float head_w = (part == 3 || part == 4 || part == 8) ? 0. : smoothstep(.62,.68,y);
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
@@ -440,7 +447,7 @@ void vertex() {
 		}
 		if (leg>0.) {
 			// Thigh from the hip, shin from the knee, foot from the ankle (mini_combat.gd: HIP, KNEE, ANKLE).
-			vec3 l = vec3(q.x-side*.076*build,(y-.33)*legs,q.z-.016);
+			vec3 l = vec3(q.x-side*.076,(y-.33)*legs,q.z-.016);
 			vec3 kl = vec3(side*.013,-.165*legs,-.016);
 			vec3 al = vec3(side*.022,-.276*legs,-.011);
 			float shin_w = 1.-smoothstep(kl.y-.025,kl.y+.025,l.y);
@@ -777,19 +784,26 @@ void fragment() {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
 			vec3 face = c*skin/vec3(1.,.79,.66);
-			if (z>.058 && x<.128 && e.y>.709 && e.y<.816) {
-				float edge = smoothstep(.0,.016,min(.128-x,min(e.y-.709,.816-e.y)))
-					*smoothstep(.006,.038,x);
-				float local = x-.067;
+			// Inverse-map the complete eye around its own centre, including lashes and blink.
+			float ex = .067+(x-.067)/eye_scale;
+			float ey = .766+(e.y-.766)/eye_scale;
+			if (eye_scale < 1. && z>.058) {
+				float original = smoothstep(.006,.038,x)*smoothstep(.0,.016,min(.128-x,min(e.y-.709,.816-e.y)));
+				face = mix(face,skin,original);
+			}
+			if (z>.058 && ex<.128 && ey>.709 && ey<.816) {
+				float edge = smoothstep(.0,.016,min(.128-ex,min(ey-.709,.816-ey)))
+					*smoothstep(.006,.038,ex);
+				float local = ex-.067;
 				// Mirror one contour and keep lashes in the same coordinates as the lids.
-				float opening = (1.-blink)*(eye_size<.4 ? eye_size/.4 : 1.+.45*(eye_size-.4));
+				float opening = (1.-blink)*(eye_opening<.4 ? eye_opening/.4 : 1.+.45*(eye_opening-.4));
 				opening *= 1.-.16*maturity();
 				if (eye_type==1) opening = 0.;
 				float shut = 1.-smoothstep(.02,.24,opening);
 				float closed = .752+5.*local*local;
 				float center = mix(closed,.766,min(opening,1.));
-				vec2 q = vec2(x,e.y);
-				float lid_area = smoothstep(.030,.050,x)*(1.-smoothstep(.102,.123,x))
+				vec2 q = vec2(ex,ey);
+				float lid_area = smoothstep(.030,.050,ex)*(1.-smoothstep(.102,.123,ex))
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
 				vec3 lid_skin = skin;
 				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,-.023,.18));
@@ -799,7 +813,7 @@ void fragment() {
 					c = mix(face,mix(styled_eye(q,opening,shut),lash_color,strokes),max(edge,strokes));
 				} else {
 					float sample_y = .766+(q.y-center)/max(.01,opening);
-					vec3 paint = texture(eyes,vec2(.5-x/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
+					vec3 paint = texture(eyes,vec2(.5-ex/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
 					float visible_eye = smoothstep(.730,.741,sample_y)*(1.-smoothstep(.799,.805,sample_y));
 					// Separate the dark warm lid, cool iris and neutral whites before tinting.
 					float liner = (1.-smoothstep(.43,.68,paint.r))*smoothstep(.015,.105,paint.r-paint.b);
@@ -811,7 +825,7 @@ void fragment() {
 					detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
 					if (iris_size!=1.) {
 						// Redraw the iris at its new size inside the painted opening.
-						vec2 px = vec2(512.-4000.*x,4000.*(.816-sample_y));
+						vec2 px = vec2(512.-4000.*ex,4000.*(.816-sample_y));
 						vec2 scaled = vec2(235.,205.)+(px-vec2(235.,205.))/iris_size;
 						float aa = clamp(fwidth(scaled.y)*.55,1.,16.);
 						float sclera = mix(.84,.99,smoothstep(142.,162.,px.y));
@@ -819,7 +833,7 @@ void fragment() {
 						float edge = max(iris_edge(scaled),(px.x-321.)/iris_size);
 						vec3 resized;
 						if (eye_type>=2) {
-							vec2 p = vec2((.069-x)/.021,(.766-sample_y)/.026);
+							vec2 p = vec2((.069-ex)/.021,(.766-sample_y)/.026);
 							resized = patterned_eye(p/iris_size,mix(.78,.99,smoothstep(-.9,.15,p.y)),eye_fill(edge,aa),-edge/80.);
 						} else {
 							resized = painted_iris(scaled,edge,sclera,aa);
@@ -830,7 +844,7 @@ void fragment() {
 						if (px.y>98.) liner *= smoothstep(.06,.13,paint.r-paint.b)*(1.-smoothstep(235.,255.,px.y))
 							*(1.-smoothstep(111.,115.,px.y)*smoothstep(135.,141.,px.x)*(1.-smoothstep(165.,171.,px.x)));
 					} else if (eye_type>=2) {
-						vec2 p = vec2((.069-x)/.021,(.766-sample_y)/.026);
+						vec2 p = vec2((.069-ex)/.021,(.766-sample_y)/.026);
 						// The two painted glints read as white inside the standard iris.
 						// Cover only those interior spots so each pattern can add its own shine.
 						float glints = min(length(p-vec2(-.71,-.38)),length(p-vec2(.66,-.39)));
@@ -842,7 +856,7 @@ void fragment() {
 					}
 					detail = mix(detail,liner_color*(.5+1.8*paint.r),liner);
 					paint = mix(lid_skin,detail,coverage*(1.-shut*lid_area));
-					float line = (1.-smoothstep(.001,.0025,abs(q.y-closed)))*smoothstep(.038,.045,x)*(1.-smoothstep(.108,.116,x));
+					float line = (1.-smoothstep(.001,.0025,abs(q.y-closed)))*smoothstep(.038,.045,ex)*(1.-smoothstep(.108,.116,ex));
 					paint = mix(paint,liner_color,line*shut);
 					float strokes = 0.;
 					for (int i=0;i<3;i++) {

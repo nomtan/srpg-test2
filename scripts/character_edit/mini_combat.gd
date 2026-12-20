@@ -71,6 +71,7 @@ var kind := ""
 ## Body sliders: build (shoulder width), arm length and leg length.
 var body := 1.
 var reach := 1.
+var neck_offset := 0.
 var legs := 1.
 var torso_offset := 0.0
 ## A cloak is worn: a shield on the back goes over it.
@@ -417,7 +418,7 @@ func _shoulder_rest(side: String) -> Vector3:
 
 
 func _hip_rest(side: String) -> Vector3:
-	return Vector3(_s(side) * HIP.x * body, HIP.y * legs, HIP.z)
+	return Vector3(_s(side) * HIP.x, HIP.y * legs, HIP.z)
 
 
 func _knee_local(side: String) -> Vector3:
@@ -779,7 +780,7 @@ func _katana_frames() -> void:
 	worn.basis = Basis(Quaternion(worn.basis.y.normalized(), Vector3.FORWARD)) * worn.basis
 	# The game's clearance in leg lengths falls inside the mini's wide hips: kept clear of them instead.
 	var rest := Gear.KT_SHEATH_REST * _leg_length()
-	rest.x = maxf(rest.x, SHEATH_CLEARANCE * body)
+	rest.x = maxf(rest.x, SHEATH_CLEARANCE)
 	worn.origin = _pelvis() + rest
 	sheath_rest = worn
 
@@ -1027,8 +1028,8 @@ func _apply(pose: Dictionary) -> void:
 		values["rig_foot" + suffix] = Basis(Vector3.UP, pose["turn_" + side])
 	if kind in ["stowed_greatsword", "stowed_bow", "stowed_staff"]:
 		var tip := Gear.GS_BACK_TIP.normalized()
-		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16 * body)
-		if cloaked: back.z -= CLOAK_SHIELD_OUT * body
+		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16)
+		if cloaked: back.z -= CLOAK_SHIELD_OUT
 		if kind == "stowed_greatsword":
 			back -= tip * .29
 		else:
@@ -1037,7 +1038,7 @@ func _apply(pose: Dictionary) -> void:
 	elif kind == "stowed_dual_daggers":
 		for side: String in ["R", "L"]:
 			var at: Vector3 = Gear.DG_BACK_GRIP[side] * _leg_length()
-			at.z = -(.14 + (CLOAK_SHIELD_OUT if cloaked else 0.)) * body - at.z
+			at.z = -(.14 + (CLOAK_SHIELD_OUT if cloaked else 0.)) - at.z
 			var tip: Vector3 = Gear.DG_BACK_TIP[side].normalized()
 			hands[side].transform = pose.hips * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), _pelvis() + at)
 	elif kind == "stowed_katana":
@@ -1045,23 +1046,23 @@ func _apply(pose: Dictionary) -> void:
 		hands.R.transform = pose.hips * sheath_rest
 	elif kind in ["stowed_sword_only", "stowed_sword_shield"]:
 		var at := _pelvis() + HIP_SWORD_GRIP * _leg_length()
-		at.x = HIP_SWORD_GRIP.x * body
+		at.x = HIP_SWORD_GRIP.x
 		at.z = HIP_SWORD_GRIP.z
 		# Shorter legs level the sword, keeping its tip off the ground.
 		var drop := minf(HIP_SWORD_DROP, at.y / HIP_SWORD_LENGTH)
 		var tip := Vector3(0, -drop, -sqrt(1. - drop * drop))
 		hands.R.transform = pose.hips * Transform3D(Basis(tip.cross(Vector3.RIGHT), tip, Vector3.RIGHT), at)
-		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, -.14 * body)
+		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, -.14)
 		back.x = 0.
 		var lean := Basis.IDENTITY
 		if cloaked:
-			back.z -= CLOAK_SHIELD_OUT * body
+			back.z -= CLOAK_SHIELD_OUT
 			lean = Basis(Vector3.RIGHT, deg_to_rad(CLOAK_SHIELD_TILT))
 		hands.L.transform = pose.chest * Transform3D(lean * Basis(Vector3.UP, PI), back)
 	for material: ShaderMaterial in materials:
 		for key: String in values:
 			material.set_shader_parameter(key, values[key])
-	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
+	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + neck_offset + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
 	rig.reset_bone_poses()
 
 

@@ -328,10 +328,10 @@ func _change(key: String, value: Variant) -> void:
 		"head_scale":
 			head_scale = value
 			_layout()
-		"height":
-			pivot.scale.y = value
+		"neck_offset":
+			value = .055 * (value - 1.)
+			combat.neck_offset = value
 			_layout()
-			return
 		"torso_offset":
 			# Convert the slider ratio to the shoulder displacement shared by the rig and meshes.
 			value = (combat.SHOULDER.y - combat.HIP.y) * (value - 1.0)
@@ -487,13 +487,14 @@ func _ui() -> void:
 	_category("体型")
 	_pick("性別","female",["男性","女性"])
 	_pick("体型","body_type",["標準","パワー型","細身","がっしり","下半身太め","ぽっちゃり"])
-	_slider("身長","height",85,115)
 	_slider("頭の大きさ","head_scale",80,120)
+	_slider("首の長さ","neck_offset",80,150)
 	_slider("首の太さ","neck_width",70,150)
 	_slider("胴体の長さ","torso_offset",80,150)
-	_slider("体格","build",82,120)
+	_slider("肩幅","build",80,150)
 	_slider("手の長さ","arms",80,150)
 	_slider("腕の太さ","arm_width",80,150)
+	_slider("足の太さ","leg_width",80,150)
 	_slider("足の長さ","legs",80,150)
 	_color("肌の色","skin","ffcaa8")
 	_color_reset()
@@ -505,7 +506,8 @@ func _ui() -> void:
 	_color("眉毛の色","brow_color","b46851")
 	_color("アイラインの色","liner_color","431e19")
 	_color("まつ毛の色","lash_color","1f0c09")
-	_slider("目の大きさ","eye_size",0,100,40)
+	_slider("目の大きさ","eye_scale",80,120)
+	_slider("目の開き","eye_opening",0,100,40)
 	_slider("瞳の大きさ","iris_size",60,140)
 	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("口の形","mouth_shape",["ノーマル","すまし","逆三角形","ニヤリ","ギザ歯","舌出し","ぽかん","むっ","への字","波口","大口"])
@@ -565,13 +567,13 @@ func _layout() -> void:
 	var sidebar := details.get_rect().end.x+18.
 	var center := (size.x+sidebar)*.5
 	controls.position = Vector2(center-controls.get_combined_minimum_size().x*.5,size.y-82)
-	var height := pivot.scale.y*(1.14+.33*(leg_ratio-1.)+combat.torso_offset)
+	var height := 1.14+.33*(leg_ratio-1.)+combat.torso_offset+combat.neck_offset
 	# A weapon reaches well past the body (the greatsword stands over the head): pull back and look a little higher.
 	var armed := 0. if combat.kind.is_empty() else 1.
 	var span := 1.15 + .9 * maxf(combat.reach - 1.15, 0.)
 	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
-	var focus := lerpf(height*(.5+.08*armed),height-.33*pivot.scale.y+.155*(head_scale-1.)*pivot.scale.y,clampf(zoom-1.,0.,1.))
+	var focus := lerpf(height*(.5+.08*armed),height-.33+.155*(head_scale-1.),clampf(zoom-1.,0.,1.))
 	camera.rotation = Vector3(pitch, 0., 0.)
 	var target := Vector3(0,focus,0)
 	camera.position = target + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,3.)
