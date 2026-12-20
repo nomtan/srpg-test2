@@ -785,6 +785,46 @@ func _katana_frames() -> void:
 	sheath_rest = worn
 
 
+## Targets relative to the shoulder midpoint, in the mini's +Z forward space.
+func animate_gesture(id: String, time: float) -> void:
+	var breath := sin(time * 2.7)
+	var beat := sin(time * 16.) * (.65 + .35 * cos(time * 3.))
+	var wave := sin(time * 4.)
+	var key := {"pitch": breath, "nod": breath}
+	match id:
+		"laugh":
+			key = {"pitch": 5. + beat * 5., "nod": -12. + beat * 6., "hip": Vector3.UP * (.025 * beat - .025)}
+		"cross":
+			key = {"yaw": 9., "nod": -4. + breath}
+		"kneel":
+			# Right knee down, left foot planted ahead of the pelvis.
+			key = {"hip": Vector3(0,-.47,-.16), "step": Vector3(0,.06,-.55),
+				"back": Vector3(0,0,.39), "pitch": 9. + breath, "nod": 12.}
+		"pray":
+			key = {"pitch": 4., "nod": 13. + breath}
+		"down":
+			key = {"pitch": 12. + breath, "nod": 22.}
+		"talk":
+			key = {"yaw": wave * 8., "nod": 3. + 4. * sin(time * 8.5)}
+	var pose := _body(key)
+	for side: String in ["R", "L"]:
+		var sign_x := _s(side)
+		var target: Vector3
+		match id:
+			"laugh": target = Vector3(sign_x * .055, -.17 + .012 * beat, .155)
+			"cross": target = Vector3(-sign_x * .065, -.094 + sign_x * .04, .145)
+			"kneel": target = Vector3(sign_x * .105, -.19, .15 if side == "L" else .035)
+			"pray": target = Vector3(sign_x * .023, -.045 + .006 * breath, .174)
+			"talk":
+				var lift := .5 + .5 * sign_x * wave
+				target = Vector3(sign_x * (.16 + .065 * lift), -.19 + .18 * lift, .106 + .105 * lift)
+			_: continue
+		_reach(pose, side, _shoulders(pose) + target, Vector3(sign_x * .7, -1., .15))
+	var weight := smoothstep(0., .76 if id == "kneel" else .36, time)
+	output = _mix(_body({}), pose, weight)
+	_apply(output)
+
+
 func _idle_pose() -> Dictionary:
 	var spec := _gait()
 	if not spec.is_empty():

@@ -83,6 +83,11 @@ const Reference := preload("res://scripts/character_edit/character_edit_screen.g
 var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
 var sheathe_button := CheckButton.new()
 var weapon_index := 0
+const GESTURES := {"laugh":"笑う", "cross":"腕を組む", "kneel":"ひざまずく", "pray":"祈る", "down":"うつむく", "talk":"話す（手振り）"}
+var gesture_menu := OptionButton.new()
+var gesture := ""
+var gesture_time := 0.
+var mouth := 0
 var actions := GridContainer.new()
 
 func _ready() -> void:
@@ -300,6 +305,8 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 
 func _change(key: String, value: Variant) -> void:
 	match key:
+		"mouth_shape":
+			mouth = value
 		"weapon":
 			for button in actions.get_children():
 				actions.remove_child(button)
@@ -311,6 +318,12 @@ func _change(key: String, value: Variant) -> void:
 			if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
 			if sheathe_button.button_pressed:
 				id = "stowed_" + id
+			if gesture != "":
+				combat.equip("")
+				combat._uniform("rigged", true)
+				combat._uniform("grip_right", false)
+				_layout()
+				return
 			combat.equip(id)
 			var entries: Array = Reference.ATTACKS.get(id,[]).duplicate()
 			if id == "greatsword":
@@ -503,7 +516,7 @@ func _ui() -> void:
 	_slider("首の長さ","neck_offset",80,150)
 	_slider("首の太さ","neck_width",70,150)
 	_slider("胴体の長さ","torso_offset",80,150)
-	_slider("肩幅","build",80,150)
+	_slider("肩幅","build",80,250)
 	_slider("腰幅","waist_width",80,150)
 	_slider("腰 - ぽっちゃり","waist_round",0,100,0)
 	_slider("腰 - がっしり","waist_solid",0,100,0)
@@ -563,6 +576,7 @@ func _ui() -> void:
 	var bar := HBoxContainer.new()
 	controls.add_child(bar)
 	var group := ButtonGroup.new()
+	group.allow_unpress = true
 	for title in ["静止","歩く","走る","全力疾走"]:
 		var button := Button.new()
 		button.text = title
@@ -572,9 +586,32 @@ func _ui() -> void:
 		button.button_pressed = bar.get_child_count()==0
 		bar.add_child(button)
 		button.pressed.connect(func():
+			button.button_pressed = true
+			if gesture != "":
+				gesture_menu.select(0)
+				_set_gesture("")
 			pace = button.get_index()
 			_change("pace",float(pace)))
+	gesture_menu.add_item("しぐさ")
+	for title in GESTURES.values(): gesture_menu.add_item(title)
+	bar.add_child(gesture_menu)
+	gesture_menu.item_selected.connect(func(index: int):
+		if index == 0:
+			bar.get_child(0).button_pressed = true
+			_set_gesture("")
+		else:
+			if group.get_pressed_button(): group.get_pressed_button().button_pressed = false
+			_set_gesture(GESTURES.keys()[index-1]))
 	_label(controls,"ドラッグで回転    /    ホイールで拡大    /    右クリックで戻す",13,Color("444855")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func _set_gesture(id: String) -> void:
+	gesture = id
+	gesture_time = 0.
+	pace = 0
+	_change("pace", 0.)
+	_change("blink", 0.)
+	_change("mouth_shape", mouth)
+	_change("weapon", weapon_index)
 
 func _layout() -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -623,6 +660,14 @@ func _process(delta: float) -> void:
 	if pace:
 		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace],TAU)
 		_change("phase",phase)
-	if combat.kind != "":
+	if gesture != "":
+		gesture_time += delta
+		combat.animate_gesture(gesture, gesture_time)
+		if gesture == "laugh":
+			combat._uniform("blink", smoothstep(.1,.35,gesture_time))
+			combat._uniform("mouth_shape", 10 if sin(gesture_time*16.) > -.4 else 2)
+		elif gesture == "talk":
+			combat._uniform("mouth_shape", 6 if sin(gesture_time*19.) + sin(gesture_time*6.)*.65 > .1 else mouth)
+	elif combat.kind != "":
 		combat.animate(delta,phase,pace)
 
