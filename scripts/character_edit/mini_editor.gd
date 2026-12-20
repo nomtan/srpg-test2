@@ -52,6 +52,7 @@ var category_group := ButtonGroup.new()
 var pages := TabContainer.new()
 var controls := VBoxContainer.new()
 var zoom := 1.0
+var head_scale := 1.0
 var leg_ratio := 1.0
 var phase := 0.0
 var pace := 0
@@ -302,6 +303,9 @@ func _change(key: String, value: Variant) -> void:
 			models[0].visible = value == 0
 			models[1].visible = value == 1
 			value = value == 1
+		"head_scale":
+			head_scale = value
+			_layout()
 		"height":
 			pivot.scale.y = value
 			_layout()
@@ -456,6 +460,7 @@ func _ui() -> void:
 	_pick("性別","female",["男性","女性"])
 	_pick("体型","body_type",["標準","パワー型","細身","がっしり","下半身太め","ぽっちゃり"])
 	_slider("身長","height",85,115)
+	_slider("頭の大きさ","head_scale",80,120)
 	_slider("体格","build",82,120)
 	_slider("手の長さ","arms",82,115)
 	_slider("足の長さ","legs",82,118)
@@ -534,7 +539,7 @@ func _layout() -> void:
 	var armed := 0. if combat.kind.is_empty() else 1.
 	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),1.15*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
-	var focus := lerpf(height*(.5+.08*armed),height-.33*pivot.scale.y,clampf(zoom-1.,0.,1.))
+	var focus := lerpf(height*(.5+.08*armed),height-.33*pivot.scale.y+.155*(head_scale-1.)*pivot.scale.y,clampf(zoom-1.,0.,1.))
 	camera.rotation = Vector3(pitch, 0., 0.)
 	var target := Vector3(0,focus,0)
 	camera.position = target + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,3.)

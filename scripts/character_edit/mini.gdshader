@@ -14,6 +14,7 @@ uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
 uniform vec4 hair_fit = vec4(1.,0.,0.,0.);
 uniform int body_type = 0;
+uniform float head_scale = 1.0;
 uniform float build = 1.0;
 uniform float arms = 1.0;
 uniform float legs = 1.0;
@@ -329,6 +330,12 @@ void vertex() {
 		p.xy += across*thickness*dot(across,vec2(rest.x-side*.30,y-.416));
 		n.xy -= across*dot(across,n.xy)*thickness/(1.+thickness);
 		n.z /= 1.+wide;
+	}
+	// Scale the fitted hair and face together before posing. Keep the
+	// collar fixed and sample the painted features in original rest space.
+	if (head_scale != 1. && (part == 0 || part == 1)) {
+		float weight = part == 1 ? 1. : smoothstep(.64,.674,y);
+		p += (p-vec3(0.,.655,0.)) * ((head_scale-1.)*weight);
 	}
 	float extra = (legs-1.)*.33;
 	if (rigged) {
