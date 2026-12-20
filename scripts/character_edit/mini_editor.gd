@@ -461,6 +461,7 @@ func _ui() -> void:
 	_pick("体型","body_type",["標準","パワー型","細身","がっしり","下半身太め","ぽっちゃり"])
 	_slider("身長","height",85,115)
 	_slider("頭の大きさ","head_scale",80,120)
+	_slider("首の太さ","neck_width",70,150)
 	_slider("体格","build",82,120)
 	_slider("手の長さ","arms",82,115)
 	_slider("足の長さ","legs",82,118)
