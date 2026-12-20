@@ -170,21 +170,21 @@ vec3 body_profile(vec3 p, float suit_arm) {
 		sleeve = .71;
 		thigh = .70;
 		stance = -.011;
-	} else if (body_type == 3) { // Stocky
+	} else if (body_type == 3 || body_type == 5) { // Stocky and round share hips and legs
 		torso = 1.27+.12*chest;
 		sleeve = 1.35;
+		if (body_type == 5) {
+			float belly = 1.16+.65*(1.-smoothstep(.0,.235,abs(y-.461)));
+			torso = mix(torso,belly,smoothstep(.365,.445,y));
+			sleeve = 1.10;
+		}
 		thigh = 1.32;
 		stance = .024;
-	} else if (body_type == 4) { // Narrow waist and flared lower legs
+	} else { // Narrow waist and flared lower legs
 		torso = .59+.14*chest+.29*hips;
 		sleeve = .72+.28*hand;
 		thigh = mix(1.53,.91,smoothstep(.05,.30,y));
 		stance = .014;
-	} else { // Round belly
-		torso = 1.16+.65*(1.-smoothstep(.0,.235,abs(y-.461)));
-		sleeve = 1.10;
-		thigh = 1.12;
-		stance = .018;
 	}
 
 	// Blend at the shoulders and hips. Follow the diagonal arm axis instead
@@ -204,7 +204,7 @@ vec3 body_profile(vec3 p, float suit_arm) {
 		return p;
 	}
 	vec3 trunk = vec3(p.x*torso,y,p.z*torso);
-	if (body_type == 5) trunk.z += .048*(1.-smoothstep(.0,.19,abs(y-.423)));
+	if (body_type == 5) trunk.z += .048*smoothstep(.365,.445,y)*(1.-smoothstep(.0,.19,abs(y-.423)));
 	float axis = .105-.09*y;
 	float leg_side = smoothstep(-.017,.017,p.x)*2.-1.;
 	vec3 lower = vec3(leg_side*(axis+stance)+(p.x-leg_side*axis)*thigh,y,p.z*thigh);
