@@ -57,17 +57,22 @@ var move_speed := 0.0
 var character_text: Label
 ## Weapon panel choices: SwordCombat loadout and label.
 const WEAPONS := [["none", "武器なし"], ["sword_shield", "片手剣+盾"], ["greatsword", "両手剣"], ["dual_daggers", "短剣"],
-	["staff", "杖"], ["bow", "弓"], ["katana", "刀"], ["greataxe", "両手斧"]]
+	["staff", "杖"], ["bow", "弓"], ["katana", "刀"], ["greataxe", "両手斧"],
+	["sword_only", "片手剣"]]
 var weapon_buttons: Dictionary = {}
 ## Draw / sheathe buttons (true is sheathed), shown only for a weapon that can be sheathed.
 var sheathe_row: HBoxContainer
 var sheathe_buttons: Dictionary = {}
+## An edited character's attacks, the buttons of its edit screen (ExplorerActor.attack_list).
+var attack_grid: GridContainer
 ## Body panel choices: CharacterDefinition body IDs (assets/characters/modular/body).
 const BODIES := ["body001", "body002", "body003", "body004", "body005", "body006", "body007", "body008", "body009", "body010", "body011", "body012", "body013", "body014"]
 var body_buttons: Dictionary = {}
+var body_panel: PanelContainer
 ## Face panel choices: CharacterDefinition face IDs (assets/characters/modular/face).
 const FACES := ["face001", "face002", "face003", "face004", "face005", "face006", "face007", "face008", "face009", "face010", "face012"]
 var face_buttons: Dictionary = {}
+var face_panel: PanelContainer
 ## Guardians (the stand-like spirit the explorer equips, one at a time): [id, button label, scene].
 ## Each is made on its first summon and kept.
 const GUARDIANS := [
@@ -689,6 +694,10 @@ func _setup_weapon_panel() -> void:
 		button.pressed.connect(_on_sheathe_selected.bind(state[0]))
 		sheathe_row.add_child(button)
 		sheathe_buttons[state[0]] = button
+	attack_grid = GridContainer.new()
+	attack_grid.columns = 2
+	attack_grid.hide()
+	box.add_child(attack_grid)
 	_setup_body_panel(panel)
 	_setup_guardian_panel(panel)
 
@@ -793,6 +802,7 @@ func _sync_guardian_buttons() -> void:
 ## Body buttons under the equipment panel, in the same style; they follow its height.
 func _setup_body_panel(above: PanelContainer) -> void:
 	var panel := _panel(Vector2.ZERO)
+	body_panel = panel
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	panel.offset_left = -224
 	panel.offset_right = -20
@@ -828,6 +838,7 @@ func _setup_body_panel(above: PanelContainer) -> void:
 ## Face buttons under the Body panel, in the same style; they follow its height.
 func _setup_face_panel(above: PanelContainer) -> void:
 	var panel := _panel(Vector2.ZERO)
+	face_panel = panel
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	panel.offset_left = -224
 	panel.offset_right = -20
@@ -880,6 +891,9 @@ func _on_sheathe_selected(sheathed: bool) -> void:
 		player.set_sheathed(sheathed)
 	_sync_weapon_buttons()
 
+func _on_attack_selected(field: String) -> void:
+	if mode == "explore" and player: player.play_attack(field)
+
 ## Lights the buttons for what the explorer carries and wears now (they change with the
 ## character too).
 func _sync_weapon_buttons() -> void:
@@ -889,6 +903,23 @@ func _sync_weapon_buttons() -> void:
 		var current: String = player.current_weapon()
 		for loadout: String in weapon_buttons:
 			weapon_buttons[loadout].set_pressed_no_signal(loadout == current)
+	if player.has_method("can_equip"):
+		for loadout: String in weapon_buttons:
+			weapon_buttons[loadout].visible = player.can_equip(loadout)
+	if attack_grid and player.has_method("attack_list"):
+		for button in attack_grid.get_children():
+			attack_grid.remove_child(button)
+			button.queue_free()
+		for entry: Array in player.attack_list():
+			var button := Button.new()
+			button.text = entry[0]
+			button.custom_minimum_size = Vector2(82, 34)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.add_theme_font_size_override("font_size", 13)
+			button.focus_mode = Control.FOCUS_NONE
+			button.pressed.connect(_on_attack_selected.bind(entry[1]))
+			attack_grid.add_child(button)
+		attack_grid.visible = attack_grid.get_child_count() > 0
 	if sheathe_row and player.has_method("can_sheathe"):
 		sheathe_row.visible = player.can_sheathe()
 		var sheathed: bool = player.is_sheathed()
@@ -896,10 +927,13 @@ func _sync_weapon_buttons() -> void:
 			sheathe_buttons[state].set_pressed_no_signal(state == sheathed)
 	if player.has_method("current_body"):
 		var body_id: String = player.current_body()
+		# Edited characters have no parts to swap here.
+		if body_panel: body_panel.visible = not body_id.is_empty()
 		for id: String in body_buttons:
 			body_buttons[id].set_pressed_no_signal(id == body_id)
 	if player.has_method("current_face"):
 		var face_id: String = player.current_face()
+		if face_panel: face_panel.visible = not face_id.is_empty()
 		for id: String in face_buttons:
 			face_buttons[id].set_pressed_no_signal(id == face_id)
 

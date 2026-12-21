@@ -3,15 +3,21 @@ extends Node3D
 const Store := preload("res://scripts/character_edit/character_store.gd")
 const Standard := preload("res://scripts/character_edit/preview_character.gd")
 const Mini := preload("res://scripts/character_edit/mini_model.gd")
-const SwordCombat := preload("res://scripts/world_jrpg/sword_combat.gd")
+const Motion := preload("res://scripts/character_edit/character_motion.gd")
+## The field's characters stand this much larger than the edit's.
+const FIELD_SCALE := 1.5
 
 @export_file("*.json") var recipe_path := ""
 @export var local_name := ""
 @export_enum("standard", "mini") var local_kind := "standard"
+## Size and shading of the JRPG field maps; off keeps the edit screen's.
+@export var field_look := false
 var model: Node3D
 var display_name := ""
 var character_id := ""
+## The weapon in SwordCombat's terms, on both bodies (null when unarmed), and the player of its attack clips.
 var equipment: RefCounted
+var animation_player: AnimationPlayer
 
 static func spawn(parent: Node3D, path: String, at := Vector3.ZERO) -> Node3D:
 	var actor := preload("res://scripts/character_edit/saved_character.gd").new()
@@ -21,8 +27,11 @@ static func spawn(parent: Node3D, path: String, at := Vector3.ZERO) -> Node3D:
 	return actor
 
 func _ready() -> void:
+	# The explorer's recipe snapshot (open_field_world.gd); it turns the model to its own axes.
+	var explorer := has_meta("field_recipe")
+	var in_field := explorer or field_look
 	var path := recipe_path if local_name.is_empty() else Store.path_for(local_kind, local_name)
-	var record: Dictionary = get_meta("field_recipe") if has_meta("field_recipe") else Store.read(path)
+	var record: Dictionary = get_meta("field_recipe") if explorer else Store.read(path)
 	if record.is_empty():
 		push_error("Character recipe unavailable: " + path)
 		return
@@ -31,18 +40,20 @@ func _ready() -> void:
 	var data: Dictionary = record.recipe
 	if record.kind == "mini":
 		model = Mini.new()
-		model.combat.field_toon = has_meta("field_recipe")
+		model.combat.field_toon = in_field
 		add_child(model)
-		if has_meta("field_recipe"):
+		if explorer:
 			data = data.duplicate(true)
 			data.sheathed = get_meta("sheathed", data.sheathed)
 			if has_meta("loadout"):
 				var choice: int = Store.Appearance.WARDROBE.weapon.keys().find(get_meta("loadout"))
 				data.settings.weapon = maxi(0, choice)
 		model.build(data)
+		animation_player = model.combat.player
+		if model.combat.kind != "": equipment = model.combat.gear
 	else:
 		model = Standard.new()
-		model.field_toon = has_meta("field_recipe")
+		model.field_toon = in_field
 		model.set_meta("night_shade", model.field_toon)
 		model.body_id = "base_standard_%s_%s" % [data.sex, data.base]
 		model.head_id = "human_%s_%s" % [data.sex, data.base]
@@ -50,20 +61,22 @@ func _ready() -> void:
 		model.display_name = display_name
 		model.auto_blink = true
 		add_child(model)
+		animation_player = model.animation_player
 		Store.Appearance.apply_appearance(model, data)
 		var w: Dictionary = data.wardrobe
 		model.dress(w.outfit, w.gear, Color.html(w.dye), w.cape, Color.html(w.cape_color))
-		var weapon: String = get_meta("loadout", w.weapon)
-		if weapon not in ["", "none"]:
-			model.set_meta("loadout", weapon)
-			model.set_meta("sheathed", get_meta("sheathed", data.sheathed))
-			var combat := SwordCombat.new()
-			if combat.install(model, model.animation_player):
-				equipment = combat
-				model.held = "" if combat.stowed else weapon
-	if has_meta("field_recipe"):
+		equipment = Motion.equip(model, get_meta("loadout", w.weapon), get_meta("sheathed", data.sheathed))
+	if explorer:
 		model.rotation.y = PI / 2.0
-		model.scale *= 1.5
+		# Marks where the field puts the damage numbers and the SRPG HP gauge, as the roster scenes' labels do.
+		var label := Label3D.new()
+		label.name = "NameLabel"
+		label.text = display_name
+		label.position.y = 1.9 if model is Mini else model.standing_height_m() * FIELD_SCALE + 0.25
+		label.hide()
+		add_child(label)
+	if in_field:
+		model.scale *= FIELD_SCALE
 		if model is Mini:
 			for material: ShaderMaterial in model.materials:
 				material.set_shader_parameter("field_toon", true)
@@ -77,6 +90,12 @@ func play_animation(clip: String) -> bool:
 		if model.pace == index: return true
 		model.pace = index
 		return true
-	if equipment and equipment.idle_clip != "":
-		clip = {"idle": equipment.idle_clip, "walk": equipment.walk_clip, "run": equipment.run_clip}.get(clip, clip)
-	return model.play_animation(clip)
+	return model.play_animation(Motion.clip(equipment, clip))
+
+## The mini body's poser, null on a standard one (whose clips the animation_player plays itself).
+func mini() -> Node3D:
+	return model.combat if model is Mini else null
+
+## Whether the edit screens offer the loadout.
+static func has_loadout(loadout: String) -> bool:
+	return loadout == "none" or loadout in Store.Appearance.WARDROBE.weapon

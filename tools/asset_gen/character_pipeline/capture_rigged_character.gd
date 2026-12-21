@@ -26,6 +26,11 @@ func run() -> void:
 	var out_dir: String = args[0] if args.size() > 0 else "res://artifacts/rigged_character"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out_dir))
 	var world = (load(SAMPLE) as PackedScene).instantiate()
+	# The sample itself only plays edited characters: put the test character and a second one in the roster.
+	world.player_model = load("res://scenes/characters/standalone/test.tscn")
+	var roster: Array[PackedScene] = [world.player_model, load("res://scenes/characters/standalone/test2.tscn")]
+	world.character_roster = roster
+	world.include_saved_characters = false
 	root.add_child(world)
 	await create_timer(4.0).timeout
 	var player = world.player

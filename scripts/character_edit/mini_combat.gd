@@ -60,7 +60,7 @@ const CLIPS := {
 	"sword_only": {"slash_clip": Gear.SLASH, "overhead_clip": Gear.OVERHEAD},
 	"sword_shield": {"slash_clip": Gear.SLASH, "overhead_clip": Gear.OVERHEAD, "skill_clip": Gear.SKILL, "guard_clip": Gear.GUARD},
 	"greatsword": {"slash_clip": Gear.GS_SWEEP, "overhead_clip": Gear.GS_SMASH, "guard_clip": Gear.GS_GUARD,
-		"slam_clip": Heavy.SLAM, "spin_clip": Heavy.SPIN},
+		"slam_clip": Heavy.SLAM, "skill_clip": Heavy.SPIN},
 	"dual_daggers": {"slash_clip": Gear.DG_SLASH, "alt_slash_clip": Gear.DG_SLASH_L, "overhead_clip": Gear.DG_OVERHEAD, "guard_clip": Gear.DG_GUARD},
 	"katana": {"slash_clip": Gear.KT_IAI, "overhead_clip": Gear.KT_KESA, "guard_clip": Gear.KT_GUARD},
 	"bow": {"slash_clip": Gear.BW_SHOT, "overhead_clip": Gear.BW_ARC, "guard_clip": Gear.BW_GUARD},
@@ -82,11 +82,15 @@ var field_toon := false
 var player := AnimationPlayer.new()
 ## Character space; the weapons hang in it. A one-bone skeleton for the staff effects, which look up the neck.
 var rig := Skeleton3D.new()
+## The game's weapon tables; it also describes the equipped weapon as SwordCombat does on a standard body, so
+## ExplorerActor and the field ask the same questions of both (_describe).
 var gear := Gear.new()
 var hands := {"R": Node3D.new(), "L": Node3D.new()}
 var keys := {}
 var action := ""
 var guard_hold := 0.
+## The guard stays up until stop() (the game's held key) instead of GUARD_HOLD.
+var guard_held := false
 var idle_time := 0.
 var pace := 0
 var phase := 0.
@@ -150,6 +154,7 @@ func equip(id: String) -> void:
 	if player.has_animation(player.assigned_animation): player.stop()
 	for library in player.get_animation_library_list(): player.remove_animation_library(library)
 	keys = {}
+	gear.impacts = {}
 	match id:
 		"stowed_sword_shield", "stowed_sword_only":
 			_mount("R", Gear.SWORD, Gear.GRIP, Gear.SWORD_SCALE, Basis(Vector3.RIGHT, PI))
@@ -158,7 +163,7 @@ func equip(id: String) -> void:
 		"sword_only":
 			_mount("R", Gear.SWORD, Gear.GRIP, Gear.SWORD_SCALE, Basis(Vector3.RIGHT, PI))
 			keys = {Gear.SLASH: Gear.SLASH_KEYS, Gear.OVERHEAD: Gear.OVERHEAD_KEYS}
-			_slashes(Gear.SLASH_FX, Gear.FX)
+			_slashes(Gear.SLASH_FX, Gear.SWORD_FX)
 		"sword_shield":
 			_mount("R", Gear.SWORD, Gear.GRIP, Gear.SWORD_SCALE, Basis(Vector3.RIGHT, PI))
 			var shield := _weapon_model(Gear.SHIELD)
@@ -208,9 +213,11 @@ func equip(id: String) -> void:
 			keys = {Gear.BW_SHOT: Gear.BW_SHOT_KEYS, Gear.BW_ARC: Gear.BW_ARC_KEYS, Gear.BW_GUARD: Gear.BW_GUARD_KEYS}
 			var shot := BowShotFx.new()
 			shot.setup(bow_model, hands.R, player, Gear.BW_FX, _make_arrow, Gear.BOW_STRING_TOP, Gear.BOW_STRING_BOTTOM, Gear.BOW_ARROW_REST)
+			for clip: String in Gear.BW_FX: gear.impacts[clip] = {"impact": Gear.BW_FX[clip].release}
 			_fx(shot)
 		"staff":
 			_equip_staff()
+	_describe()
 	var library := {}
 	for clip: String in keys:
 		var animation := Animation.new()
@@ -229,9 +236,23 @@ func equip(id: String) -> void:
 	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_dual_daggers", "stowed_bow", "stowed_staff"])
 
 
-## Attack (or guard) by its JRPGCharacterEdit.ATTACKS field; plays it again from the start when it is already playing.
+func _describe() -> void:
+	gear.stowed = kind.begins_with("stowed_")
+	gear.loadout = kind.trim_prefix("stowed_")
+	gear.bow_model = bow_model
+	gear.grip = null if kind.is_empty() else hands.L if gear.loadout == "bow" else hands.R
+	var clips: Dictionary = CLIPS.get(kind, {})
+	for field: String in ["slash_clip", "alt_slash_clip", "overhead_clip", "skill_clip", "guard_clip"]:
+		gear.set(field, clips.get(field, ""))
+	gear.more_clips = {"slam_clip": clips.slam_clip} if clips.has("slam_clip") else {}
+
+
+## Attack (or guard) by its CharacterMotion.ATTACKS field; plays it again from the start when it is already playing.
 func play(field: String) -> void:
-	var clip: String = (CLIPS.get(kind, {}) as Dictionary).get(field, "")
+	play_clip(gear.clip_for(field))
+
+
+func play_clip(clip: String) -> void:
 	if clip.is_empty() or not player.has_animation(clip): return
 	guard_hold = 0.
 	action = clip
@@ -252,7 +273,7 @@ func play(field: String) -> void:
 func _finished(clip: StringName) -> void:
 	if String(clip) != action: return
 	if (CLIPS[kind] as Dictionary).get("guard_clip", "") == action:
-		guard_hold = GUARD_HOLD
+		guard_hold = INF if guard_held else GUARD_HOLD
 	else:
 		_end_action()
 
@@ -264,6 +285,13 @@ func _end_action() -> void:
 	if staff_fx != null:
 		staff_fx.reset()
 		(staff_trail.mesh as ImmediateMesh).clear_surfaces()
+
+
+## Drops the attack or guard: the body eases back to its stance.
+func stop() -> void:
+	if action.is_empty(): return
+	_end_action()
+	player.stop()
 
 
 ## Poses the body for this frame (the editor's walk phase and pace: 0 standing, 1 walk, 2 run, 3 sprint).
@@ -339,7 +367,8 @@ func _greatsword_clips() -> void:
 	heavy_fx = Heavy.new()
 	_fx(heavy_fx)
 	var impacts := Gear.GS_FX.duplicate(true)
-	impacts[Heavy.SLAM] = {"impact": Heavy.HIT}
+	impacts[Heavy.SLAM] = Heavy.SLAM_FX
+	impacts[Heavy.SPIN] = Heavy.SPIN_FX
 	var profiles := {}
 	for clip: String in [Gear.GS_SWEEP, Gear.GS_SMASH]:
 		var sweep := clip == Gear.GS_SWEEP
@@ -371,6 +400,7 @@ func _greatsword_clips() -> void:
 
 
 func _slashes(profiles: Dictionary, impacts: Dictionary) -> void:
+	gear.impacts = impacts
 	var fx := SlashPlayer.new()
 	fx.setup(player, _fx_frame(), profiles, impacts)
 	_fx(fx)
@@ -932,7 +962,9 @@ func _equip_staff() -> void:
 	rig.add_child(light)
 	fx_nodes.append(light)
 	for index in 2:
-		keys[[Gear.ST_CAST, Gear.ST_RIPPLE][index]] = [{"t": 0.}, {"t": StaffClips.CLIPS.staff[index][0]}]
+		var clip: String = [Gear.ST_CAST, Gear.ST_RIPPLE][index]
+		keys[clip] = [{"t": 0.}, {"t": StaffClips.CLIPS.staff[index][0]}]
+		gear.impacts[clip] = Gear.ST_HIT.merged({"impact": StaffClips.CONTACT.staff[index]})
 
 
 ## A point of standard 001's skeleton space (the staff clips') on the mini: the shoulders lined up.

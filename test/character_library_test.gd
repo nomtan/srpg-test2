@@ -51,6 +51,20 @@ func run() -> void:
 		ui.destination.select(1)
 		ui.request_save()
 		assert(FileAccess.file_exists(project_path))
+		# Deleting takes the selected character of the chosen destination only, and only once confirmed.
+		var doomed := title + "_削除"
+		var doomed_path := Store.path_for(kind, doomed, true)
+		ui.title.text = doomed
+		ui.request_save()
+		assert(FileAccess.file_exists(doomed_path))
+		assert(ui.entries.get_item_text(ui.entries.selected) == doomed)
+		ui.request_delete()
+		assert(ui.confirm_delete.visible and FileAccess.file_exists(doomed_path))
+		ui.confirm_delete.hide()
+		ui.confirm_delete.confirmed.emit()
+		assert(not FileAccess.file_exists(doomed_path), ui.message.text)
+		assert(doomed not in Store.list_names(kind, true) and ui.message.text.begins_with("削除しました"))
+		assert(FileAccess.file_exists(project_path) and FileAccess.file_exists(path))
 		editor.queue_free()
 		await process_frame
 		var actor := Actor.spawn(map, path)

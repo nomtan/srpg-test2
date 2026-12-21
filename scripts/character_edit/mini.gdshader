@@ -317,6 +317,8 @@ void vertex() {
 	if (part == 0 && outfit >= 3) {
 		// Tuck the shoulders under the breastplate, fading out at the jaw.
 		float tuck = 1.-smoothstep(.652,.668,p.y);
+		// The female chin reaches below that height. It stands well in front of the neck: leave it out.
+		tuck *= 1.-smoothstep(.645,.655,p.y)*smoothstep(.048,.060,p.z);
 		float shoulder = smoothstep(.029,.073,length(p.xz));
 		shoulder = max(shoulder,smoothstep(.032,.059,abs(p.x)));
 		p.y -= .075*shoulder*tuck;

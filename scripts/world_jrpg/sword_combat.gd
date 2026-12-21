@@ -155,9 +155,8 @@ const GUARD_KEYS := [
 		"arm": [Vector3(-.55,-.75,-.25), Vector3(-.35,-.3,.9)], "blade": Vector3(-.35,.45,1),
 		"off": [Vector3(.45,-.6,.65), Vector3(-.6,.2,.8)], "shield": Vector3(.15,.05,1)},
 ]
-# Impact moment (seconds) for each clip: the hit-stop lands here, and the slash profiles' full swing is lined up with it.
-const FX := {SLASH: {"impact": 0.13}, OVERHEAD: {"impact": 0.18}}
-# Sword and shield: no hit-stop on every swing; the clip freezes only when it connects ("hit_slow", see
+# Impact moment (seconds) for each clip: a connecting blow lands here, and the slash profiles' full swing is lined up with it.
+# Sword, with or without the shield: no hit-stop on every swing; the clip freezes only when it connects ("hit_slow", see
 # ExplorerActor.hold_attack), and a miss plays through at normal speed. The other blades do the same; their keys may add
 # "hit_hold" (seconds the blow freezes, the world's HIT_STOP by default), "hit_tilt" (the hit effect's on-screen turn in
 # degrees, the world's own by default) and "hit_scale" (the hit effect's size, 1 by default).
@@ -504,6 +503,8 @@ var skill_clip := ""
 # Second one-handed slash for the other hand; attacks alternate between the two when set.
 var alt_slash_clip := ""
 var _alt_next := false
+# Attacks only some bodies have (the mini's slam_clip): field -> clip.
+var more_clips: Dictionary = {}
 # Attack clip → contact moment in seconds (an arrow's release for the bow).
 var impacts: Dictionary = {}
 # Left-hand weapon grip for dual wielding.
@@ -709,7 +710,7 @@ func install(model: Node3D, player: AnimationPlayer) -> bool:
 	if has_shield:
 		_add_slashes(model, player, SLASH_FX.merged({SKILL: _skill_trails()}), SWORD_FX.merged({SKILL: {"impact": SKILL_IMPACT}}))
 	else:
-		_add_slashes(model, player, SLASH_FX, FX)
+		_add_slashes(model, player, SLASH_FX, SWORD_FX)
 	library.add_animation("slash", _make_clip(path, "横薙ぎ", SLASH_KEYS))
 	library.add_animation("overhead", _make_clip(path, "上段斬り", OVERHEAD_KEYS))
 	if has_shield:
@@ -803,7 +804,12 @@ func is_ranged() -> bool:
 	return bow_model != null
 
 func is_attack_clip(clip: String) -> bool:
-	return not clip.is_empty() and clip in [slash_clip, alt_slash_clip, overhead_clip, skill_clip]
+	return not clip.is_empty() and (clip in [slash_clip, alt_slash_clip, overhead_clip, skill_clip] or clip in more_clips.values())
+
+## The clip an attack field names (CharacterMotion.ATTACKS), "" when the loadout has none.
+func clip_for(field: String) -> String:
+	var clip: Variant = get(field)
+	return clip if clip is String else str(more_clips.get(field, ""))
 
 func _attach_daggers() -> void:
 	for side in ["R", "L"]:

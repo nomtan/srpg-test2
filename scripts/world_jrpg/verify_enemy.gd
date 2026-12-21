@@ -1,6 +1,6 @@
 extends SceneTree
 ## Goblin enemy: one rigged GLB with idle / walk / attack / guard / hit / death, swappable weapon and
-## shield, crumbling to dust when defeated; four weapon patterns placed in JRPGWorldSample2.
+## shield, crumbling to dust when defeated; four weapon patterns placed in the field.
 ## Wolf: a quadruped with the same clips and no equipment, placed after the goblins.
 ## Grimm: an antlered quadruped (gore and bite attacks, no equipment), placed after the wolf.
 ## Skeleton: a four-armed biped whose weapons ride rigidly on its hands (smash and spin attacks), last.
@@ -89,9 +89,15 @@ func run() -> void:
 	await _check_skeleton()
 	await process_frame
 	var world := SAMPLE.instantiate()
+	# The sample places one goblin: line up every kind here, with an armed explorer.
+	var lineup: Array[PackedScene] = [GOBLIN]
+	for path: String in PATTERNS: lineup.append(load(path))
+	lineup.append_array([WOLF, GRIMM, SKELETON])
+	world.field_enemies = lineup
+	world.player_model = load("res://scenes/characters/standalone/test.tscn")
 	root.add_child(world)
 	await process_frame
-	check(world.enemies.size() == 7, "JRPGWorldSample2 places four goblins, a wolf, a grimm and a skeleton")
+	check(world.enemies.size() == 7, "The field places four goblins, a wolf, a grimm and a skeleton")
 	var ids: Array = world.enemies.map(func(e: Node) -> String: return e.enemy_id + ":" + e.weapon_id)
 	check(ids == ["goblin:scimitar", "goblin:hand_axe", "goblin:longsword", "goblin:staff", "wolf:none", "grimm:none", "skeleton:none"], "Scimitar, hand axe, longsword and staff goblins, then the wolf, the grimm and the skeleton (%s)" % [ids])
 	var demos: Array = world.enemies.map(func(e: Node) -> bool: return e.demo)

@@ -98,16 +98,8 @@ const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・�
 const WARDROBE := Appearance.WARDROBE
 ## Weapon ids of recipes saved before the game's loadouts.
 const OLD_WEAPONS := {"sword":"sword_shield","dual":"dual_daggers"}
-## Attack buttons per loadout: [label, the SwordCombat field naming the clip].
-const ATTACKS := {
-	"sword_only": [["横薙ぎ","slash_clip"],["上段斬り","overhead_clip"]],
-	"sword_shield": [["横薙ぎ","slash_clip"],["上段斬り","overhead_clip"],["蒼炎三段","skill_clip"],["防御","guard_clip"]],
-	"greatsword": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["防御","guard_clip"]],
-	"dual_daggers": [["右横薙ぎ","slash_clip"],["左横薙ぎ","alt_slash_clip"],["二刀振り下ろし","overhead_clip"],["十字防御","guard_clip"]],
-	"katana": [["抜刀横薙ぎ","slash_clip"],["袈裟斬り","overhead_clip"],["中段構え","guard_clip"]],
-	"bow": [["射撃","slash_clip"],["曲射","overhead_clip"],["防御","guard_clip"]],
-	"staff": [["星光弾","slash_clip"],["月の波紋","overhead_clip"]],
-}
+const Motion := preload("res://scripts/character_edit/character_motion.gd")
+const ATTACKS := Motion.ATTACKS
 const ATTACK_SLOTS := 4
 ## Seconds a guard holds its pose before the clip that was playing comes back.
 const GUARD_HOLD := 0.8
@@ -608,8 +600,7 @@ func play(id: String) -> void:
 
 ## The loadout's own stance, walk and run in place of the body's (SwordCombat idle_clip / walk_clip / run_clip).
 func _clip(id: String) -> String:
-	if combat == null or combat.idle_clip.is_empty(): return id
-	return {"idle": combat.idle_clip, "walk": combat.walk_clip, "run": combat.run_clip}.get(id, id)
+	return Motion.clip(combat, id)
 
 
 ## Plays attack button `index` of the equipped loadout (ATTACKS) from its start.
@@ -674,14 +665,10 @@ func _arm_character() -> void:
 	if loadout.is_empty(): return
 	var skeleton: Skeleton3D = character.skeleton
 	var before: Array[Node] = skeleton.get_children() + character.get_children()
-	character.set_meta("loadout", loadout)
-	character.set_meta("sheathed", sheathed)
-	var equipment := SwordCombat.new()
-	if not equipment.install(character, character.animation_player): return
-	combat = equipment
+	combat = Motion.equip(character, loadout, sheathed)
+	if combat == null: return
 	for node: Node in skeleton.get_children() + character.get_children():
 		if node not in before: combat_nodes.append(node)
-	character.held = "" if equipment.stowed else loadout
 	character.animation_player.animation_finished.connect(_on_clip_finished)
 	_show_weapon(current_clip != "t_pose")
 	character.play_animation(_clip(current_clip))

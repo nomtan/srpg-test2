@@ -22,6 +22,11 @@ static func list_names(kind: String, project := false) -> PackedStringArray:
 	result.sort()
 	return result
 
+## A plain standard body in the edit's first outfit, for a map with no saved character yet.
+static func default_record() -> Dictionary:
+	return {"version": 1, "name": "素体", "kind": "standard", "recipe": {"sex": "male", "base": "001", "sheathed": false,
+		"wardrobe": Appearance.START_SET.duplicate(), "face": {}, "shapes": {}, "hair": "hair_001"}}
+
 static func save(path: String, title: String, kind: String, data: Dictionary) -> Error:
 	if path.is_empty(): return ERR_INVALID_PARAMETER
 	var err := DirAccess.make_dir_recursive_absolute(path.get_base_dir())
@@ -40,6 +45,11 @@ static func save(path: String, title: String, kind: String, data: Dictionary) ->
 	file.close()
 	if err != OK: return err
 	return DirAccess.rename_absolute(tmp, path)
+
+## Moves a saved character to the OS trash, so a wrong delete can be undone.
+static func delete(path: String) -> Error:
+	if not FileAccess.file_exists(path): return ERR_FILE_NOT_FOUND
+	return OS.move_to_trash(ProjectSettings.globalize_path(path))
 
 static func read(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path): return {}

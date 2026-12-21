@@ -5,6 +5,9 @@ const SwordCombat = preload("res://scripts/world_jrpg/sword_combat.gd")
 const RunCycle = preload("res://scripts/world_jrpg/run_cycle.gd")
 const GroundSit = preload("res://scripts/world_jrpg/ground_sit.gd")
 const GaitCycle = preload("res://scripts/world_jrpg/gait_cycle.gd")
+## The edit screens' characters; their gaits and attacks are the edit's own (CharacterMotion).
+const SavedCharacter := preload("res://scripts/character_edit/saved_character.gd")
+const Motion := SavedCharacter.Motion
 const WALK_CYCLE_SPEED := 3.8 # Keep in sync with World.WALK_SPEED so walking plays at native cadence.
 const RUN_CYCLE_SPEED := 12.8 # Full sprint uses 1.25x, avoiding frantic torso bob at 2x.
 # Still faster than a walk while slowing from a sprint: keep the run until then.
@@ -19,6 +22,8 @@ var start_in_roster_layout := false
 # Exploration supplies actual horizontal speed; -1 keeps standalone/battle clips native.
 var locomotion_speed := -1.0
 var model: Node3D
+## The poser of a mini edit character (MiniCombat), null for models whose clips carry their own poses.
+var mini: Node3D
 var animation_player: AnimationPlayer
 # Unarmed models walk and run with the procedural gait, sword and shield with its own stance and
 # gait (SwordGait); other armed ones keep the Body's walk and its own run, or one built from that walk.
@@ -49,8 +54,6 @@ var _impact_time := -1.0
 func _ready() -> void:
 	super._ready()
 	set_model_scene(model_scene, start_in_roster_layout)
-
-const SavedCharacter := preload("res://scripts/character_edit/saved_character.gd")
 
 func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	if scene == null: return
@@ -100,12 +103,14 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 			definition.face_scale = 1.0
 		model.set("definition", definition)
 	add_child(model)
-	animation_player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	var edited := model is SavedCharacter
+	mini = model.mini() if edited else null
+	animation_player = model.animation_player if edited else model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	for clip in ["idle", "walk", "run"]:
 		if animation_player and animation_player.has_animation(clip):
 			animation_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	var equipment := SwordCombat.new()
-	if model is SavedCharacter:
+	if edited:
 		sword_combat = model.equipment
 	elif equipment.install(model, animation_player):
 		sword_combat = equipment
@@ -115,7 +120,11 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	var in_hand: bool = sword_combat != null and not sword_combat.stowed
 	idle_clip = "idle"
 	walk_clip = "walk"
-	if in_hand and not sword_combat.idle_clip.is_empty():
+	if edited:
+		idle_clip = Motion.clip(sword_combat, "idle")
+		walk_clip = Motion.clip(sword_combat, "walk")
+		run_clip = Motion.clip(sword_combat, "run")
+	elif in_hand and not sword_combat.idle_clip.is_empty():
 		idle_clip = sword_combat.idle_clip
 		walk_clip = sword_combat.walk_clip
 		run_clip = sword_combat.run_clip
@@ -146,12 +155,22 @@ func set_sheathed(enabled: bool) -> void:
 
 ## True when the current weapon can be sheathed.
 func can_sheathe() -> bool:
-	return current_weapon() in SwordCombat.SHEATHABLE
+	# The mini body wears every weapon.
+	return current_weapon() != "none" if mini else current_weapon() in SwordCombat.SHEATHABLE
+
+## Whether the current model can carry the loadout: an edited character only what the edit screens
+## offer, the others not the edit's sword without a shield.
+func can_equip(loadout: String) -> bool:
+	return SavedCharacter.has_loadout(loadout) if model is SavedCharacter else loadout != "sword_only"
+
+## An edited character's attacks as its edit screen lists them, [label, field] for play_attack (the guard is held
+## with set_guard instead); empty for other models and while the weapon is not in hand.
+func attack_list() -> Array:
+	if not model is SavedCharacter or sword_combat == null or sword_combat.stowed: return []
+	return Motion.attacks(current_weapon(), mini != null).filter(func(entry: Array) -> bool: return entry[1] != "guard_clip")
 
 ## True while the weapon is worn sheathed on the back.
 func is_sheathed() -> bool:
-	if model is SavedCharacter and model.model is SavedCharacter.Mini:
-		return model.model.combat.kind.begins_with("stowed_")
 	return sword_combat != null and sword_combat.stowed
 
 ## Rebuilds the current character on another Body (a CharacterDefinition body_id).
@@ -176,9 +195,6 @@ func current_face() -> String:
 
 ## The equipment the current model carries ("none" when unarmed).
 func current_weapon() -> String:
-	if model is SavedCharacter and model.model is SavedCharacter.Mini:
-		var kind: String = model.model.combat.kind
-		return "none" if kind.is_empty() else kind.trim_prefix("stowed_")
 	return sword_combat.loadout if sword_combat else "none"
 
 func _add_run_cycle() -> void:
@@ -236,7 +252,7 @@ func _update_model() -> void:
 	# Easing out of a sprint keeps the run until the speed is back near a walk.
 	var run := walking and (running or locomotion_speed > RUN_EXIT_SPEED)
 	var clip := run_clip if run else (walk_clip if walking else idle_clip)
-	if model is SavedCharacter and model.model is SavedCharacter.Mini:
+	if mini:
 		model.play_animation(clip)
 		return
 	if not animation_player: return
@@ -272,28 +288,40 @@ func _update_model() -> void:
 
 ## Sheathed weapons cannot attack (nor guard or use the skill, which have no clips then).
 func attack(overhead := false) -> bool:
-	if attacking or guarding or not use_3d or sword_combat == null or sword_combat.stowed: return false
+	if not _can_attack(): return false
+	# Dual wielders alternate right and left hands on the horizontal slash.
+	return _start_attack(sword_combat.overhead_clip if overhead else sword_combat.next_slash_clip())
+
+## The equipped weapon's skill (sword and shield, the mini's greatsword); false when there is none or the actor is busy.
+func skill() -> bool:
+	return _can_attack() and _start_attack(sword_combat.skill_clip)
+
+## An attack by its field in attack_list.
+func play_attack(field: String) -> bool:
+	return _can_attack() and _start_attack(sword_combat.clip_for(field))
+
+func _can_attack() -> bool:
+	return not attacking and not guarding and use_3d and sword_combat != null and not sword_combat.stowed
+
+func _start_attack(clip: String) -> bool:
+	if clip.is_empty(): return false
 	_update_model()
 	attacking = true
 	_impact_clip = ""
 	walking = false
 	running = false
-	animation_player.speed_scale = 1.0
-	# Dual wielders alternate right and left hands on the horizontal slash.
-	animation_player.play(sword_combat.overhead_clip if overhead else sword_combat.next_slash_clip(), 0.07)
+	_play_action(clip, 0.07)
 	return true
 
-## The equipped weapon's skill (sword and shield only); false when there is none or the actor is busy.
-func skill() -> bool:
-	if attacking or guarding or not use_3d or sword_combat == null or sword_combat.skill_clip.is_empty(): return false
-	_update_model()
-	attacking = true
-	_impact_clip = ""
-	walking = false
-	running = false
+func _play_action(clip: String, blend: float) -> void:
 	animation_player.speed_scale = 1.0
-	animation_player.play(sword_combat.skill_clip, 0.07)
-	return true
+	if mini:
+		# The field's explorer attacks standing; the mini's stride would carry on under the clip.
+		model.play_animation("idle")
+		mini.guard_held = guarding
+		mini.play_clip(clip)
+	else:
+		animation_player.play(clip, blend)
 
 ## Freezes the running attack clip (and its slash arcs) for `seconds` as a hit-stop, then resumes normal speed.
 func hold_attack(seconds: float) -> void:
@@ -309,12 +337,12 @@ func set_guard(enabled: bool) -> void:
 	if enabled and (attacking or not use_3d or sword_combat == null or sword_combat.guard_clip.is_empty()): return
 	guarding = enabled
 	if not enabled:
+		if mini: mini.stop()
 		_update_model()
 		return
 	walking = false
 	running = false
-	animation_player.speed_scale = 1.0
-	animation_player.play(sword_combat.guard_clip, 0.06)
+	_play_action(sword_combat.guard_clip, 0.06)
 
 ## Sits down in pose (a GroundSit.POSES key), or stands back up when seated in any pose. A toggle
 ## mid-way reverses from the same pose.
@@ -352,6 +380,7 @@ func stand_now() -> void:
 func cancel_attack() -> void:
 	if not attacking: return
 	attacking = false
+	if mini: mini.stop()
 	_update_model()
 
 func _on_animation_finished(clip: StringName) -> void:

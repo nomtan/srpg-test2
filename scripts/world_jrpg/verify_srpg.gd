@@ -35,6 +35,13 @@ func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture-dir="): capture_dir = arg.get_slice("=", 1)
 	var world := SAMPLE.instantiate()
+	# The sample has one goblin, no ally and no armed explorer of its own.
+	var lineup: Array[PackedScene] = []
+	for kind in ["goblin", "goblin_axe", "goblin_longsword", "goblin_staff", "wolf", "grimm", "skeleton"]:
+		lineup.append(load("res://scenes/characters/enemies/%s.tscn" % kind))
+	world.field_enemies = lineup
+	world.place_sparring_partner = true
+	world.player_model = load("res://scenes/characters/standalone/test.tscn")
 	root.add_child(world)
 	await process_frame
 	await create_timer(1.0).timeout

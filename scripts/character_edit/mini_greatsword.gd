@@ -3,6 +3,10 @@ extends MeshInstance3D
 const SLAM := "greatsword/slam"
 const SPIN := "greatsword/spin"
 const HIT := .83
+# As the smash, a little heavier: it freezes only when it connects.
+const SLAM_FX := {"impact": HIT, "hit_stop": false, "hit_slow": true, "hit_hold": .24, "hit_scale": 1.45}
+# The turning blade passes the front; only a connecting blow freezes it.
+const SPIN_FX := {"impact": .55, "hit_stop": false, "hit_slow": true, "hit_hold": .2, "hit_scale": 1.3}
 const SLAM_KEYS := [
 	{"t":0., "ready":true},
 	{"t":.17, "hip":Vector3(0,-.22,-.08), "yaw":-32., "pitch":12.,

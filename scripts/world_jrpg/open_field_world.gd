@@ -53,6 +53,10 @@ const ENEMY_GAP := 1
 ## Enemies (scenes/characters/enemies) placed in a row ahead of the spawn. They stand idle, and
 ## flinch, guard and fall to the explorer's blows like the sparring partner.
 @export var field_enemies: Array[PackedScene] = []
+## Character 001 stands ahead of the spawn as a practice target (and as the ally in SRPG mode).
+@export var place_sparring_partner := true
+## The characters saved in the edit screens join character_roster (see _add_saved_characters).
+@export var include_saved_characters := false
 ## Authored rock models (e.g. the Tripo rocks) scattered in place of the procedural
 ## boulders, one picked at random per spot; empty keeps the procedural rocks.
 @export var rock_models: Array[PackedScene] = []
@@ -376,6 +380,7 @@ func _ready() -> void:
 	# the tree LODs that still cast.
 	field_weather.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	field_weather.sun.directional_shadow_max_distance = Vegetation.SHADOW_REACH
+	if include_saved_characters: _add_saved_characters()
 	_setup_hud()
 	_spawn_characters()
 	_warm_around_player()
@@ -2783,29 +2788,37 @@ func _build_labels(parent: Node3D) -> void:
 
 # --- Characters, camera and regions -----------------------------------------
 
-@export var include_saved_characters := false
-
+## Puts the characters saved in the edit screens in the roster, right after player_model. Without a player_model the
+## explorer starts as the first of them, so an empty character_roster leaves only edited characters to switch between.
 func _add_saved_characters() -> void:
 	const Saved := preload("res://scripts/character_edit/saved_character.gd")
-	var index := character_roster.find(player_model) + 1
+	var saved: Array[PackedScene] = []
+	var records: Array[Dictionary] = []
 	for project in [false, true]:
 		for kind in ["standard", "mini"]:
 			for title in Saved.Store.list_names(kind, project):
 				var path := Saved.Store.path_for(kind, title, project)
 				var record := Saved.Store.read(path)
-				if record.get("kind") != kind: continue
-				# Keep the recipe snapshot for this map. Build meshes only when selected.
-				var actor := Saved.new()
-				actor.recipe_path = path
-				actor.set_meta("field_recipe", record)
-				var scene := PackedScene.new()
-				if scene.pack(actor) == OK:
-					character_roster.insert(index, scene)
-					index += 1
-				actor.free()
+				# The same character saved both for the player and for the game shows once.
+				if record.get("kind") != kind or record in records: continue
+				records.append(record)
+				saved.append(_saved_scene(path, record))
+	if saved.is_empty() and player_model == null: saved.append(_saved_scene("", Saved.Store.default_record()))
+	var index := character_roster.find(player_model) + 1
+	character_roster = character_roster.slice(0, index) + saved + character_roster.slice(index)
+	if player_model == null: player_model = character_roster[0]
+
+## Keeps the recipe snapshot for this map; the meshes are built only when the character is selected.
+func _saved_scene(path: String, record: Dictionary) -> PackedScene:
+	var actor := preload("res://scripts/character_edit/saved_character.gd").new()
+	actor.recipe_path = path
+	actor.set_meta("field_recipe", record)
+	var scene := PackedScene.new()
+	scene.pack(actor)
+	actor.free()
+	return scene
 
 func _spawn_characters() -> void:
-	if include_saved_characters: _add_saved_characters()
 	story = {}
 	cleared = true
 	player = Explorer.new()
@@ -2825,7 +2838,7 @@ func _spawn_characters() -> void:
 	if character_text and player.model:
 		character_text.text = "操作キャラ：" + player.model.display_name
 	_sync_weapon_buttons()
-	_spawn_sparring_partner(spawn)
+	if place_sparring_partner: _spawn_sparring_partner(spawn)
 	_spawn_enemies(spawn)
 	player.attack_impact.connect(_on_player_attack_impact)
 	encounter_marker = Node3D.new()

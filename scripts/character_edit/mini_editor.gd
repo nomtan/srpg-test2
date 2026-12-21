@@ -60,11 +60,7 @@ func _change(key: String, value: Variant) -> void:
 		_layout()
 		return
 	combat.equip(id)
-	var entries: Array = preload("res://scripts/character_edit/character_edit_screen.gd").ATTACKS.get(id,[]).duplicate()
-	if id == "greatsword":
-		entries.insert(2, ["叩きつけ","slam_clip"])
-		entries.insert(3, ["回転斬り","spin_clip"])
-	for entry in entries:
+	for entry in preload("res://scripts/character_edit/character_motion.gd").attacks(id, true):
 		var button := Button.new()
 		button.text = entry[0]
 		button.custom_minimum_size = Vector2(138,38)
