@@ -1,0 +1,74 @@
+extends RefCounted
+
+const Mini := preload("res://scripts/character_edit/mini_model.gd")
+const LOCAL := "user://character_edit/characters"
+const PROJECT := "res://data/characters"
+const Appearance := preload("res://scripts/character_edit/appearance.gd")
+
+static func folder(kind: String, project: bool) -> String:
+	return (PROJECT if project else LOCAL).path_join(kind)
+
+static func path_for(kind: String, title: String, project := false) -> String:
+	if kind not in ["standard", "mini"] or not title.is_valid_filename() or title.strip_edges().is_empty():
+		return ""
+	return folder(kind, project).path_join(title + ".json")
+
+static func list_names(kind: String, project := false) -> PackedStringArray:
+	var result := PackedStringArray()
+	var dir := DirAccess.open(folder(kind, project))
+	if dir:
+		for file in dir.get_files():
+			if file.ends_with(".json"): result.append(file.get_basename())
+	result.sort()
+	return result
+
+static func save(path: String, title: String, kind: String, data: Dictionary) -> Error:
+	if path.is_empty(): return ERR_INVALID_PARAMETER
+	var err := DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	if err != OK: return err
+	if kind == "mini":
+		data = data.duplicate(true)
+		var choices := Mini.asset_choices()
+		for key in choices:
+			data.settings[key] = choices[key][data.settings[key]]
+	var tmp := path + ".tmp"
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
+	if not file: return FileAccess.get_open_error()
+	file.store_string(JSON.stringify({"version": 1, "name": title, "kind": kind, "recipe": data}, "  ", false))
+	file.flush()
+	err = file.get_error()
+	file.close()
+	if err != OK: return err
+	return DirAccess.rename_absolute(tmp, path)
+
+static func read(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var record: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not record is Dictionary or record.get("version") != 1 or not record.get("name") is String: return {}
+	var data: Variant = record.get("recipe")
+	if not data is Dictionary or not data.get("sheathed") is bool: return {}
+	match record.get("kind"):
+		"standard":
+			if data.get("sex") not in ["male", "female"] or data.get("base") != "001": return {}
+			if not data.get("wardrobe") is Dictionary or not data.get("face") is Dictionary or not data.get("shapes") is Dictionary: return {}
+			for key in Appearance.WARDROBE:
+				var item: Variant = data.wardrobe.get(key)
+				if not item is String: return {}
+				if key == "cape_color" and Color.html_is_valid(item): continue
+				if not Appearance.WARDROBE[key].has(item): return {}
+		"mini":
+			if not data.get("settings") is Dictionary: return {}
+			var choices := Mini.asset_choices()
+			for key in choices:
+				var index: int = choices[key].find(data.settings.get(key))
+				if index < 0: return {}
+				data.settings[key] = index
+			for key in Mini.OPTION_COUNTS:
+				var value: Variant = data.settings.get(key)
+				if typeof(value) not in [TYPE_FLOAT, TYPE_INT]: return {}
+				if value != int(value) or value < 0 or value >= Mini.OPTION_COUNTS[key]: return {}
+			for value in data.settings.values():
+				if typeof(value) in [TYPE_INT, TYPE_FLOAT]: continue
+				if not value is String or not Color.html_is_valid(value): return {}
+		_: return {}
+	return record

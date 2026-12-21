@@ -19,11 +19,12 @@ extends Node3D
 const Assembler := preload("res://scripts/character/v2/character_assembler_v2.gd")
 const PreviewCharacter := preload("res://scripts/character_edit/preview_character.gd")
 const SwordCombat := preload("res://scripts/world_jrpg/sword_combat.gd")
+const Appearance := preload("res://scripts/character_edit/appearance.gd")
 const RECIPE_PATH := "user://character_edit/recipe.json"
 
-const RATIO_RANGE := Vector2(5.0, 7.5)
-const HEIGHT_RANGE := Vector2(0.85, 1.15)
-const SHAPES := [["slim", "細さ"], ["bulky", "太さ"], ["muscle", "筋肉"]]
+const RATIO_RANGE := Appearance.RATIO_RANGE
+const HEIGHT_RANGE := Appearance.HEIGHT_RANGE
+const SHAPES := Appearance.SHAPES
 const CLIPS := [["idle", "待機"], ["walk", "歩く"], ["run", "走る"], ["t_pose", "Tポーズ"]]
 ## id, label, entry in the 人種 menu (the body and head of each base set: BASES)
 const SEXES := [
@@ -84,26 +85,17 @@ const HAIR_LABELS := {
 }
 ## The face pattern kinds shown, in order: kind, heading, columns.
 ## kind, label, button columns
-const FACE_KINDS := [["eye_type", "目の種類", 3], ["eye_size", "目の大きさ", 5], ["eye_color", "目の色", 3],
-	["brow_thickness", "眉の太さ", 5], ["brow_color", "眉の色", 3]]
+const FACE_KINDS := Appearance.FACE_KINDS
 ## The kinds that draw the eyebrows (only on a face base with them: Assembler.has_brows).
 const BROW_KINDS := ["brow_thickness", "brow_color"]
 ## The contour sliders (-1..1; Assembler.FACE_SHAPE_PARAMS): key, label.
-const FACE_SHAPES := [["face_length", "縦幅"], ["face_width", "横幅"], ["jaw_angle", "顎の角度"]]
+const FACE_SHAPES := Appearance.FACE_SHAPES
 ## The hair fit sliders (-1..1; Assembler.HAIR_ADJUST_PARAMS): key, label.
-const HAIR_ADJUSTS := [["hair_height", "上下"], ["hair_depth", "前後"], ["hair_size", "大きさ"], ["hair_width", "横幅"]]
+const HAIR_ADJUSTS := Appearance.HAIR_ADJUSTS
 ## The ear types (Assembler.EAR_TYPES): id, label.
 const EAR_TYPES := [["human", "人間"], ["pointed", "尖り耳（エルフ・悪魔）"]]
 
-const WARDROBE := {
-	"weapon": {"":"なし","sword_only":"片手剣(盾なし)","sword_shield":"片手剣+盾","greatsword":"両手剣",
-		"dual_daggers":"短剣","katana":"刀","bow":"弓","staff":"杖"},
-	"outfit": {"": "インナー", "ranger": "旅団の戦装束"},
-	"gear": {"": "なし", "sentinel": "衛士の鎧", "order":"白銀騎士の鎧"},
-	"dye": {"#226471": "青磁", "#8e3044": "紅蓮", "#574685": "菫", "#c0ac87": "砂金"},
-	"cape": {"":"なし","mantle":"騎士のマント"},
-	"cape_color": {"#344979":"紺青","#9d3042":"深紅","#22604f":"深緑","#393649":"黒紫"}
-}
+const WARDROBE := Appearance.WARDROBE
 ## Weapon ids of recipes saved before the game's loadouts.
 const OLD_WEAPONS := {"sword":"sword_shield","dual":"dual_daggers"}
 ## Attack buttons per loadout: [label, the SwordCombat field naming the clip].
@@ -119,7 +111,7 @@ const ATTACKS := {
 const ATTACK_SLOTS := 4
 ## Seconds a guard holds its pose before the clip that was playing comes back.
 const GUARD_HOLD := 0.8
-const START_SET := {"weapon":"", "outfit": "ranger", "gear": "sentinel", "dye": "#226471", "cape":"", "cape_color":"#344979"}
+const START_SET := Appearance.START_SET
 var cape_picker: ColorPickerButton
 var attack_buttons: Array[Button] = []
 ## The equipped loadout (SwordCombat), the character it was installed on and the nodes it added to it.
@@ -352,32 +344,7 @@ func apply_recipe(data: Dictionary) -> void:
 			wardrobe[slot] = item if WARDROBE[slot].has(item) else START_SET[slot]
 			if slot == "cape_color" and item is String and Color.html_is_valid(item):
 				wardrobe[slot] = "#" + Color.html(item).to_html(false)
-	character.set_neck_length(float(data.get("neck_length", character.neck_length)))
-	character.set_head_ratio(clampf(float(data.get("head_ratio", 6.0)), RATIO_RANGE.x, RATIO_RANGE.y))
-	character.set_height_scale(clampf(float(data.get("height_scale", 1.0)), HEIGHT_RANGE.x, HEIGHT_RANGE.y))
-	var shapes: Dictionary = data.get("shapes", {})
-	for shape: Array in SHAPES: character.set_body_shape(shape[0], clampf(float(shapes.get(shape[0], 0.0)), 0.0, 1.0))
-	if data.has("neck_thin"): character.set_neck_thin(float(data.neck_thin))
-	if data.has("skin_color"): _set_skin(str(data.skin_color))
-	if data.has("hair"): _set_hair(str(data.hair))
-	if data.has("hair_color"): _set_hair_color(str(data.hair_color))
-	# A recipe that sets the colour without a gradient (an old one, randomize, reset): the gradient off.
-	if data.has("hair_color") or data.has("hair_gradient"):
-		_set_hair_gradient(data.get("hair_gradient", []) if data.get("hair_gradient") is Array else [])
-	# A recipe with a hair and no fit (an old one, randomize, reset): the hair as fitted.
-	if data.has("hair") or data.has("hair_adjust"):
-		var adjust: Dictionary = data.get("hair_adjust", {}) if data.get("hair_adjust") is Dictionary else {}
-		for entry: Array in HAIR_ADJUSTS: character.set_hair_adjust(entry[0], clampf(float(adjust.get(entry[0], 0.0)), -1.0, 1.0))
-	# The face only when the data has one (the build presets leave it as it is).
-	if data.get("face") is Dictionary:
-		for kind: Array in FACE_KINDS:
-			if data.face.has(kind[0]): character.set_face_pattern(kind[0], str(data.face[kind[0]]))
-		if data.face.get("contour") is Dictionary:
-			for shape: Array in FACE_SHAPES:
-				character.set_face_shape(shape[0], clampf(float(data.face.contour.get(shape[0], 0.0)), -1.0, 1.0))
-		if data.face.has("ear_type"): character.set_ear_type(str(data.face.ear_type))
-		# Below 0 (the defaults): the face's own length. None given (an old recipe): kept.
-		if data.face.has("lash_length"): character.set_lash_length(float(data.face.lash_length))
+	Appearance.apply_appearance(character, data)
 	_refresh()
 
 
@@ -484,7 +451,7 @@ func set_hair(id: String) -> void:
 
 
 func _set_hair(id: String) -> void:
-	character.set_hair(id if id in Assembler.available_hairs() else "")
+	Appearance.set_hair(character, id)
 
 
 ## "" (or anything that is not a colour) goes back to the hair texture's own colour.
@@ -517,14 +484,11 @@ func set_hair_gradient_stop(stop: int, color: Color) -> void:
 
 ## ["#rrggbb" x 5] root to tip; anything else turns the gradient off.
 func _set_hair_gradient(htmls: Array) -> void:
-	var colors := PackedColorArray()
-	for html: Variant in htmls:
-		if Color.html_is_valid(str(html)): colors.append(Color.html(str(html)))
-	character.set_hair_gradient(colors)
+	Appearance.set_hair_gradient(character, htmls)
 
 
 func _set_hair_color(html: String) -> void:
-	character.set_hair_color(Color.html(html) if html != "" and Color.html_is_valid(html) else Color(0, 0, 0, 0))
+	Appearance.set_hair_color(character, html)
 
 
 ## The hair back to its fitted placement.
@@ -551,7 +515,7 @@ func set_skin_tone(html: String) -> void:
 
 
 func _set_skin(html: String) -> void:
-	character.set_skin_color(Color.html(html) if html != "" and Color.html_is_valid(html) else Color(0, 0, 0, 0))
+	Appearance.set_skin(character, html)
 
 
 func set_value(key: String, value: float) -> void:
@@ -1017,12 +981,16 @@ func _build_ui() -> void:
 	right.add_child(actions)
 	actions.add_child(_button("ランダム", randomize_recipe))
 	actions.add_child(_button("リセット", reset_recipe))
-	actions.add_child(_button("保存", save_recipe))
-	actions.add_child(_button("読み込み", load_recipe))
+	var library := preload("res://scripts/character_edit/character_library.gd").new()
+	box.add_child(_heading("保存・読み込み"))
+	box.add_child(library)
+	library.setup("standard", recipe, apply_recipe)
+	if FileAccess.file_exists(RECIPE_PATH):
+		box.add_child(_button("旧レシピを読み込む", load_recipe))
 	status = _note("")
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size = Vector2(320, 0)
-	right.add_child(status)
+	box.add_child(status)
 
 	hair_box.add_child(_heading("髪型"))
 	var hairs := GridContainer.new()

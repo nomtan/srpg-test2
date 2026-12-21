@@ -1276,18 +1276,21 @@ func _back_line(chest: int) -> Vector2:
 ## materials to match. A "night_shade" model's weapons get their own toon that darkens with the night.
 func _apply_character_toon(root: Node3D) -> void:
 	if _weapon_lit: return
+	apply_weapon_toon(root, _night_shade)
+
+static func apply_weapon_toon(root: Node3D, night_shade: bool) -> void:
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
 		if mesh.mesh == null: continue
 		for surface in mesh.mesh.get_surface_count():
 			var source := mesh.get_active_material(surface) as BaseMaterial3D
 			if source == null or source.albedo_texture == null: continue
-			var key := [source.albedo_texture, _night_shade]
+			var key := [source.albedo_texture, night_shade]
 			if not _toon_materials.has(key):
 				var toon := ShaderMaterial.new()
 				toon.shader = CHARACTER_TOON
 				toon.set_shader_parameter("base_color_texture", source.albedo_texture)
-				toon.set_shader_parameter("night_amount", 1.0 if _night_shade else 0.0)
+				toon.set_shader_parameter("night_amount", 1.0 if night_shade else 0.0)
 				_toon_materials[key] = toon
 			mesh.set_surface_override_material(surface, _toon_materials[key])
 

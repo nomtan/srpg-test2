@@ -1,4 +1,4 @@
-[gd_scene load_steps=39 format=3]
+[gd_scene load_steps=41 format=3]
 
 [ext_resource type="Script" path="res://scripts/world_jrpg/wide_field_world.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/character/character_lineup.gd" id="character_lineup"]
@@ -19,6 +19,8 @@
 [ext_resource type="PackedScene" path="res://scenes/characters/standalone/cecily_001.tscn" id="standalone_cecily_001"]
 [ext_resource type="PackedScene" path="res://scenes/characters/standalone/noa_001.tscn" id="standalone_noa_001"]
 [ext_resource type="PackedScene" path="res://scenes/characters/base/standard_male_001.tscn" id="base_standard_male_001"]
+[ext_resource type="PackedScene" path="res://scenes/characters/base/mini_male.tscn" id="base_mini_male"]
+[ext_resource type="PackedScene" path="res://scenes/characters/base/mini_female.tscn" id="base_mini_female"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/goblin.tscn" id="goblin"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/goblin_axe.tscn" id="goblin_axe"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/goblin_longsword.tscn" id="goblin_longsword"]
@@ -45,8 +47,8 @@ player_spawn_position = Vector3(1056, 0, 2035)
 seed_trees = true
 field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("goblin_axe"), ExtResource("goblin_longsword"), ExtResource("goblin_staff"), ExtResource("wolf"), ExtResource("grimm"), ExtResource("skeleton")])
 rock_models = Array[PackedScene]([ExtResource("rock1"), ExtResource("rock2"), ExtResource("rock3"), ExtResource("rock4"), ExtResource("rock5"), ExtResource("rock6"), ExtResource("rock7"), ExtResource("rock8"), ExtResource("rock9"), ExtResource("rock10")])
-player_model = ExtResource("standalone_test")
-character_roster = Array[PackedScene]([ExtResource("17"), ExtResource("18"), ExtResource("19"), ExtResource("20"), ExtResource("character005"), ExtResource("character006"), ExtResource("character007"), ExtResource("standalone_test"), ExtResource("standalone_test2"), ExtResource("standalone_test3"), ExtResource("standalone_test4"), ExtResource("standalone_test5"), ExtResource("standalone_test6"), ExtResource("standalone_test7"), ExtResource("standalone_cecily_001"), ExtResource("standalone_noa_001")])
+player_model = ExtResource("base_mini_male")
+character_roster = Array[PackedScene]([ExtResource("base_mini_male"), ExtResource("base_mini_female"), ExtResource("17"), ExtResource("18"), ExtResource("19"), ExtResource("20"), ExtResource("character005"), ExtResource("character006"), ExtResource("character007"), ExtResource("standalone_test"), ExtResource("standalone_test2"), ExtResource("standalone_test3"), ExtResource("standalone_test4"), ExtResource("standalone_test5"), ExtResource("standalone_test6"), ExtResource("standalone_test7"), ExtResource("standalone_cecily_001"), ExtResource("standalone_noa_001")])
 field_size = 2560
 
 [node name="Dragon" parent="." instance=ExtResource("dragon")]

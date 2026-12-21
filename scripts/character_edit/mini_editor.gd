@@ -1,72 +1,7 @@
-extends Node3D
+extends "res://scripts/character_edit/mini_model.gd"
 
-const BASE := "res://assets/characters/tripo/base/mini_"
-const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
-# File, then uniform scale, vertical offset, depth and pitch (degrees) around head centre.
-const MINI_CUTS := {
-	# The "/hair" files are cut out of whole characters by tools/asset_gen/character_pipeline/extract_mini_hair.py.
-	"ショート": ["short/hair", Vector4(1.1,-.002,-.035,0)],
-	"セミロング": ["semilong/hair", Vector4(1.12,-.066,-.027,0)],
-	"ショートボブ": ["shortbob/hair", Vector4(1.1,-.068,-.012,0)],
-	"2ブロック": ["2block3/hair", Vector4(1.16,-.076,0,0)],
-	"オールバック": ["allback2/hair", Vector4(1.12,-.05,-.016,0)],
-	"センター分け": ["center2/hair", Vector4(1.1,-.046,-.005,0)],
-	"マッシュ": ["mash2/hair", Vector4(1.03,-.002,0,0)],
-	"無造作パーマ": ["muzosaparma/hair", Vector4(1.1,-.025,-.005,0)],
-	"ウルフカット": ["wolf2/hair", Vector4(1.08,-.03,-.02,0)],
-	"ポニーテール": ["ponytail/hair", Vector4(1.12,-.044,-.04,0)],
-	"三つ編み": ["mitsuami/hair", Vector4(1.1,-.07,-.004,-3)],
-	"ベリーショート": ["veryshort/hair", Vector4(1.126,-.06,-.019,0)],
-	"アシンメトリー": ["asymmetry/hair", Vector4(1.11,-.052,.001,0)],
-	"ツインテール": ["twintails/hair", Vector4(1.066,-.035,-.018,0)],
-	"ハーフアップ": ["harfup/hair", Vector4(1.102,-.037,-.046,0)],
-	"お団子": ["odango/hair", Vector4(1.118,-.04,-.017,0)],
-	"モヒカン": ["mohawk/hair", Vector4(1.178,-.077,-.041,0)],
-	"ドレッド": ["dread/hair", Vector4(1.107,-.06,-.032,0)],
-	"ロングヘアー": ["longhair/hair", Vector4(1.049,-.032,-.012,0)],
-	"73分け": ["73part/hair", Vector4(1.178,-.106,-.054,0)],
-	"ツインお団子": ["twinodango/hair", Vector4(1.095,-.057,.007,0)],
-	"おさげ": ["osage/hair", Vector4(1.08,-.059,.001,0)],
-	"姫カット": ["himecut/hair", Vector4(1.062,-.049,-.025,0)],
-	"外ハネ": ["sotohane/hair", Vector4(1.067,-.043,-.023,0)],
-	"コーンロウ": ["cornrows/hair", Vector4(1.072,-.047,-.004,0)],
-	"ちょんまげ": ["topknot/hair", Vector4(1.155,-.068,-.019,0)],
-}
-# Cuts whose mesh includes sideburns, which the painted ones would double.
-const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "セミロング", "ショートボブ",
-	"ベリーショート", "アシンメトリー", "モヒカン", "73分け", "コーンロウ", "ちょんまげ"]
-# Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
-const SCALP_TONES := {"セミロング": 1.36}
-# Cuts painted paler or darker than the others: scales their shading to the same range, so that a dye looks the same on all.
-const HAIR_SHADES := {"セミロング": .79, "ドレッド": 1.4, "コーンロウ": 1.2}
-# Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
-const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016),
-	"外ハネ": Vector3(.012,-.008,-.008), "姫カット": Vector3(.014,-.006,-.004), "ロングヘアー": Vector3(.005,-.006,-.010), "ドレッド": Vector3(.004,.012,.012)}
-# The ears of the female base are larger: the same reach would push them through the strands behind.
-const FEMALE_EAR_REACHES := {"外ハネ": Vector3(.004,0,-.006), "姫カット": Vector3(.006,-.004,-.004), "ロングヘアー": Vector3(.002,-.003,-.004), "ドレッド": Vector3(0,.012,.012)}
-# Modelled beards, picked after the painted ones.
-const BEARD_ROOT := "res://assets/characters/tripo/beard/"
-const PAINTED_BEARDS := ["なし","口髭","あご髭","フルビアード"]
-const BEARDS := {"立体髭 0001": "0001", "カイゼル髭": "0002", "フルベアード": "0003", "仙人ひげ２": "0004"}
-const SHADER := preload("res://scripts/character_edit/mini.gdshader")
-const ACCENT := Color("f2cd99")
-const ARMPIT_COLOR := Color("141416")
-# Rings of the armpit lining in the armour's model space: x, centre y, half height, half depth.
-const ARMPIT_RINGS: Array[Vector4] = [
-	Vector4(.050,.490,.062,.038), Vector4(.080,.490,.076,.046), Vector4(.094,.492,.068,.040),
-	Vector4(.112,.500,.048,.034), Vector4(.135,.494,.042,.030), Vector4(.160,.472,.040,.030), Vector4(.185,.456,.036,.030),
-]
-var pivot := Node3D.new()
 var camera := Camera3D.new()
-var models: Array[MeshInstance3D] = []
-var hairstyles: Array[MeshInstance3D] = []
-var beards: Array[MeshInstance3D] = []
-var scarf := MeshInstance3D.new()
-var armor: Array[MeshInstance3D] = []
-var suit: Array[MeshInstance3D] = []
-var fur_armor: Array[MeshInstance3D] = []
-var cloak: Array[MeshInstance3D] = []
-var materials: Array[ShaderMaterial] = []
+var fields := {}
 var column: VBoxContainer
 var swatches: Array[Callable] = [] # puts back each colour of the category being built
 var panel := PanelContainer.new()
@@ -76,27 +11,16 @@ var category_group := ButtonGroup.new()
 var pages := TabContainer.new()
 var controls := VBoxContainer.new()
 var zoom := 1.0
-var head_scale := 1.0
-var leg_ratio := 1.0
-var phase := 0.0
-var pace := 0
-var blink_time := -2.8
 var dragging := false
 var pitch := 0.0
-const Reference := preload("res://scripts/character_edit/character_edit_screen.gd")
-var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
 var sheathe_button := CheckButton.new()
 var weapon_index := 0
 const GESTURES := {"laugh":"笑う", "cross":"腕を組む", "kneel":"ひざまずく", "pray":"祈る", "down":"うつむく", "talk":"話す（手振り）"}
 var gesture_menu := OptionButton.new()
-var gesture := ""
-var gesture_time := 0.
-var mouth := 0
 var actions := GridContainer.new()
 
 func _ready() -> void:
-	add_child(pivot)
-	pivot.add_child(combat)
+	_build_model()
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.position.z = 3
@@ -110,298 +34,44 @@ func _ready() -> void:
 	add_child(light)
 	light.rotation_degrees = Vector3(-35,-32,0)
 	light.light_energy = .75
-	var parts := ["male/model", "female/model"]
-	for file in parts + MINI_CUTS.keys() + BEARDS.keys():
-		var fit: Array = MINI_CUTS.get(file, [])
-		var is_hair := not fit.is_empty()
-		var is_beard: bool = file in BEARDS
-		var path: String = BASE+file+".glb"
-		if is_beard:
-			path = BEARD_ROOT + BEARDS[file] + "/beard.glb"
-		elif is_hair:
-			path = HAIR_ROOT + fit[0] + ".glb"
-		var scene: Node
-		if file in parts and ResourceLoader.exists(path):
-			scene = load(path).instantiate()
-		else:
-			var doc := GLTFDocument.new()
-			var state := GLTFState.new()
-			if doc.append_from_file(path,state) != OK:
-				push_error(path)
-				return
-			scene = doc.generate_scene(state)
-		var mesh := scene as MeshInstance3D
-		if not mesh:
-			mesh = scene.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
-		var item := MeshInstance3D.new()
-		item.mesh = mesh.mesh
-		var source := mesh.get_active_material(0) as BaseMaterial3D
-		_attach(item,1 if is_hair or is_beard else 0,source.albedo_texture)
-		if is_beard:
-			beards.append(item)
-			item.visible = false
-			item.material_override.set_shader_parameter("is_beard", true)
-		if is_hair:
-			hairstyles.append(item)
-			item.material_override.set_shader_parameter("hair_fit", fit[1])
-			item.material_override.set_shader_parameter("hair_shade", HAIR_SHADES.get(file, 1.))
-		scene.free()
-	var ring := TorusMesh.new()
-	ring.inner_radius = .044
-	ring.outer_radius = .115
-	# Bake the collar position so it follows the same vertex animation.
-	var arrays := ring.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	for i in vertices.size():
-		vertices[i] += Vector3(0,.631,.014)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	var collar := ArrayMesh.new()
-	collar.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	scarf.mesh = collar
-	_attach(scarf,2,null)
-	_load_gear("armor/0001",armor)
-	_line_armpits()
-	_load_gear("armor/0002",suit)
-	_load_gear("armor/0003",fur_armor)
-	_load_gear("cloak/0001",cloak)
 	_ui()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
-# Armour 0002 is one connected mesh of a whole character. Drop the head above the sloping
-# rim of the collar, then the neck standing inside it, in source coordinates. The skin in the
-# notch of the collar stays: it closes the front when the body leans.
-func _strip_head(mesh: Mesh) -> ArrayMesh:
-	var arrays := mesh.surface_get_arrays(0)
-	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var kept := PackedInt32Array()
-	for i in range(0,indices.size(),3):
-		var a := indices[i]
-		var b := indices[i+1]
-		var c := indices[i+2]
-		var p := (points[a]+points[b]+points[c])/3.
-		var normal := normals[a]+normals[b]+normals[c]
-		# Just over the rim, the collar faces up while the chin and the hair face down.
-		var above := p.y-.6275+.198*(p.z+.0486)
-		if above > .007 or (above > 0. and normal.y < 0.) or (p.y > .620 and p.z < -.052):
-			continue
-		# The neck faces away from its axis, the lining of the collar towards it.
-		var radial := Vector3(p.x,0,p.z-.012)
-		var reach := .047 if p.y > .612 else .0555
-		if (p.y > .597 or p.z < .03) and p.y > .555 and radial.length() < reach and radial.dot(normal) > 0.:
-			continue
-		kept.append_array([a,b,c])
-	arrays[Mesh.ARRAY_INDEX] = kept
-	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	return result
-
-# Armour 0003 is a whole character too, but its fur collar reaches up among the hair of the nape,
-# where no plane separates them. Tell them apart by the paint: the skin and the hair are far more
-# saturated than the fur and the steel. The leather of the collar is as warm, so it is kept by place.
-func _strip_head_from_fur(mesh: Mesh, paint: Image) -> ArrayMesh:
-	var arrays := mesh.surface_get_arrays(0)
-	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var size := paint.get_size()
-	var kept := PackedInt32Array()
-	for i in range(0,indices.size(),3):
-		var a := indices[i]
-		var b := indices[i+1]
-		var c := indices[i+2]
-		var p := (points[a]+points[b]+points[c])/3.
-		if p.y > .555:
-			var uv := (uvs[a]+uvs[b]+uvs[c])/3.
-			var colour := paint.get_pixel(posmod(int(uv.x*size.x),size.x),posmod(int(uv.y*size.y),size.y))
-			# Dark strands have a low difference, but a high one for their brightness.
-			var span := colour.r-colour.b
-			var warm := span > .30 or (p.y > .615 and colour.r > .28 and span > .5*colour.r)
-			# The neck stands inside the collar. Its front, in the notch, stays to close the collar.
-			var neck := Vector2(p.x,p.z).length() < .052 and (p.y > .597 or p.z < .03)
-			if p.y > .655 or (warm and (neck or p.y > .612)):
-				continue
-		kept.append_array([a,b,c])
-	arrays[Mesh.ARRAY_INDEX] = kept
-	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	return result
-
-# All exports use identity transforms and one atlas per piece.
-func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
-	var path := "res://assets/characters/tripo/%s/model.glb" % folder
-	var doc := GLTFDocument.new()
-	var state := GLTFState.new()
-	if doc.append_from_file(path,state) != OK:
-		push_error(path)
-		return
-	var scene := doc.generate_scene(state)
-	for node in scene.find_children("*","MeshInstance3D",true,false):
-		var source := node as MeshInstance3D
-		var bounds := source.mesh.get_aabb()
-		var part := 3 # torso
-		if folder.begins_with("cloak"):
-			part = 7
-		elif folder in ["armor/0002","armor/0003"]:
-			part = 8 # the whole outfit, gloves included
-		elif bounds.position.y < .01:
-			part = 5 # boots
-		elif absf(bounds.get_center().x) > .10:
-			part = 4 # sleeves and pauldrons
-		elif bounds.end.y < .40:
-			part = 6 # skirt and trousers
-		var item := MeshInstance3D.new()
-		var material := source.get_active_material(0) as BaseMaterial3D
-		item.mesh = source.mesh
-		if folder == "armor/0002":
-			item.mesh = _strip_head(source.mesh)
-		elif folder == "armor/0003":
-			item.mesh = _strip_head_from_fur(source.mesh,material.albedo_texture.get_image())
-		_attach(item,part,material.albedo_texture)
-		pieces.append(item)
-	scene.free()
-
-# The breastplate and sleeves are separate open shells, so a swinging arm opens a gap between them.
-# Run a black tube from inside the chest into each sleeve, posed as part of the sleeve.
-func _line_armpits() -> void:
-	const SIDES := 20
-	var swatch := Image.create(1,1,false,Image.FORMAT_RGB8)
-	swatch.fill(ARMPIT_COLOR)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for side: float in [-1.,1.]:
-		var first := 0 if side < 0. else ARMPIT_RINGS.size()*SIDES
-		for ring in ARMPIT_RINGS:
-			for i in SIDES:
-				var angle := TAU*i/SIDES*side
-				st.set_uv(Vector2(.5,.5))
-				st.add_vertex(Vector3(side*ring.x,ring.y+ring.z*cos(angle),ring.w*sin(angle)))
-		for r in ARMPIT_RINGS.size()-1:
-			for i in SIDES:
-				var a := first+r*SIDES+i
-				var b := first+r*SIDES+(i+1)%SIDES
-				for index in [a,a+SIDES,b,b,a+SIDES,b+SIDES]:
-					st.add_index(index)
-	st.generate_normals()
-	var item := MeshInstance3D.new()
-	item.mesh = st.commit()
-	_attach(item,4,ImageTexture.create_from_image(swatch))
-	armor.append(item)
-
-func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = SHADER
-	mat.set_shader_parameter("arm_landmarks",combat.ARM_LANDMARKS)
-	mat.set_shader_parameter("part",part)
-	mat.set_shader_parameter("atlas",texture)
-	mat.set_shader_parameter("lining",Vector3(ARMPIT_COLOR.r,ARMPIT_COLOR.g,ARMPIT_COLOR.b))
-	if part == 7:
-		mat.set_shader_parameter("cloak_pattern",preload("res://scripts/character_edit/cloak_0001.svg"))
-	if part == 0:
-		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
-		mat.set_shader_parameter("mouths",preload("res://scripts/character_edit/mini_mouths.svg"))
-	item.material_override = mat
-	item.extra_cull_margin = 1.
-	pivot.add_child(item)
-	models.append(item)
-	materials.append(mat)
-
 func _change(key: String, value: Variant) -> void:
-	match key:
-		"mouth_shape":
-			mouth = value
-		"weapon":
-			for button in actions.get_children():
-				actions.remove_child(button)
-				button.queue_free()
-			var id: String = Reference.WARDROBE.weapon.keys()[value]
-			combat.materials = materials
-			weapon_index = value
-			sheathe_button.visible = id != ""
-			if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
-			if sheathe_button.button_pressed:
-				id = "stowed_" + id
-			if gesture != "":
-				combat.equip("")
-				combat._uniform("rigged", true)
-				combat._uniform("grip_right", false)
-				_layout()
-				return
-			combat.equip(id)
-			var entries: Array = Reference.ATTACKS.get(id,[]).duplicate()
-			if id == "greatsword":
-				entries.insert(2, ["叩きつけ","slam_clip"])
-				entries.insert(3, ["回転斬り","spin_clip"])
-			for entry in entries:
-				var button := Button.new()
-				button.text = entry[0]
-				button.custom_minimum_size = Vector2(138,38)
-				button.pressed.connect(combat.play.bind(entry[1]))
-				actions.add_child(button)
-			_layout()
-			return
-		"build": combat.body = value
-		"arms":
-			combat.reach = value
-			_layout()
-		"female":
-			models[0].visible = value == 0
-			models[1].visible = value == 1
-			value = value == 1
-		"head_scale":
-			head_scale = value
-			_layout()
-		"neck_offset":
-			value = .055 * (value - 1.)
-			combat.neck_offset = value
-			_layout()
-		"torso_offset":
-			# Convert the slider ratio to the shoulder displacement shared by the rig and meshes.
-			value = (combat.SHOULDER.y - combat.HIP.y) * (value - 1.0)
-			combat.torso_offset = value
-			_layout()
-		"legs":
-			leg_ratio = value
-			combat.legs = value
-			_layout()
-		"cut":
-			for i in hairstyles.size():
-				hairstyles[i].visible = value == i
-			var cut_name: String = (MINI_CUTS.keys() + [""])[value]
-			for model in models:
-				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < hairstyles.size())
-				model.material_override.set_shader_parameter("own_sideburns", cut_name in OWN_SIDEBURNS)
-				model.material_override.set_shader_parameter("scalp_tone", SCALP_TONES.get(cut_name, 1.))
-				model.material_override.set_shader_parameter("ear_reach", EAR_REACHES.get(cut_name, Vector3.ZERO))
-			models[1].material_override.set_shader_parameter("ear_reach", FEMALE_EAR_REACHES.get(cut_name, EAR_REACHES.get(cut_name, Vector3.ZERO)))
-			return
-		"outfit":
-			scarf.visible = value == 2
-			for piece in armor:
-				piece.visible = value == 3
-			for piece in suit:
-				piece.visible = value == 4
-			for piece in fur_armor:
-				piece.visible = value == 5
-		"cloak":
-			combat.cloaked = value == 1
-			for piece in cloak:
-				piece.visible = value == 1
-			return
-		"beard":
-			for i in beards.size():
-				beards[i].visible = value == PAINTED_BEARDS.size() + i
-			for mat in materials:
-				mat.set_shader_parameter("style", maxi(0, value - 1))
-			value = value > 0 and value < PAINTED_BEARDS.size()
-		"gradient_on","two_tone":
-			value = value == 1
-	if value is Color:
-		value = Vector3(value.r,value.g,value.b)
-	for mat in materials:
-		mat.set_shader_parameter(key,value)
+	if key != "weapon":
+		super._change(key, value)
+		if key in ["arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
+		return
+	for button in actions.get_children():
+		actions.remove_child(button)
+		button.queue_free()
+	var id: String = Reference.WARDROBE.weapon.keys()[value]
+	combat.materials = materials
+	weapon_index = value
+	sheathe_button.visible = id != ""
+	if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
+	if sheathe_button.button_pressed:
+		id = "stowed_" + id
+	if gesture != "":
+		combat.equip("")
+		combat._uniform("rigged", true)
+		combat._uniform("grip_right", false)
+		_layout()
+		return
+	combat.equip(id)
+	var entries: Array = preload("res://scripts/character_edit/character_edit_screen.gd").ATTACKS.get(id,[]).duplicate()
+	if id == "greatsword":
+		entries.insert(2, ["叩きつけ","slam_clip"])
+		entries.insert(3, ["回転斬り","spin_clip"])
+	for entry in entries:
+		var button := Button.new()
+		button.text = entry[0]
+		button.custom_minimum_size = Vector2(138,38)
+		button.pressed.connect(combat.play.bind(entry[1]))
+		actions.add_child(button)
+	_layout()
+	return
 
 func _label(parent: Control, caption: String, size := 16, color := Color.WHITE) -> Label:
 	var label := Label.new()
@@ -421,6 +91,7 @@ func _row(title: String, field: Control) -> void:
 
 func _pick(title: String,key: String,options: Array,initial := 0) -> void:
 	var menu := OptionButton.new()
+	fields[key] = menu
 	for option in options:
 		menu.add_item(option)
 	menu.selected = initial
@@ -430,6 +101,7 @@ func _pick(title: String,key: String,options: Array,initial := 0) -> void:
 
 func _slider(title: String,key: String,low: int,high: int,start := 100) -> void:
 	var slider := HSlider.new()
+	fields[key] = slider
 	slider.min_value = low
 	slider.max_value = high
 	slider.value = start
@@ -447,6 +119,7 @@ func _slider(title: String,key: String,low: int,high: int,start := 100) -> void:
 
 func _color(title: String,key: String,hex: String) -> void:
 	var picker := ColorPickerButton.new()
+	fields[key] = picker
 	picker.edit_alpha = false
 	picker.color = Color(hex)
 	picker.color_changed.connect(func(c): _change(key,c))
@@ -578,12 +251,16 @@ func _ui() -> void:
 	column.add_child(sheathe_button)
 	actions.columns = 2
 	column.add_child(actions)
+	_category("保存・読み込み")
+	var library := preload("res://scripts/character_edit/character_library.gd").new()
+	column.add_child(library)
+	library.setup("mini", recipe, apply_recipe)
 	layer.add_child(controls)
 	var bar := HBoxContainer.new()
 	controls.add_child(bar)
 	var group := ButtonGroup.new()
 	group.allow_unpress = true
-	for title in ["静止","歩く","走る","全力疾走"]:
+	for title in ["待機","歩く","走る","全力疾走"]:
 		var button := Button.new()
 		button.text = title
 		button.custom_minimum_size = Vector2(80,40)
@@ -597,7 +274,7 @@ func _ui() -> void:
 				gesture_menu.select(0)
 				_set_gesture("")
 			pace = button.get_index()
-			_change("pace",float(pace)))
+		)
 	gesture_menu.add_item("しぐさ")
 	for title in GESTURES.values(): gesture_menu.add_item(title)
 	bar.add_child(gesture_menu)
@@ -614,6 +291,7 @@ func _set_gesture(id: String) -> void:
 	gesture = id
 	gesture_time = 0.
 	pace = 0
+	visual_pace = 0.0
 	_change("pace", 0.)
 	_change("blink", 0.)
 	_change("mouth_shape", mouth)
@@ -657,23 +335,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch = clampf(pitch-event.relative.y*.009,-PI*.48,PI*.48)
 		_layout()
 
-func _process(delta: float) -> void:
-	blink_time += delta
-	if blink_time >= 0.0:
-		_change("blink",smoothstep(0.,.075,blink_time)*(1.-smoothstep(.10,.22,blink_time)))
-		if blink_time >= .22:
-			blink_time = -randf_range(2.6,5.0)
-	if pace:
-		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace],TAU)
-		_change("phase",phase)
-	if gesture != "":
-		gesture_time += delta
-		combat.animate_gesture(gesture, gesture_time)
-		if gesture == "laugh":
-			combat._uniform("blink", smoothstep(.1,.35,gesture_time))
-			combat._uniform("mouth_shape", 10 if sin(gesture_time*16.) > -.4 else 2)
-		elif gesture == "talk":
-			combat._uniform("mouth_shape", 6 if sin(gesture_time*19.) + sin(gesture_time*6.)*.65 > .1 else mouth)
-	elif combat.kind != "":
-		combat.animate(delta,phase,pace)
 
+func recipe() -> Dictionary:
+	var settings := {}
+	for key in fields:
+		var field: Control = fields[key]
+		if field is OptionButton: settings[key] = field.selected
+		if field is HSlider: settings[key] = field.value * 0.01
+		if field is ColorPickerButton: settings[key] = field.color.to_html(false)
+	return {"settings": settings, "sheathed": sheathe_button.button_pressed}
+
+func apply_recipe(data: Dictionary) -> void:
+	gesture_menu.select(0)
+	_set_gesture("")
+	sheathe_button.set_pressed_no_signal(data.sheathed)
+	for key in fields:
+		var field: Control = fields[key]
+		var value: Variant = data.settings[key]
+		if field is OptionButton:
+			field.select(int(value))
+			_change(key, int(value))
+		elif field is HSlider:
+			field.value = round(value * 100)
+		elif field is ColorPickerButton:
+			field.color = Color.html(value)
+			_change(key, field.color)

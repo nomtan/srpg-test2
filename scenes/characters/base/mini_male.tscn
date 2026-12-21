@@ -1,0 +1,23 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/character/mini_field_character.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/characters/tripo/base/mini_male/model.glb" id="2"]
+
+[node name="MiniMale" type="Node3D"]
+script = ExtResource("1")
+character_id = "base_mini_male"
+display_name = "三頭身素体（男性）"
+female = false
+
+[node name="Model" type="Node3D" parent="."]
+scale = Vector3(1.6, 1.6, 1.6)
+
+[node name="Character" parent="Model" instance=ExtResource("2")]
+
+[node name="NameLabel" type="Label3D" parent="."]
+position = Vector3(0, 1.95, 0)
+billboard = 1
+text = "三頭身素体（男性）"
+font_size = 24
+pixel_size = 0.010
+no_depth_test = false

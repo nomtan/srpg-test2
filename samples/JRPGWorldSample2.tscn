@@ -45,6 +45,7 @@ player_spawn_position = Vector3(150, 0, 300)
 seed_trees = true
 field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("goblin_axe"), ExtResource("goblin_longsword"), ExtResource("goblin_staff"), ExtResource("wolf"), ExtResource("grimm"), ExtResource("skeleton")])
 rock_models = Array[PackedScene]([ExtResource("rock1"), ExtResource("rock2"), ExtResource("rock3"), ExtResource("rock4"), ExtResource("rock5"), ExtResource("rock6"), ExtResource("rock7"), ExtResource("rock8"), ExtResource("rock9"), ExtResource("rock10")])
+include_saved_characters = true
 player_model = ExtResource("standalone_test")
 character_roster = Array[PackedScene]([ExtResource("17"), ExtResource("18"), ExtResource("19"), ExtResource("20"), ExtResource("character005"), ExtResource("character006"), ExtResource("character007"), ExtResource("standalone_test"), ExtResource("standalone_test2"), ExtResource("standalone_test3"), ExtResource("standalone_test4"), ExtResource("standalone_test5"), ExtResource("standalone_test6"), ExtResource("standalone_test7"), ExtResource("standalone_cecily_001"), ExtResource("standalone_noa_001")])
 

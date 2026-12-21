@@ -50,10 +50,13 @@ func _ready() -> void:
 	super._ready()
 	set_model_scene(model_scene, start_in_roster_layout)
 
+const SavedCharacter := preload("res://scripts/character_edit/saved_character.gd")
+
 func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	if scene == null: return
 	# A different character starts with its own equipment and Body.
-	if scene != model_scene:
+	var switching := scene != model_scene
+	if switching:
 		weapon = ""
 		sheathed = false
 		body = ""
@@ -73,7 +76,11 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	model_scene = scene
 	model = scene.instantiate()
 	model.name = "CharacterModel"
-	if roster_layout:
+	if model is SavedCharacter:
+		if switching:
+			sheathed = model.get_meta("field_recipe", {}).get("recipe", {}).get("sheathed", false)
+		model.set_meta("sheathed", sheathed)
+	elif roster_layout:
 		# NPC visuals face +Z; the exploration controller expects +X.
 		var visual := model.get_node("Model") as Node3D
 		visual.rotation.y = PI / 2.0
@@ -98,7 +105,9 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 		if animation_player and animation_player.has_animation(clip):
 			animation_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	var equipment := SwordCombat.new()
-	if equipment.install(model, animation_player):
+	if model is SavedCharacter:
+		sword_combat = model.equipment
+	elif equipment.install(model, animation_player):
 		sword_combat = equipment
 	# Weapon holds are tuned against the Body's walk and would fight the seated pose,
 	# so only unarmed (or sheathed) models take the procedural gait and sit.
@@ -137,10 +146,12 @@ func set_sheathed(enabled: bool) -> void:
 
 ## True when the current weapon can be sheathed.
 func can_sheathe() -> bool:
-	return sword_combat != null and sword_combat.loadout in SwordCombat.SHEATHABLE
+	return current_weapon() in SwordCombat.SHEATHABLE
 
 ## True while the weapon is worn sheathed on the back.
 func is_sheathed() -> bool:
+	if model is SavedCharacter and model.model is SavedCharacter.Mini:
+		return model.model.combat.kind.begins_with("stowed_")
 	return sword_combat != null and sword_combat.stowed
 
 ## Rebuilds the current character on another Body (a CharacterDefinition body_id).
@@ -165,6 +176,9 @@ func current_face() -> String:
 
 ## The equipment the current model carries ("none" when unarmed).
 func current_weapon() -> String:
+	if model is SavedCharacter and model.model is SavedCharacter.Mini:
+		var kind: String = model.model.combat.kind
+		return "none" if kind.is_empty() else kind.trim_prefix("stowed_")
 	return sword_combat.loadout if sword_combat else "none"
 
 func _add_run_cycle() -> void:
@@ -213,7 +227,7 @@ func _check_impact() -> void:
 	_impact_time = time
 
 func _update_model() -> void:
-	if not model or not animation_player: return
+	if not model: return
 	if attacking or guarding or posture != "": return
 	# The source character faces +X; turn its visual without rotating gameplay axes.
 	if not world_facing.is_zero_approx():
@@ -222,6 +236,10 @@ func _update_model() -> void:
 	# Easing out of a sprint keeps the run until the speed is back near a walk.
 	var run := walking and (running or locomotion_speed > RUN_EXIT_SPEED)
 	var clip := run_clip if run else (walk_clip if walking else idle_clip)
+	if model is SavedCharacter and model.model is SavedCharacter.Mini:
+		model.play_animation(clip)
+		return
+	if not animation_player: return
 	# Models with only a walk cycle also support sprinting at the existing cadence.
 	if clip == run_clip and not animation_player.has_animation(run_clip):
 		clip = walk_clip

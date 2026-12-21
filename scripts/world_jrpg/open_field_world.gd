@@ -2783,7 +2783,29 @@ func _build_labels(parent: Node3D) -> void:
 
 # --- Characters, camera and regions -----------------------------------------
 
+@export var include_saved_characters := false
+
+func _add_saved_characters() -> void:
+	const Saved := preload("res://scripts/character_edit/saved_character.gd")
+	var index := character_roster.find(player_model) + 1
+	for project in [false, true]:
+		for kind in ["standard", "mini"]:
+			for title in Saved.Store.list_names(kind, project):
+				var path := Saved.Store.path_for(kind, title, project)
+				var record := Saved.Store.read(path)
+				if record.get("kind") != kind: continue
+				# Keep the recipe snapshot for this map. Build meshes only when selected.
+				var actor := Saved.new()
+				actor.recipe_path = path
+				actor.set_meta("field_recipe", record)
+				var scene := PackedScene.new()
+				if scene.pack(actor) == OK:
+					character_roster.insert(index, scene)
+					index += 1
+				actor.free()
+
 func _spawn_characters() -> void:
+	if include_saved_characters: _add_saved_characters()
 	story = {}
 	cleared = true
 	player = Explorer.new()

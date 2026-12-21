@@ -78,6 +78,7 @@ var torso_offset := 0.0
 var cloaked := false
 ## The materials of the mini's meshes, posed through their rig uniforms.
 var materials: Array = []
+var field_toon := false
 var player := AnimationPlayer.new()
 ## Character space; the weapons hang in it. A one-bone skeleton for the staff effects, which look up the neck.
 var rig := Skeleton3D.new()
@@ -160,7 +161,7 @@ func equip(id: String) -> void:
 			_slashes(Gear.SLASH_FX, Gear.FX)
 		"sword_shield":
 			_mount("R", Gear.SWORD, Gear.GRIP, Gear.SWORD_SCALE, Basis(Vector3.RIGHT, PI))
-			var shield := Gear.SHIELD.instantiate() as Node3D
+			var shield := _weapon_model(Gear.SHIELD)
 			shield.scale = Vector3.ONE * Gear.SHIELD_SCALE
 			shield.position = Vector3(0, 0, Gear.SHIELD_WRIST_CLEARANCE) - Gear.SHIELD_GRIP * Gear.SHIELD_SCALE
 			hands.L.add_child(shield)
@@ -307,8 +308,15 @@ func _mount(side: String, scene: PackedScene, grip: Vector3, size: float, turn: 
 	return _part(hands[side], scene, grip, size, turn)
 
 
-func _part(parent: Node3D, scene: PackedScene, grip: Vector3, size: float, turn: Basis) -> Node3D:
+func _weapon_model(scene: PackedScene) -> Node3D:
 	var model := scene.instantiate() as Node3D
+	if field_toon:
+		Gear.apply_weapon_toon(model, true)
+	return model
+
+
+func _part(parent: Node3D, scene: PackedScene, grip: Vector3, size: float, turn: Basis) -> Node3D:
+	var model := _weapon_model(scene)
 	model.basis = turn.scaled(Vector3.ONE * size)
 	model.position = -(model.basis * grip)
 	parent.add_child(model)
@@ -317,7 +325,7 @@ func _part(parent: Node3D, scene: PackedScene, grip: Vector3, size: float, turn:
 
 func _make_arrow() -> Node3D:
 	var pivot := Node3D.new()
-	var arrow := Gear.ARROW.instantiate() as Node3D
+	var arrow := _weapon_model(Gear.ARROW)
 	arrow.scale = Vector3.ONE * Gear.ARROW_SCALE
 	pivot.add_child(arrow)
 	return pivot

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
+uniform bool field_toon = false;
+global uniform vec3 night_tint;
 uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
 uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak, one-piece suit
@@ -31,7 +33,7 @@ uniform vec3 arm_landmarks;
 uniform float torso_offset = 0.0;
 uniform float legs = 1.0;
 uniform float phase;
-uniform float pace;
+uniform float pace; // 0 standing, 1 walk, 2 run, 3 sprint; the field character eases between them
 // Armed: the body is posed as segments by mini_combat.gd (character space, +Z forward, -X the right side).
 // Pelvis and chest are whole transforms; the head, arm and leg segments are world rotations about their
 // moved joints. rig_legs blends the legs from the stride to the posed feet.
@@ -110,8 +112,8 @@ mat2 turn(float a) {
 
 // One leg of the walk and run cycle: the point p of the leg at rest height y, in standing space.
 vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
-	float sprint = step(2.5,pace);
-	float speed = step(1.5,pace)+.12*sprint;
+	float sprint = clamp(pace-2.,0.,1.);
+	float speed = clamp(pace-1.,0.,1.)+.12*sprint;
 	float active_mix = min(1.,pace);
 	float wave = sin(phase)*side;
 	float lift = max(0.,cos(phase)*side);
@@ -364,8 +366,8 @@ void vertex() {
 	float rest_along = dot(rest-vec3(side*.111,.60,.012),arm_axis);
 	float x = abs(p.x);
 	float y = p.y;
-	float sprint = step(2.5,pace);
-	float speed = step(1.5,pace)+.12*sprint;
+	float sprint = clamp(pace-2.,0.,1.);
+	float speed = clamp(pace-1.,0.,1.)+.12*sprint;
 	float active_mix = min(1.,pace);
 	float wave = sin(phase)*side;
 	float lift = max(0.,cos(phase)*side);
@@ -536,23 +538,29 @@ void vertex() {
 		VERTEX = r;
 		NORMAL = normalize(rn);
 	} else {
+		// Unarmed idle: keep the feet planted and let the wrists trail the breath.
+		float idle = 1.0 - active_mix;
+		float cycle = TIME * 1.9634954; // 3.2 seconds
+		float breath = sin(cycle);
 		if (has_arms && arm>0.) {
 			vec3 shoulder = vec3(side*.111*build,.60,.012);
 			vec3 an = n;
 			vec3 neutral = p-shoulder;
 			vec3 a = scale_arm(neutral,arm_axis,rest_along,an);
-			float drop = -.61*side*active_mix;
+			float drop = -side * mix(.61, (outfit >= 3 ? .53 : .60) + .016*sin(cycle-.45), idle);
 			a.xy = turn(drop)*a.xy;
 			an.xy = turn(drop)*an.xy;
 			float elbow = smoothstep(.105,.194,-(turn(drop)*neutral.xy).y);
 			// A slim preset can bring the hand close to the torso; do not then blend it into the upper arm.
 			elbow = mix(elbow,1.,smoothstep(arm_landmarks.x,arm_landmarks.y,rest_along));
-			mat2 bend = turn(-active_mix*elbow*(.28+.91*speed-.12*wave));
+			float flex = mix(.28+.91*speed-.12*wave, .23+.03*sin(cycle-.8), idle);
+			mat2 bend = turn(-elbow*flex);
 			a.y += .151*arms;
 			a.yz = bend*a.yz;
 			a.y -= .151*arms;
 			an.yz = bend*an.yz;
-			mat2 swing = turn(active_mix*(wave*(.34+.39*speed)+.14+.35*speed));
+			float relaxed = .075 + .025*side + .018*sin(cycle-.35);
+			mat2 swing = turn(mix(wave*(.34+.39*speed)+.14+.35*speed, relaxed, idle));
 			a.yz = swing*a.yz;
 			an.yz = swing*an.yz;
 			p = mix(p,shoulder+a,arm);
@@ -569,9 +577,13 @@ void vertex() {
 		p.yz = lean*p.yz;
 		p.yz += vec2(-.014,.036)*sprint*smoothstep(.085,.33,y);
 		// Twice per stride, lowest when the supporting foot passes under the hip.
-		float bounce = pace<1.5 ? .008 : -.014-.010*speed;
+		float bounce = mix(.008,-.014-.010*speed,clamp(pace-1.,0.,1.));
 		p.y += .33+extra+active_mix*legs*(-.008-.004*speed+bounce*cos(phase*2.));
 		n.yz = lean*n.yz;
+		float upper = idle * (has_arms ? mix(spine, 1.0, arm) : spine);
+		p.y += .0055 * breath * upper;
+		p.x += .004 * sin(cycle + 1.25) * upper;
+		p.z += .003 * breath * upper;
 		VERTEX = p;
 		NORMAL = normalize(n);
 	}
@@ -1096,4 +1108,34 @@ void fragment() {
 		}
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? c : pow(max(c,vec3(0.)),vec3(2.2));
+	if (field_toon) {
+		// Keep the painted eyes and mouth clear. A broad cheek shadow replaces
+		// the small light patches that the nose and eyelids would cast.
+		bool face_area = part == 0 && y > .672;
+		vec3 n = normalize(NORMAL);
+		float facing = dot(n, normalize(vec3(-.4, .7, .6)));
+		float rim = abs(dot(n, VIEW));
+		float luma = dot(c, vec3(.299, .587, .114));
+		float edge = length(vec2(dFdx(luma), dFdy(luma)));
+		float width = clamp(fwidth(rim), .08, .18);
+		float ink = 1.0 - smoothstep(.19 - width, .19 + width, rim);
+		vec3 painted = c;
+		if (face_area) {
+			float shadow = smoothstep(.105, .123, rest.x) + 1.0 - smoothstep(.674, .696, y);
+			painted *= mix(vec3(1.04, 1.01, .99), vec3(.84, .73, .76), min(shadow, 1.0));
+			ink *= smoothstep(.09, .14, x) + (1.0 - smoothstep(.68, .71, y));
+		} else {
+			// Cool cel shadows and dark seams on the shaded side of colour boundaries.
+			float light_band = smoothstep(.12, .16, facing);
+			vec3 shade = mix(vec3(.64, .67, .79), vec3(1.0), light_band);
+			painted = mix(vec3(luma), c, 1.14) * shade;
+			painted += vec3(.055, .055, .075) * smoothstep(.81, .85, facing);
+			float seam = 0.65 * smoothstep(.10, .30, edge) * (1.0 - smoothstep(.42, .78, luma));
+			ink = max(ink, seam);
+		}
+		painted = mix(painted, painted * .14 + vec3(.012, .008, .021), clamp(ink, 0.0, 1.0));
+		painted = clamp(painted, vec3(0.0), vec3(1.0));
+		EMISSION = (OUTPUT_IS_SRGB ? painted : pow(painted, vec3(2.2))) * night_tint;
+		ALBEDO = vec3(0.0);
+	}
 }

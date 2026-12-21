@@ -19,6 +19,7 @@ var order := preload("res://scripts/character_edit/order_costume.gd").new()
 var armored := false
 ## The equipped SwordCombat loadout ("" none): its hands close round the grips.
 var held := ""
+var field_toon := false
 var lining := ShaderMaterial.new()
 
 
@@ -150,6 +151,10 @@ func _apply_flat_toon_to(mesh: MeshInstance3D) -> void:
 		if flat == null or flat.shader != CHARACTER_TOON: continue
 		if flat.get_shader_parameter("preview_form_strength"): continue
 		var studio := flat.duplicate() as ShaderMaterial
+		if field_toon:
+			studio.set_shader_parameter("shade_strength", 1.0)
+			mesh.set_surface_override_material(surface, studio)
+			continue
 		var strength := 0.20
 		if mesh == head_mesh: strength = 0.085
 		elif mesh == hair_mesh: strength = 0.10
