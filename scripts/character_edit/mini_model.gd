@@ -64,6 +64,7 @@ var scarf := MeshInstance3D.new()
 var armor: Array[MeshInstance3D] = []
 var suit: Array[MeshInstance3D] = []
 var fur_armor: Array[MeshInstance3D] = []
+var dark_armor: Array[MeshInstance3D] = []
 var cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var head_scale := 1.0
@@ -88,7 +89,7 @@ static func asset_choices() -> Dictionary:
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 8,
 	"eye_type": 10, "brow_type": 10, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "outfit": 6, "cloak": 2}
+	"two_tone": 2, "outfit": 7, "cloak": 2}
 
 var sheathed := false
 
@@ -158,6 +159,7 @@ func _build_model(settings := {}) -> void:
 		_line_armpits()
 	if outfit in [-1, 4]: _load_gear("armor/0002",suit)
 	if outfit in [-1, 5]: _load_gear("armor/0003",fur_armor)
+	if outfit in [-1, 6]: _load_gear("armor/0005",dark_armor)
 	if settings.is_empty() or int(settings.cloak) == 1: _load_gear("cloak/0001",cloak)
 
 
@@ -223,6 +225,51 @@ func _strip_head_from_fur(mesh: Mesh, paint: Image) -> ArrayMesh:
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	return result
 
+# Armour 0005 is a whole character as well. Its steel and cloth are grey, so any warm paint above
+# the chest is the face, the neck or the hair. The leather straps beside the neck have bright rivets.
+func _strip_head_from_steel(mesh: Mesh, paint: Image) -> ArrayMesh:
+	if paint.is_compressed(): paint.decompress()
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var size := paint.get_size()
+	var kept := PackedInt32Array()
+	for i in range(0,indices.size(),3):
+		var a := indices[i]
+		var b := indices[i+1]
+		var c := indices[i+2]
+		var p := (points[a]+points[b]+points[c])/3.
+		if p.y > .64: continue
+		if p.y > .56 and (absf(p.x) < .07 or p.y > .61):
+			var uv := (uvs[a]+uvs[b]+uvs[c])/3.
+			var colour := paint.get_pixel(posmod(int(uv.x*size.x),size.x),posmod(int(uv.y*size.y),size.y))
+			if colour.r > .42 and colour.r-colour.b > .3*colour.r: continue
+		kept.append_array([a,b,c])
+	arrays[Mesh.ARRAY_INDEX] = kept
+	arrays[Mesh.ARRAY_COLOR] = _mark_skirt(points)
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return result
+
+# The long skirt of armour 0005 hangs clear of the legs, but shares their mesh. Mark its front, back
+# and side cloths with a zero in the red, green or blue vertex colour: see skirt_pose in the shader.
+func _mark_skirt(points: PackedVector3Array) -> PackedColorArray:
+	var marks := PackedColorArray()
+	marks.resize(points.size())
+	marks.fill(Color.WHITE)
+	for i in points.size():
+		var p := points[i]
+		var x := absf(p.x)
+		if p.y > .39 or p.y < .06 or x > .20: continue
+		if x > lerpf(.146,.128,clampf((p.y-.20)/.10,0.,1.))-9.*p.z*p.z and absf(p.z) < .115 and x > .09:
+			marks[i] = Color(1,1,0)
+		elif p.y > .11 and p.z > .0725:
+			marks[i] = Color(0,1,1)
+		elif p.y > .11 and p.z < -.07:
+			marks[i] = Color(1,0,1)
+	return marks
+
 # All exports use identity transforms and one atlas per piece.
 func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 	var path := "res://assets/characters/tripo/%s/model.glb" % folder
@@ -234,7 +281,7 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		var part := 3 # torso
 		if folder.begins_with("cloak"):
 			part = 7
-		elif folder in ["armor/0002","armor/0003"]:
+		elif folder in ["armor/0002","armor/0003","armor/0005"]:
 			part = 8 # the whole outfit, gloves included
 		elif bounds.position.y < .01:
 			part = 5 # boots
@@ -249,6 +296,8 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 			item.mesh = _strip_head(source.mesh)
 		elif folder == "armor/0003":
 			item.mesh = _strip_head_from_fur(source.mesh,material.albedo_texture.get_image())
+		elif folder == "armor/0005":
+			item.mesh = _strip_head_from_steel(source.mesh,material.albedo_texture.get_image())
 		_attach(item,part,material.albedo_texture)
 		pieces.append(item)
 	scene.free()
@@ -345,6 +394,8 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 4
 			for piece in fur_armor:
 				piece.visible = value == 5
+			for piece in dark_armor:
+				piece.visible = value == 6
 		"cloak":
 			combat.cloaked = value == 1
 			for piece in cloak:

@@ -110,20 +110,29 @@ mat2 turn(float a) {
 	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
 }
 
-// One leg of the walk and run cycle: the point p of the leg at rest height y, in standing space.
-vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
+// Angles of one leg in the walk and run cycle: the thigh forwards, then the bend of the knee.
+vec2 stride_angles(float side) {
 	float sprint = clamp(pace-2.,0.,1.);
 	float speed = clamp(pace-1.,0.,1.)+.12*sprint;
 	float active_mix = min(1.,pace);
 	float wave = sin(phase)*side;
 	float lift = max(0.,cos(phase)*side);
-	vec3 hip = vec3(p.x,.33*legs,.02);
-	vec3 b = vec3(0.,(y-.33)*legs,p.z-hip.z);
-	float knee = 1.-smoothstep(.124,.217,y);
 	// Heel rises early in recovery, then the knee extends for contact.
 	float recovery = max(0.,cos(phase+.46)*side);
 	float flex = active_mix*(.10+recovery*(.72+.93*speed)+.23*speed);
 	float thigh = active_mix*(wave*(.32+.38*speed)+.05+lift*(.32+.31*speed)+.14*speed);
+	return vec2(thigh,flex);
+}
+
+// One leg of the walk and run cycle: the point p of the leg at rest height y, in standing space.
+vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
+	vec3 hip = vec3(p.x,.33*legs,.02);
+	vec3 b = vec3(0.,(y-.33)*legs,p.z-hip.z);
+	float knee = 1.-smoothstep(.124,.217,y);
+	vec2 angles = stride_angles(side);
+	float thigh = angles.x;
+	float flex = angles.y;
+	float recovery = max(0.,cos(phase+.46)*side);
 	// Level the sole during support and let the toes trail in recovery.
 	float foot = 1.-smoothstep(.036,.087,y);
 	mat2 ankle = turn(foot*(thigh-flex+.39*recovery));
@@ -140,6 +149,44 @@ vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
 	return hip+b;
 }
 
+// Pitch of the thigh and of the shin, then the outward spread of the thigh, of a posed leg.
+vec3 posed_angles(mat3 thigh, mat3 shin, float side) {
+	mat3 local = transpose(mat3(rig_hips));
+	vec3 t = local*thigh*vec3(0.,-1.,0.);
+	vec3 s = local*shin*vec3(0.,-1.,0.);
+	return vec3(atan(t.z,-t.y),atan(s.z,-s.y),atan(t.x*side,-t.y));
+}
+
+// A long skirt drapes over the legs instead of bending with them. The front cloth is pushed out by
+// the foremost thigh and shin, the back cloth by the trailing ones, and the sides sway with their leg.
+// flap: weights of the front, back and side cloths. Returns standing space, like stride_leg.
+vec3 skirt_pose(vec3 p, float y, vec3 flap, inout vec3 n) {
+	vec2 r = stride_angles(-1.);
+	vec2 l = stride_angles(1.);
+	vec3 right = vec3(r.x,r.x-r.y,0.);
+	vec3 left = vec3(l.x,l.x-l.y,0.);
+	if (rigged) {
+		right = mix(right,posed_angles(rig_thigh_r,rig_shin_r,-1.),rig_legs);
+		left = mix(left,posed_angles(rig_thigh_l,rig_shin_l,1.),rig_legs);
+	}
+	float across = smoothstep(-.085,.085,p.x);
+	vec2 front = mix(max(right.xy,vec2(0.)),max(left.xy,vec2(0.)),across);
+	vec2 back = mix(min(right.xy,vec2(0.)),min(left.xy,vec2(0.)),across);
+	vec3 own = p.x < 0. ? right : left;
+	vec2 bend = flap.x*front+flap.y*back*vec2(1.,.6)+flap.z*own.xy*vec2(.6,.45);
+	float side = sign(p.x);
+	// Hinge at the hip, then once more at the knee.
+	vec2 knee = vec2(-.165*legs,p.z-.02);
+	float low = 1.-smoothstep(.10,.24,y);
+	mat2 lower = turn(-mix(bend.x,bend.y,low));
+	vec2 b = turn(-bend.x)*knee+lower*(vec2((y-.33)*legs,p.z-.02)-knee);
+	n.yz = lower*n.yz;
+	vec3 posed = vec3(p.x,.33*legs+b.x,.02+b.y);
+	float spread = flap.z*max(own.z,0.);
+	posed.x += side*sin(spread)*max(.33*legs-posed.y,0.);
+	return posed;
+}
+
 const float GEAR_LIFT = .020;
 const float CLOAK_BASE = .152;
 // Under a shield the cloak lies against the armour: past this depth only a trace of its folds is left.
@@ -148,27 +195,31 @@ const float CLOAK_FOLDS = .15;
 
 const float SUIT_DROP = .014;
 // The suits were modelled off the depth of the body: how far the trunk and the arms move back.
-// Outfit 4 is armour 0002, outfit 5 armour 0003.
+// Outfit 4 is armour 0002, outfit 5 armour 0003, outfit 6 armour 0005.
 float suit_back() {
+	if (outfit == 6) return 0.;
 	return outfit == 5 ? .008 : .025;
 }
 float suit_arm_back() {
+	if (outfit == 6) return -.014;
 	return outfit == 5 ? -.011 : .037;
 }
 // How far a point of the suit belongs to the arm: the whole cuff, but not the pouches below it.
 float suit_arm_weight(float x, float y) {
 	// Below the cuff the limit runs over the pouches, then drops under the glove.
 	float below = outfit == 5 ? .452-.9*max(x-.165,0.) : .428-.9*max(x-.19,0.);
+	// The pouch of armour 0005 reaches higher, close under the sleeve.
+	if (outfit == 6) below = .460-1.6*max(x-.150,0.);
 	// A tight bend at the armpit, a wide one over the shoulder.
 	float top = smoothstep(.47,.54,y);
 	return smoothstep(below-.006,below+.006,y)
 		*smoothstep(mix(.102,.080,top),mix(.120,.150,top),x+(min(y,.52)-.50)*.5);
 }
 
-// 0001 uses separate shells. 0002 and 0003 share the full suit mesh path.
+// 0001 uses separate shells. 0002, 0003 and 0005 share the full suit mesh path.
 bool uses_plate_fit() {
 	return (outfit == 3 && (part == 3 || part == 4))
-		|| (part == 8 && (outfit == 4 || outfit == 5));
+		|| (part == 8 && outfit >= 4);
 }
 
 // Keep the centre ornament close to its painted proportions.
@@ -380,6 +431,10 @@ void vertex() {
 	if (part == 8) arm = suit_arm;
 	if (part == 7 || part == 3 || part == 4) leg = 0.;
 	if (has_arms) leg *= 1.-arm; // The lowest fingertips can share a thigh's height.
+	// The cloths of a skirt marked in the mesh. Unmarked meshes read white.
+	vec3 flap = part == 8 ? 1.-COLOR.rgb : vec3(0.);
+	float skirt = min(1.,flap.x+flap.y+flap.z)*(1.-arm);
+	float hang = 1.-smoothstep(.275,.374,y);
 	float torso = 1.-smoothstep(.60,.68,y);
 	// Fit after recording rest/UV and before posing. Hair stays on the original head.
 	if (body_type > 0 && part != 1 && y < .652) p = body_profile(p,suit_arm);
@@ -537,6 +592,12 @@ void vertex() {
 			r = mix(r,mix(walked,posed,rig_legs),leg);
 			rn = mix(rn,mix(mat3(rig_hips)*sn,posed_n,rig_legs),leg);
 		}
+		if (skirt>0.) {
+			vec3 sn = n;
+			vec3 draped = skirt_pose(p,y,flap,sn);
+			r = mix(r,(rig_hips*vec4(mix(q,draped,hang),1.)).xyz,skirt);
+			rn = mix(rn,mat3(rig_hips)*mix(n,sn,hang),skirt);
+		}
 		VERTEX = r;
 		NORMAL = normalize(rn);
 	} else {
@@ -569,10 +630,14 @@ void vertex() {
 			n = mix(n,an,arm);
 		}
 		p.y += extra+mix(rise,torso_offset,has_arms ? arm : 0.);
-		if (leg>0.) {
+		if (leg>0. || skirt>0.) {
 			vec3 sn = n;
-			p = mix(p,stride_leg(p,y,side,sn),leg);
-			n = mix(n,sn,leg);
+			vec3 stepped = mix(p,stride_leg(p,y,side,sn),leg);
+			vec3 stepped_n = mix(n,sn,leg);
+			sn = n;
+			vec3 draped = mix(p,skirt_pose(p,y,flap,sn),hang);
+			p = mix(stepped,draped,skirt);
+			n = mix(stepped_n,mix(n,sn,hang),skirt);
 		}
 		mat2 lean = turn((.19*min(speed,1.)+.20*sprint)*mix(smoothstep(.32,.55,y),1.,has_arms ? arm : 0.));
 		p.y -= .33+extra;
@@ -792,6 +857,14 @@ vec3 hair_tint(float y, float z) {
 // brightness so the reference palette reproduces the original texture.
 vec3 armor_tint(vec3 c) {
 	float warm = c.r - c.b;
+	if (outfit == 6) {
+		// Armour 0005 is dark steel without trim: tell its leather by saturation, not brightness.
+		float hide = smoothstep(.24,.34,warm/max(c.r,.01))*smoothstep(.10,.18,c.r);
+		float steel = smoothstep(.14,.30,c.g)*(1.-hide);
+		vec3 steel_delta = (armor_base-vec3(248.,233.,220.)/255.)*(c.r*255./248.);
+		vec3 hide_delta = (armor_leather-vec3(130.,72.,47.)/255.)*(c.r*255./130.);
+		return clamp(c+steel*steel_delta+hide*hide_delta,0.,1.);
+	}
 	float metal = smoothstep(.15,.28,warm);
 	// The cream fur of armour 0003 is no trim: dye it evenly with the plates.
 	if (outfit == 5) metal *= smoothstep(.34,.46,warm/max(c.r,.01));
@@ -813,6 +886,7 @@ vec3 body_skin(vec3 paint) {
 }
 
 vec3 suit_tint(vec3 c, vec3 p) {
+	if (outfit == 6) return armor_tint(c); // neither green cloth nor bare skin
 	float green = smoothstep(-.11,-.04,c.g-c.r)*smoothstep(.18,.30,(c.g-c.b)/max(c.g,.01));
 	vec3 dyed = c+(suit_cloth-vec3(145.,137.,92.)/255.)*(c.g*255./137.);
 	vec3 result = mix(armor_tint(c),clamp(dyed,0.,1.),green);
@@ -932,7 +1006,9 @@ void fragment() {
 		c = mix(cloak_color,vec3(.99,.73,.36),gold);
 	} else if ((part == 3 || part == 4) && !FRONT_FACING && x > .05 && y < .64) {
 		// The inside of the shells, seen through the armhole of a swinging arm.
-		c = lining;
+		// The collar around the neck is in sight from above: show its own metal in shade there.
+		float collar = part == 3 ? smoothstep(.565,.60,y) : 0.;
+		c = mix(lining,armor_tint(c)*.55,collar);
 	} else if (part == 8) {
 		c = suit_tint(c,rest)*(FRONT_FACING ? 1. : .55);
 	} else if (part >= 3 && part <= 6) {
@@ -1113,7 +1189,10 @@ void fragment() {
 	if (field_toon) {
 		// Keep the painted eyes and mouth clear. A broad cheek shadow replaces
 		// the small light patches that the nose and eyelids would cast.
-		bool face_area = part == 0 && y > .672;
+		// The chin of the female base reaches below the painted face: shade it and the neck as
+		// skin too, down to the clothes, or the cool armour shadows cut a grey band under the jaw.
+		float skin_area = part == 0 ? smoothstep(.60, .637, y) : 0.0;
+		if (outfit > 0 && outfit < 3) skin_area *= step(.637, y);
 		vec3 n = normalize(NORMAL);
 		float facing = dot(n, normalize(vec3(-.4, .7, .6)));
 		float rim = abs(dot(n, VIEW));
@@ -1122,19 +1201,25 @@ void fragment() {
 		float width = clamp(fwidth(rim), .08, .18);
 		float ink = 1.0 - smoothstep(.19 - width, .19 + width, rim);
 		vec3 painted = c;
-		if (face_area) {
-			float shadow = smoothstep(.105, .123, rest.x) + 1.0 - smoothstep(.674, .696, y);
-			painted *= mix(vec3(1.04, 1.01, .99), vec3(.84, .73, .76), min(shadow, 1.0));
-			ink *= smoothstep(.09, .14, x) + (1.0 - smoothstep(.68, .71, y));
-		} else {
+		float line = ink;
+		if (skin_area < 1.0) {
 			// Cool cel shadows and dark seams on the shaded side of colour boundaries.
 			float light_band = smoothstep(.12, .16, facing);
 			vec3 shade = mix(vec3(.64, .67, .79), vec3(1.0), light_band);
 			painted = mix(vec3(luma), c, 1.14) * shade;
 			painted += vec3(.055, .055, .075) * smoothstep(.81, .85, facing);
 			float seam = 0.65 * smoothstep(.10, .30, edge) * (1.0 - smoothstep(.42, .78, luma));
-			ink = max(ink, seam);
+			line = max(ink, seam);
 		}
+		if (skin_area > 0.0) {
+			// The neck takes the same soft warm shadow as the underside of the jaw.
+			float shadow = smoothstep(.105, .123, rest.x) + 1.0 - smoothstep(.650, .690, y);
+			vec3 warm = c * mix(vec3(1.04, 1.01, .99), vec3(.90, .80, .79), min(shadow, 1.0));
+			painted = mix(painted, warm, skin_area);
+			// Only the sides of the head are outlined; ink under the jaw reads as a smudge.
+			line = mix(line, ink * smoothstep(.09, .14, x) * smoothstep(.672, .70, y), skin_area);
+		}
+		ink = line;
 		painted = mix(painted, painted * .14 + vec3(.012, .008, .021), clamp(ink, 0.0, 1.0));
 		painted = clamp(painted, vec3(0.0), vec3(1.0));
 		EMISSION = (OUTPUT_IS_SRGB ? painted : pow(painted, vec3(2.2))) * night_tint;

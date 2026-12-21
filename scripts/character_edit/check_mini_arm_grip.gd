@@ -91,14 +91,15 @@ func _check_mesh(editor: MiniEditor) -> void:
 	mask.code = editor.SHADER.code.get_slice("void fragment()",0) + """
 void fragment() {
 	float d = (-rest.x-.111-rest.y+.60)*.70710678;
-	if (rest.x > -.24 || rest.y < .34 || d < .205) discard;
+	// The scaling ends at .200. Stay clear of the faces that cross that line.
+	if (rest.x > -.24 || rest.y < .34 || d < .210) discard;
 	ALBEDO = vec3(1.);
 }
 """
 	editor._change("weapon", editor.Reference.WARDROBE.weapon.keys().find("sword_only"))
-	for outfit: int in [0, 4, 5]:
+	for outfit: int in [0, 4, 5, 6]:
 		editor._change("outfit", outfit)
-		var source: MeshInstance3D = editor.models[0] if outfit == 0 else (editor.suit[0] if outfit == 4 else editor.fur_armor[0])
+		var source: MeshInstance3D = {0: editor.models, 4: editor.suit, 5: editor.fur_armor, 6: editor.dark_armor}[outfit][0]
 		var mat := source.material_override as ShaderMaterial
 		var measured := ShaderMaterial.new()
 		measured.shader = mask

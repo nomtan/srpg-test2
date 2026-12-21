@@ -8,6 +8,7 @@ extends Node
 
 const Hud = preload("res://scripts/ui/srpg_hud.gd")
 const DamageNumber = preload("res://scripts/effect/damage_number_3d.gd")
+const SavedCharacter = preload("res://scripts/character_edit/saved_character.gd")
 const TURN_LIMIT := 12
 ## Seconds per tactical cell walked.
 const STEP_TIME := 0.4
@@ -562,14 +563,17 @@ func _face(unit: Unit, toward: Vector3) -> void:
 	to.y = 0.0
 	if to.is_zero_approx(): return
 	if unit.body == world.player:
-		var offset := _front(unit).signed_angle_to(world.player.world_facing, Vector3.UP)
+		# world_facing is where the explorer turns its model's +X; read off the model itself, which
+		# only follows world_facing on the next frame.
+		var offset := _front(unit).signed_angle_to(unit.visual.global_basis.x, Vector3.UP)
 		world.player.world_facing = to.normalized().rotated(Vector3.UP, offset)
 	else: unit.body.rotation.y = atan2(to.x, to.z)
 
-## Where `unit`'s model faces on the ground: every model looks along its Model node's +Z.
+## Where `unit`'s model faces on the ground: every model looks along its Model node's +Z (an edit
+## screen's character along its inner model's).
 func _front(unit: Unit) -> Vector3:
 	var model := marker_model_of(unit)
-	var inner := model.get_node_or_null("Model") as Node3D
+	var inner: Node3D = model.model if model is SavedCharacter else model.get_node_or_null("Model") as Node3D
 	var front := (inner if inner else model).global_basis.z
 	front.y = 0.0
 	return front.normalized() if not front.is_zero_approx() else Vector3.BACK
@@ -612,7 +616,6 @@ func _clip_length(unit: Unit, clip: String) -> float:
 func _strike(attacker: Unit, target: Unit, use_skill: bool) -> void:
 	follow = attacker.body
 	_face(attacker, target.body.position)
-	if target.body != world.player: _face(target, attacker.body.position)
 	if use_skill: attacker.mp -= SKILL_COST
 	var amount := _damage(attacker, target, use_skill)
 	if attacker.body == world.player:
@@ -630,7 +633,7 @@ func _strike(attacker: Unit, target: Unit, use_skill: bool) -> void:
 		player.attack_impact.disconnect(on_impact)
 		if not started: await _wait(0.3)
 		if ended: return
-		_hit(target, amount)
+		_hit(attacker, target, amount)
 		if impact[0] != "":
 			var struck: Array[Node3D] = [target.body]
 			world._show_hits(struck, impact[0])
@@ -646,7 +649,7 @@ func _strike(attacker: Unit, target: Unit, use_skill: bool) -> void:
 		var length := _clip_length(attacker, clip)
 		await _wait(length * 0.45)
 		if ended: return
-		_hit(target, amount)
+		_hit(attacker, target, amount)
 		await _wait(length * 0.55)
 		if ended: return
 		if attacker.alive(): attacker.visual.play_animation("idle")
@@ -657,7 +660,9 @@ func _damage(attacker: Unit, target: Unit, use_skill: bool) -> int:
 	var base := maxf(1.0, attacker.power - target.defense * 0.5) * (SKILL_POWER if use_skill else 1.0)
 	return maxi(1, roundi(base * randf_range(0.9, 1.1)))
 
-func _hit(target: Unit, amount: int) -> void:
+## The blow lands: `target` turns to where it came from and reacts.
+func _hit(attacker: Unit, target: Unit, amount: int) -> void:
+	_face(target, attacker.body.position)
 	target.hp = maxi(0, target.hp - amount)
 	world._show_damage(target.visual, amount)
 	if target.enemy:

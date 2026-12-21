@@ -1,5 +1,8 @@
 extends "res://scripts/character_edit/mini_model.gd"
 
+const Horse := preload("res://scripts/character_edit/preview_horse.gd")
+var horse: Horse
+var mounted := false
 var camera := Camera3D.new()
 var fields := {}
 var column: VBoxContainer
@@ -39,6 +42,24 @@ func _ready() -> void:
 	_layout()
 
 func _change(key: String, value: Variant) -> void:
+	if key == "mount":
+		mounted = value == 1
+		if mounted and horse == null:
+			horse = Horse.new()
+			pivot.add_child(horse)
+			horse.material.set_shader_parameter("tint", fields.horse_color.color)
+		if horse: horse.visible = mounted
+		pivot.position.y = 0.0
+		gesture_menu.disabled = mounted
+		if mounted and gesture != "":
+			gesture_menu.select(0)
+			_set_gesture("")
+		else:
+			_change("weapon", weapon_index)
+		return
+	if key == "horse_color":
+		if horse: horse.material.set_shader_parameter("tint", value)
+		return
 	if key != "weapon":
 		super._change(key, value)
 		if key in ["arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
@@ -53,6 +74,13 @@ func _change(key: String, value: Variant) -> void:
 	if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
 	if sheathe_button.button_pressed:
 		id = "stowed_" + id
+	if mounted:
+		sheathe_button.hide()
+		combat.equip("")
+		for flag in ["rigged", "grip_right", "grip_left"]:
+			combat._uniform(flag, true)
+		_layout()
+		return
 	if gesture != "":
 		combat.equip("")
 		combat._uniform("rigged", true)
@@ -230,7 +258,7 @@ func _ui() -> void:
 	_color_reset()
 	_category("衣装")
 	_color("インナー","inner","544150")
-	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003"])
+	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003","鎧 0005"])
 	_color("服の色","cloth","456199")
 	_color("鎧・ベース","armor_base","f8e9dc")
 	_color("鎧・装飾","armor_trim","efb171")
@@ -247,6 +275,12 @@ func _ui() -> void:
 	column.add_child(sheathe_button)
 	actions.columns = 2
 	column.add_child(actions)
+	_category("馬")
+	_pick("騎乗","mount",["なし","馬 0001"])
+	_color("毛色","horse_color","ffffff")
+	_color_reset()
+	_label(column,"騎乗中は両手で手綱を持ちます。",14)
+	_label(column,"武器としぐさは降馬後に使えます。",14)
 	_category("保存・読み込み")
 	var library := preload("res://scripts/character_edit/character_library.gd").new()
 	column.add_child(library)
@@ -306,6 +340,9 @@ func _layout() -> void:
 	# A weapon reaches well past the body (the greatsword stands over the head): pull back and look a little higher.
 	var armed := 0. if combat.kind.is_empty() else 1.
 	var span := 1.15 + .9 * maxf(combat.reach - 1.15, 0.)
+	if mounted:
+		height += Horse.SIZE * 0.70 - combat.HIP.y * leg_ratio
+		span = 1.70
 	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
 	var focus := lerpf(height*(.5+.08*armed),height-.33+.155*(head_scale-1.),clampf(zoom-1.,0.,1.))
@@ -347,7 +384,7 @@ func apply_recipe(data: Dictionary) -> void:
 	sheathe_button.set_pressed_no_signal(data.sheathed)
 	for key in fields:
 		var field: Control = fields[key]
-		var value: Variant = data.settings[key]
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))
@@ -356,3 +393,22 @@ func apply_recipe(data: Dictionary) -> void:
 		elif field is ColorPickerButton:
 			field.color = Color.html(value)
 			_change(key, field.color)
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if not mounted: return
+	horse.advance(pace, delta)
+	pivot.position.y = Horse.SIZE * (0.70 + horse.bounce) - combat.HIP.y * leg_ratio
+	horse.position = Vector3(0, -pivot.position.y, -0.04)
+	var pose := combat._body({"pitch": 9.0 if pace == 3 else 5.0 if pace == 2 else 0.0})
+	for side: String in ["R", "L"]:
+		var x := combat._s(side)
+		var hip := combat._hip_rest(side)
+		pose["foot_" + side] = hip + Vector3(x*0.139, -0.182*leg_ratio, 0.012)
+		pose["knee_" + side] = Vector3(x*0.62, 0, 1)
+		pose["turn_" + side] = x*0.22
+		var grip := combat._shoulder(pose, side) + Vector3(-x*0.022, -0.103, 0.203)*combat.reach
+		combat._hold(pose, side, grip, Vector3.UP, Vector3(x*0.55,-1,0))
+	combat._apply(pose)
+	for side: String in ["R", "L"]:
+		horse.rein(combat._s(side), horse.to_local(combat.hands[side].global_position))

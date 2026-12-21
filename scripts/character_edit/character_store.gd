@@ -68,6 +68,10 @@ static func read(path: String) -> Dictionary:
 				if not Appearance.WARDROBE[key].has(item): return {}
 		"mini":
 			if not data.get("settings") is Dictionary: return {}
+			# Version 1 recipes saved before riding have neither field.
+			data.settings.merge({"mount": 0, "horse_color": "ffffff"})
+			if data.settings.mount not in [0, 1]: return {}
+			if not data.settings.horse_color is String or not Color.html_is_valid(data.settings.horse_color): return {}
 			var choices := Mini.asset_choices()
 			for key in choices:
 				var index: int = choices[key].find(data.settings.get(key))
