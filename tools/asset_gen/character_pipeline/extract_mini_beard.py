@@ -1,11 +1,29 @@
-"""Extract the connected beard from Tripo 0001 in mini head rest coordinates."""
+"""Extract the beards from the Tripo models in mini head rest coordinates.
+
+Usage: python extract_mini_beard.py [id ...]   (all of them by default)
+
+0001 is a bust with a head of its own size; it has its own cut and fit.
+The others are whole characters on nearly the same head as the base: the beard is the painted dark piece
+around the upper lip, cut along the edge of the paint, with one fit of the whole beard.
+"""
 import io
+import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from extract_mini_hair import accessor, adjacency, components, read_glb, write_glb
+from extract_mini_hair import accessor, adjacency, components, hair_share, read_glb, split, write_glb
+
+FOLDER = Path(__file__).resolve().parents[3] / "assets/characters/tripo/beard"
+# Scale, then offset, of the whole beard from its source head to the base heads.
+FITS = {
+    "0002": (1., (0., 0., .004)),  # handlebar moustache
+    "0003": (1.04, (0., -.028, -.009)),  # full beard
+    "0004": (1., (0., 0., 0.)),  # long hermit's beard
+}
+DARK = 135  # the brightest channel of the painted hair stays below this, that of the shaded skin above
+SPECK = 1e-3  # area of the pale patches closed inside a beard
 
 
 def jaw_distance(path, centre, rays):
@@ -86,16 +104,27 @@ def smooth_normals(points, faces):
     return result
 
 
-def main():
-    folder = Path(__file__).resolve().parents[3] / "assets/characters/tripo/beard/0001"
+def load(folder):
     doc, blob = read_glb(folder / "model.glb")
     primitive = doc["meshes"][0]["primitives"][0]
-    points, uv = (accessor(doc, blob, primitive["attributes"][key])
-                           for key in ("POSITION", "TEXCOORD_0"))
+    points, normals, uv = (accessor(doc, blob, primitive["attributes"][key])
+                           for key in ("POSITION", "NORMAL", "TEXCOORD_0"))
     faces = accessor(doc, blob, primitive["indices"]).reshape(-1, 3)
     view = doc["bufferViews"][doc["images"][0]["bufferView"]]
     start = view.get("byteOffset", 0)
     image = Image.open(io.BytesIO(blob[start:start + view["byteLength"]])).convert("RGB")
+    return points, normals, uv, faces, image
+
+
+def save(folder, points, normals, uv, faces, image):
+    atlas = io.BytesIO()
+    image.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+    image.save(atlas, "JPEG", quality=90)
+    write_glb(folder / "beard.glb", points, normals, uv, faces, atlas.getvalue())
+
+
+def extract_bust(folder):
+    points, _, uv, faces, image = load(folder)
 
     # Follow the dark paint from the moustache up to the sideburns.
     # A depth envelope behind the jaw excludes the shirt and neck.
@@ -112,13 +141,42 @@ def main():
     # One fit of the whole beard, matching the ears, nose and mouth of the source to the base heads.
     # The base heads are slightly wider: x keeps the sideburns and the cheek line above their skin.
     points = points * [.525, .47, .46] + [0, .48, .023]
-    points = seat_chin(points, beard, folder.parents[1] / "base")
+    points = seat_chin(points, beard, FOLDER.parent / "base")
     normals = smooth_normals(points, beard)
-    atlas = io.BytesIO()
-    image.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
-    image.save(atlas, "JPEG", quality=90)
-    write_glb(folder / "beard.glb", points, normals, uv, beard, atlas.getvalue())
+    save(folder, points, normals, uv, beard, image)
+
+
+def extract_painted(folder):
+    points, normals, uv, faces, image = load(folder)
+    # Dark and pale only, in colours that hair_share tells apart.
+    dark = np.asarray(image).max(2, keepdims=True) < DARK
+    paint = np.where(dark, np.uint8([255, 128, 0]), np.uint8([128, 128, 128]))
+    head = [((-.2, .5, -.1), (.2, .83, .25))]
+    limits = {"saturation": .5, "hue": .01, "painted": head}
+    # Split the faces that the edge of the paint crosses, so that the cut can follow it.
+    points, normals, uv, faces = split(points, normals, uv, faces.astype(int), paint, limits)
+    centre = points[faces].mean(1)
+    keep = (hair_share(uv[faces], paint, limits, centre) > .5) & (centre[:, 1] > .5)
+    labels, count = components(keep, adjacency(points, faces))
+    # The piece on the upper lip: the shirt, the lashes and the brows are others.
+    lip = keep & (abs(centre[:, 0]) < .03) & (abs(centre[:, 1] - .715) < .02) & (centre[:, 2] > .12)
+    beard = labels == np.bincount(labels[lip]).argmax()
+    # Close the pale specks inside it, such as highlights. The opening of the mouth is far larger.
+    rest, count = components(~beard, adjacency(points, faces))
+    a, b, c = points[faces].transpose(1, 0, 2)
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+    area = np.bincount(rest[~beard], area[~beard], count)
+    print("holes, mm2:", (np.sort(area)[::-1][1:9] * 1e6).round(1))
+    beard |= (area < SPECK)[rest] & ~beard
+    print(folder.name, beard.sum(), "triangles")
+    scale, offset = FITS[folder.name]
+    save(folder, points * scale + offset, normals, uv, faces[beard], image)
+
+
+def main(names):
+    for name in names or ["0001", *FITS]:
+        (extract_bust if name == "0001" else extract_painted)(FOLDER / name)
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

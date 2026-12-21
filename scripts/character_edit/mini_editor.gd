@@ -44,6 +44,10 @@ const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショート
 	"外ハネ": Vector3(.012,-.008,-.008), "姫カット": Vector3(.014,-.006,-.004), "ロングヘアー": Vector3(.005,-.006,-.010), "ドレッド": Vector3(.004,.012,.012)}
 # The ears of the female base are larger: the same reach would push them through the strands behind.
 const FEMALE_EAR_REACHES := {"外ハネ": Vector3(.004,0,-.006), "姫カット": Vector3(.006,-.004,-.004), "ロングヘアー": Vector3(.002,-.003,-.004), "ドレッド": Vector3(0,.012,.012)}
+# Modelled beards, picked after the painted ones.
+const BEARD_ROOT := "res://assets/characters/tripo/beard/"
+const PAINTED_BEARDS := ["なし","口髭","あご髭","フルビアード"]
+const BEARDS := {"立体髭 0001": "0001", "カイゼル髭": "0002", "フルベアード": "0003", "仙人ひげ２": "0004"}
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
 const ARMPIT_COLOR := Color("141416")
@@ -56,7 +60,7 @@ var pivot := Node3D.new()
 var camera := Camera3D.new()
 var models: Array[MeshInstance3D] = []
 var hairstyles: Array[MeshInstance3D] = []
-var beard_mesh: MeshInstance3D
+var beards: Array[MeshInstance3D] = []
 var scarf := MeshInstance3D.new()
 var armor: Array[MeshInstance3D] = []
 var suit: Array[MeshInstance3D] = []
@@ -107,12 +111,13 @@ func _ready() -> void:
 	light.rotation_degrees = Vector3(-35,-32,0)
 	light.light_energy = .75
 	var parts := ["male/model", "female/model"]
-	for file in parts + MINI_CUTS.keys() + ["beard"]:
+	for file in parts + MINI_CUTS.keys() + BEARDS.keys():
 		var fit: Array = MINI_CUTS.get(file, [])
 		var is_hair := not fit.is_empty()
+		var is_beard: bool = file in BEARDS
 		var path: String = BASE+file+".glb"
-		if file == "beard":
-			path = "res://assets/characters/tripo/beard/0001/beard.glb"
+		if is_beard:
+			path = BEARD_ROOT + BEARDS[file] + "/beard.glb"
 		elif is_hair:
 			path = HAIR_ROOT + fit[0] + ".glb"
 		var scene: Node
@@ -131,9 +136,9 @@ func _ready() -> void:
 		var item := MeshInstance3D.new()
 		item.mesh = mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
-		_attach(item,1 if is_hair or file == "beard" else 0,source.albedo_texture)
-		if file == "beard":
-			beard_mesh = item
+		_attach(item,1 if is_hair or is_beard else 0,source.albedo_texture)
+		if is_beard:
+			beards.append(item)
 			item.visible = false
 			item.material_override.set_shader_parameter("is_beard", true)
 		if is_hair:
@@ -386,10 +391,11 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 1
 			return
 		"beard":
-			beard_mesh.visible = value == 4
+			for i in beards.size():
+				beards[i].visible = value == PAINTED_BEARDS.size() + i
 			for mat in materials:
 				mat.set_shader_parameter("style", maxi(0, value - 1))
-			value = value > 0 and value < 4
+			value = value > 0 and value < PAINTED_BEARDS.size()
 		"gradient_on","two_tone":
 			value = value == 1
 	if value is Color:
@@ -546,7 +552,7 @@ func _ui() -> void:
 	_color_reset()
 	_category("ヘア")
 	_pick("髪型","cut",MINI_CUTS.keys() + ["なし"])
-	_pick("髭","beard",["なし","口髭","あご髭","フルビアード","立体髭 0001"])
+	_pick("髭","beard",PAINTED_BEARDS + BEARDS.keys())
 	_color("髪の色","hair","e18a50")
 	_pick("染め方","gradient_on",["単色","グラデーション"])
 	_color("毛先の色","tips","783a50")
