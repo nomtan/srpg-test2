@@ -1,0 +1,180 @@
+extends SceneTree
+## The staff's spells (scripts/magic): cast out in the field from the staff in hand, through the SRPG battle's 魔法
+## list, and granted to staff bearers in the tactics battle's SkillDatabase.
+## godot --headless --fixed-fps 60 --path . --script scripts/world_jrpg/verify_magic.gd
+## Rendered frames: drop --headless and append -- --capture-dir=<dir>.
+const SAMPLE = preload("res://samples/JRPGWorldSample2.tscn")
+const SpellBook = preload("res://scripts/magic/spell_book.gd")
+const MagicFx = preload("res://scripts/magic/magic_fx.gd")
+const StaffProp = preload("res://scripts/character_edit/fantasy_prop.gd")
+var failed := false
+var capture_dir := ""
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failed = true
+		push_error(message)
+	else:
+		print("PASS: ", message)
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func shot(name: String) -> void:
+	if capture_dir.is_empty(): return
+	await RenderingServer.frame_post_draw
+	root.get_viewport().get_texture().get_image().save_png(capture_dir.path_join("magic_%s.png" % name))
+
+func wait_until(done: Callable, seconds := 20.0) -> bool:
+	var waited := 0.0
+	while not done.call() and waited < seconds:
+		await process_frame
+		waited += 1.0 / 60.0
+	return done.call()
+
+func effects(world: Node) -> Array:
+	return world.get_children().filter(func(node: Node) -> bool: return node.get_script() == MagicFx)
+
+func key(code: Key) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	return event
+
+func run() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture-dir="): capture_dir = arg.get_slice("=", 1)
+	check(SpellBook.SPELLS.size() == 12, "Twelve spells")
+	_check_tactics()
+	var world := SAMPLE.instantiate()
+	var lineup: Array[PackedScene] = []
+	for kind in ["goblin", "wolf", "skeleton"]: lineup.append(load("res://scenes/characters/enemies/%s.tscn" % kind))
+	world.field_enemies = lineup
+	world.place_sparring_partner = true
+	world.player_model = load("res://scenes/characters/tripo_roster/charcter003.tscn")
+	root.add_child(world)
+	await create_timer(1.0).timeout
+	var player: Node3D = world.player
+
+	# The field: magic comes and goes with the staff.
+	world._on_weapon_selected("sword_shield")
+	check(not player.has_magic() and not world.spell_panel.visible and not player.cast("fireball"), "No magic with a sword in hand")
+	world._on_weapon_selected("staff")
+	check(player.has_magic() and world.spell_panel.visible, "The staff brings the spell panel")
+	world._choose_spell(0)
+	world._unhandled_input(key(KEY_O))
+	check(world.spell_index == 1, "O chooses the next spell")
+	world._unhandled_input(key(KEY_U))
+	check(world.spell_index == 0, "U chooses the one before")
+	var target: Node3D = world.enemies[0]
+	for index in SpellBook.SPELLS.size():
+		var spell: Dictionary = SpellBook.SPELLS[index]
+		await wait_until(func() -> bool: return target.can_take_hit() and effects(world).is_empty())
+		target.hp = target.max_hp
+		var away: Vector3 = (world.sparring_partner.position - target.position) * Vector3(1, 0, 1)
+		player.position = target.position - away.normalized() * 4.0
+		player.position.y = world._surface(player.position.x, player.position.z) + 0.05
+		player.world_facing = away.normalized()
+		await process_frame
+		var struck := [0]
+		var count := func(node: Node) -> void:
+			if node.name.begins_with("DamageNumber"): struck[0] += 1
+		world.child_entered_tree.connect(count)
+		var released := [""]
+		var on_release := func(id: String) -> void: released[0] = id
+		player.spell_released.connect(on_release)
+		world._choose_spell(index)
+		world._unhandled_input(key(KEY_I))
+		check(player.attacking and player.casting == spell.id, "%s: the explorer casts" % spell.name)
+		check(player._staff_prop().accent == SpellBook.glow(spell), "%s: the staff takes its color" % spell.name)
+		await wait_until(func() -> bool: return released[0] != "", 3.0)
+		var fx: Node = effects(world).back()
+		check(released[0] == spell.id and not fx.has_landed, "%s leaves the staff" % spell.name)
+		await wait_until(func() -> bool: return fx.has_landed, 3.0)
+		await process_frame
+		check(struck[0] > 0, "%s lands on %d target(s)" % [spell.name, struck[0]])
+		await create_timer(0.12).timeout
+		await shot("field_" + spell.id)
+		check(await wait_until(func() -> bool: return not player.attacking and effects(world).is_empty(), 5.0), "%s clears away" % spell.name)
+		check(player.casting == "" and player._staff_prop().accent == StaffProp.GEMS.staff, "%s: the staff is itself again" % spell.name)
+		player.spell_released.disconnect(on_release)
+		world.child_entered_tree.disconnect(count)
+
+	await _check_battle(world)
+	print("MAGIC: ", "FAILED" if failed else "PASSED")
+	quit(1 if failed else 0)
+
+func _check_battle(world: Node3D) -> void:
+	world._set_srpg_mode(true)
+	var battle: Node = world.srpg_battle
+	check(await wait_until(func() -> bool: return battle.state == "menu"), "The battle opens")
+	var hero = battle.active
+	check(hero.spells.size() == 12 and battle.hud.menu_rows[2].text.contains("魔法"), "スキル is 魔法 with the staff")
+	var foe = battle.units.filter(func(unit) -> bool: return unit.enemy)[0]
+	foe.max_hp = 9999
+	foe.hp = 9999
+	for index in SpellBook.SPELLS.size():
+		var spell: Dictionary = SpellBook.SPELLS[index]
+		var heals := SpellBook.heals(spell)
+		hero.acted = false
+		hero.moved = false
+		hero.done = false
+		hero.mp = hero.max_mp
+		hero.hp = 50
+		hero.corner = battle._free_cell_near(foe.corner + Vector2i(-3, 0), hero)
+		battle._place(hero)
+		battle._select(hero)
+		battle.command = battle.SKILL
+		battle._decide()
+		check(battle.state == "spells" and battle.hud.menu_rows.size() == 12, "%s: the 魔法 list opens" % spell.name)
+		battle.spell_index = index
+		battle.hud.highlight_command(index)
+		battle._paint()
+		if index == 1:
+			await create_timer(0.6).timeout
+			await shot("srpg_list")
+		battle._decide()
+		check(battle.state == "attack" and battle.cursor == (hero.corner if heals else foe.corner), "%s: the cursor starts on its target" % spell.name)
+		if index == 1:
+			await create_timer(0.8).timeout
+			await shot("srpg_aim")
+		var foe_hp: int = foe.hp
+		battle._decide()
+		check(hero.mp == hero.max_mp - spell.mp, "%s costs MP %d" % [spell.name, spell.mp])
+		await wait_until(func() -> bool: return hero.hp > 50 or foe.hp < foe_hp, 6.0)
+		await create_timer(0.15).timeout
+		await shot("srpg_" + spell.id)
+		check(hero.hp > 50 if heals else foe.hp < foe_hp, "%s %s" % [spell.name, "restores %d HP" % (hero.hp - 50) if heals else "deals %d" % (foe_hp - foe.hp)])
+		check(await wait_until(func() -> bool: return battle.state == "menu", 6.0) and hero.acted, "%s uses up the action" % spell.name)
+	# Out of MP: nothing to cast.
+	hero.acted = false
+	hero.mp = 5
+	battle._select(hero)
+	check(not battle._enabled(battle.SKILL), "魔法 is closed without the MP")
+	hero.mp = 6
+	battle.spell_index = 1
+	battle._open_spells()
+	check(hero.spells[battle.spell_index].mp <= 6, "Spells beyond the MP left are skipped")
+	battle._cancel()
+	check(battle.state == "menu", "Cancel goes back to the commands")
+	world._set_srpg_mode(false)
+
+func _check_tactics() -> void:
+	var skills := SkillDatabase.new()
+	var equipment := EquipmentDatabase.new()
+	root.add_child(skills)
+	root.add_child(equipment)
+	skills.equipment_database = equipment
+	var unit := BattleUnit.new()
+	unit.equipped_weapon_id = "wooden_staff"
+	check(skills.get_skills_for_unit(unit).size() == 12, "Tactics battle: a staff grants the spells")
+	unit.equipped_weapon_id = "iron_sword"
+	check(skills.get_skills_for_unit(unit).is_empty(), "Tactics battle: a sword does not")
+	for spell in SpellBook.SPELLS:
+		var record: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/admin/skills/%s.json" % spell.id))
+		var skill := skills.get_skill(spell.id)
+		check(record.name == skill.skill_name and int(record.power) == skill.power and int(record.apCost) == skill.ap_cost and int(record.maxRange) == skill.max_range and int(record.areaRadius) == skill.area_radius,
+			"%s matches the admin master data" % spell.name)
+	unit.free()
+	skills.free()
+	equipment.free()

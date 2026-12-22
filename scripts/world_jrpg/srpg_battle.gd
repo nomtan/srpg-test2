@@ -1,7 +1,8 @@
 extends Node
 ## SRPG battle on the open field (SRPG mode, F4): the explorer and the sparring partner against the
 ## field enemies, on the world's tactical cells. Player turn: each ally picks commands from the
-## menu (移動 / 攻撃 / スキル / アイテム / 待機), moving once and acting once; enemy turn: each
+## menu (移動 / 攻撃 / スキル / アイテム / 待機), moving once and acting once; with a staff in hand スキル is 魔法,
+## a list of the SpellBook's spells aimed at a cell within their range (blue) and striking those in red. Enemy turn: each
 ## enemy walks toward the nearest ally and strikes when it ends beside one. Every unit's portrait
 ## is shot from the field at the start. Stats are placeholders until units carry real data.
 ## Leaving SRPG mode (finish) puts every unit back as it stood before the battle.
@@ -9,6 +10,8 @@ extends Node
 const Hud = preload("res://scripts/ui/srpg_hud.gd")
 const DamageNumber = preload("res://scripts/effect/damage_number_3d.gd")
 const SavedCharacter = preload("res://scripts/character_edit/saved_character.gd")
+const SpellBook = preload("res://scripts/magic/spell_book.gd")
+const MagicFx = preload("res://scripts/magic/magic_fx.gd")
 const TURN_LIMIT := 12
 ## Seconds per tactical cell walked.
 const STEP_TIME := 0.4
@@ -21,6 +24,8 @@ const BOW_RANGE := 4
 ## Placeholder stats: [job, level, hp, mp, power, defense, move, jump (m)].
 const EXPLORER_STATS := ["剣士 / 戦士", 12, 280, 48, 64, 18, 4, 2]
 const ARCHER_JOB := "弓使い / 狩人"
+const MAGE_JOB := "魔法使い / 術士"
+const MAGE_MP := 90
 const PARTNER_STATS := ["見習い / 戦士", 10, 220, 30, 52, 14, 4, 2]
 const ENEMY_STATS := {
 	"goblin": ["戦士 / ゴブリン", 8, 120, 12, 46, 10, 3, 1],
@@ -57,6 +62,8 @@ class Unit:
 	var jump := 2
 	var reach := 1
 	var element := "無"
+	## SpellBook entries it can cast.
+	var spells: Array = []
 	var enemy := false
 	var corner := Vector2i.ZERO
 	var size := 1
@@ -73,7 +80,7 @@ var world: Node3D
 var hud: Hud
 var units: Array[Unit] = []
 var active: Unit
-## intro (shooting portraits), menu, move, attack, free (cursor roams), busy, enemy, over.
+## intro (shooting portraits), menu, spells (the 魔法 list), move, attack, free (cursor roams), busy, enemy, over.
 var state := "intro"
 var turn := 1
 var enemy_phase := false
@@ -83,6 +90,9 @@ var cursor := NOWHERE
 var reach := {}
 ## Attack (or skill) chosen in the menu.
 var skill := false
+## The spell being aimed ({} for a blow) and the row lit in the 魔法 list.
+var spell := {}
+var spell_index := 0
 var danger := false
 ## Where the active ally stood before moving, for taking the move back.
 var move_from := NOWHERE
@@ -107,8 +117,13 @@ func begin(field: Node3D) -> void:
 	var stats := EXPLORER_STATS.duplicate()
 	var ranged: bool = player.sword_combat != null and player.sword_combat.is_ranged()
 	if ranged: stats[0] = ARCHER_JOB
+	var mage: bool = player.has_magic()
+	if mage:
+		stats[0] = MAGE_JOB
+		stats[3] = MAGE_MP
 	var hero := _add_unit(player, player.model, player.model.display_name, stats, false, 1)
 	hero.reach = BOW_RANGE if ranged else 1
+	if mage: hero.spells = SpellBook.SPELLS
 	var partner: Node3D = world.sparring_partner
 	if partner:
 		_add_unit(partner, partner, partner.display_name, PARTNER_STATS, false, 1)
@@ -273,6 +288,50 @@ func _attack_cells(unit: Unit, corner: Vector2i) -> Dictionary:
 			if steps >= 1 and steps <= unit.reach: cells[cell] = true
 	return cells
 
+## The cells `cast` can be aimed at from where `unit` stands; its own only for healing.
+func _spell_cells(unit: Unit, cast: Dictionary) -> Dictionary:
+	var cells := {}
+	for z in range(-cast.range, cast.range + 1):
+		for x in range(-cast.range, cast.range + 1):
+			var steps := absi(x) + absi(z)
+			if steps <= cast.range and (steps > 0 or SpellBook.heals(cast)): cells[unit.corner + Vector2i(x, z)] = true
+	return cells
+
+## The cells `cast` strikes when aimed at `cell`.
+func _spell_area(cast: Dictionary, cell: Vector2i) -> Dictionary:
+	var cells := {}
+	for z in range(-cast.radius, cast.radius + 1):
+		for x in range(-cast.radius, cast.radius + 1):
+			if absi(x) + absi(z) <= cast.radius: cells[cell + Vector2i(x, z)] = true
+	return cells
+
+## Whom `cast` would strike (foes) or heal (friends) aimed at `cell`.
+func _spell_targets(unit: Unit, cast: Dictionary, cell: Vector2i) -> Array[Unit]:
+	var found: Array[Unit] = []
+	for other in units:
+		if other.alive() and (other.enemy == unit.enemy) == SpellBook.heals(cast) and _distance(cell, 1, other.corner, other.size) <= cast.radius:
+			found.append(other)
+	return found
+
+## Whether aiming `cast` at `cell` would do anything: a foe to strike, or a friend with HP to restore.
+func _spell_works(unit: Unit, cast: Dictionary, cell: Vector2i) -> bool:
+	if not _spell_cells(unit, cast).has(cell): return false
+	return _spell_targets(unit, cast, cell).any(func(other: Unit) -> bool: return other.enemy != unit.enemy or other.hp < other.max_hp)
+
+## Where the cursor starts for `cast`: the most hurt friend, or the nearest foe, in range.
+func _spell_start(unit: Unit, cast: Dictionary) -> Vector2i:
+	var best := unit.corner
+	var best_score := INF
+	for cell: Vector2i in _spell_cells(unit, cast):
+		var other := _occupant(cell)
+		if other == null or (other.enemy == unit.enemy) != SpellBook.heals(cast): continue
+		var steps := _distance(unit.corner, unit.size, cell, 1)
+		var score := float(other.hp) / other.max_hp * 100.0 + steps * 0.01 if SpellBook.heals(cast) else float(steps)
+		if score < best_score:
+			best_score = score
+			best = cell
+	return best
+
 ## Foes of `unit` within its reach from where it stands.
 func _targets(unit: Unit) -> Array[Unit]:
 	var found: Array[Unit] = []
@@ -316,17 +375,23 @@ func _paint() -> void:
 	match state:
 		"menu":
 			if command == MOVE and not active.moved: move = _move_cells(active, _reachable(active))
+			elif command == SKILL and not active.spells.is_empty(): pass
 			elif (command == ATTACK or command == SKILL) and not active.acted: attack = _attack_cells(active, active.corner)
 		"move":
 			move = _move_cells(active, reach)
 		"attack":
-			attack = _attack_cells(active, active.corner)
+			if spell.is_empty(): attack = _attack_cells(active, active.corner)
+			else:
+				move = _spell_cells(active, spell)
+				attack = _spell_area(spell, cursor) if move.has(cursor) else {}
+		"spells":
+			move = _spell_cells(active, active.spells[spell_index])
 	if danger and not enemy_phase:
 		attack = attack.duplicate()
 		attack.merge(_danger_cells())
 	var center := cursor if state == "free" else active.corner
 	world.paint_grid(center, active.corner, move, attack)
-	world.set_grid_cursor(cursor if state in ["menu", "move", "attack", "free"] else NOWHERE)
+	world.set_grid_cursor(cursor if state in ["menu", "spells", "move", "attack", "free"] else NOWHERE)
 
 
 # --- Player turn ----------------------------------------------------------------
@@ -356,18 +421,20 @@ func _enabled(index: int) -> bool:
 	match index:
 		MOVE: return not active.moved
 		ATTACK: return not active.acted
-		SKILL: return not active.acted and active.mp >= SKILL_COST
+		SKILL: return not active.acted and active.mp >= (SKILL_COST if active.spells.is_empty() else SpellBook.cheapest())
 		ITEM: return not active.acted and potions > 0 and active.hp < active.max_hp
 	return true
 
 func _open_menu() -> void:
 	state = "menu"
+	spell = {}
 	cursor = active.corner
 	focus_target = active.body.position + Vector3.UP
 	if not _enabled(command): command = WAIT
 	var items := []
 	for index in COMMANDS.size():
 		var label: String = COMMANDS[index][0]
+		if index == SKILL and not active.spells.is_empty(): label = "魔法"
 		if index == ITEM: label += "  ×%d" % potions
 		items.append({"label": label, "icon": COMMANDS[index][1], "enabled": _enabled(index)})
 	hud.set_commands(items)
@@ -375,6 +442,28 @@ func _open_menu() -> void:
 	_place_menu()
 	_paint()
 	_refresh_hud()
+
+## The 魔法 list: every spell with its MP cost, those beyond the unit's MP grayed out.
+func _open_spells() -> void:
+	state = "spells"
+	spell = {}
+	cursor = active.corner
+	focus_target = active.body.position + Vector3.UP
+	if active.mp < active.spells[spell_index].mp: spell_index = _next_spell(1)
+	hud.set_commands(active.spells.map(func(entry: Dictionary) -> Dictionary:
+		return {"label": "%s  MP%d" % [entry.name, entry.mp], "icon": SpellBook.glyph(entry), "color": SpellBook.glow(entry), "enabled": active.mp >= entry.mp}), "魔法")
+	hud.highlight_command(spell_index)
+	_place_menu()
+	_paint()
+	_refresh_hud()
+
+## The next spell down (1) or up (-1) the list that the unit has the MP for.
+func _next_spell(step: int) -> int:
+	var index := spell_index
+	for i in active.spells.size():
+		index = posmod(index + step, active.spells.size())
+		if active.mp >= active.spells[index].mp: break
+	return index
 
 func _place_menu() -> void:
 	var camera: Camera3D = world.camera
@@ -393,6 +482,9 @@ func _decide() -> void:
 					hud.hide_menu()
 					_paint()
 				ATTACK, SKILL:
+					if command == SKILL and not active.spells.is_empty():
+						_open_spells()
+						return
 					state = "attack"
 					skill = command == SKILL
 					var foes := _targets(active)
@@ -402,10 +494,19 @@ func _decide() -> void:
 					_refresh_hud()
 				ITEM: _use_potion()
 				WAIT: _end_unit()
+		"spells":
+			if active.mp < active.spells[spell_index].mp: return
+			spell = active.spells[spell_index]
+			state = "attack"
+			hud.hide_menu()
+			_set_cursor(_spell_start(active, spell), true)
 		"move":
 			if not reach.has(cursor) or (cursor != active.corner and not _free_for(active, cursor)): return
 			_move_active(cursor)
 		"attack":
+			if not spell.is_empty():
+				if _spell_works(active, spell, cursor): _cast_active(cursor)
+				return
 			var target := _occupant(cursor, active)
 			if target == null or target.enemy == active.enemy or not (target in _targets(active)): return
 			_attack_active(target)
@@ -415,7 +516,9 @@ func _decide() -> void:
 
 func _cancel() -> void:
 	match state:
-		"move", "attack":
+		"attack" when not spell.is_empty():
+			_open_spells()
+		"move", "attack", "spells":
 			_open_menu()
 		"menu":
 			if active.moved and not active.acted:
@@ -451,6 +554,19 @@ func _attack_active(target: Unit) -> void:
 	world.paint_grid(active.corner, active.corner, {}, {})
 	await _strike(active, target, skill)
 	if ended: return
+	_finish_action()
+
+func _cast_active(cell: Vector2i) -> void:
+	state = "busy"
+	world.set_grid_cursor(NOWHERE)
+	world.paint_grid(active.corner, active.corner, {}, {})
+	await _cast(active, spell, cell)
+	if ended: return
+	spell = {}
+	_finish_action()
+
+## After an attack or a spell: the unit moves on to its move, or is done.
+func _finish_action() -> void:
 	active.acted = true
 	if _check_end(): return
 	if active.moved: _end_unit()
@@ -463,13 +579,7 @@ func _use_potion() -> void:
 	hud.hide_menu()
 	potions -= 1
 	var healed := mini(POTION_HEAL, active.max_hp - active.hp)
-	active.hp += healed
-	var number := DamageNumber.new()
-	number.name = "HealNumber"
-	world.add_child(number)
-	number.play(healed, active.body.position + Vector3.UP * 1.8)
-	number.modulate = Color(0.55, 1.0, 0.6)
-	_refresh_hud()
+	_heal(active, healed)
 	await _wait(0.8)
 	if ended: return
 	active.acted = true
@@ -656,6 +766,59 @@ func _strike(attacker: Unit, target: Unit, use_skill: bool) -> void:
 	await _wait(0.35)
 	follow = null
 
+func _heal(unit: Unit, amount: int) -> void:
+	unit.hp = mini(unit.max_hp, unit.hp + amount)
+	var number := DamageNumber.new()
+	number.name = "HealNumber"
+	world.add_child(number)
+	number.play(amount, unit.body.position + Vector3.UP * 1.8)
+	number.modulate = Color(0.55, 1.0, 0.6)
+	_refresh_hud()
+
+## One spell of the explorer's aimed at `cell`: the cast, the spell on its way with the camera on where it falls,
+## and everyone it reaches struck (or healed) as it lands.
+func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
+	follow = caster.body
+	var at := _block_center(cell, 1)
+	var targets := _spell_targets(caster, cast, cell)
+	# A single spell goes for the middle of whoever stands there, however big.
+	if cast.radius == 0: at = targets[0].body.position
+	if cell != caster.corner: _face(caster, at)
+	caster.mp -= cast.mp
+	_refresh_hud()
+	var player: Node3D = world.player
+	var released := [false]
+	var on_release := func(_id: String) -> void: released[0] = true
+	player.spell_released.connect(on_release)
+	var waited := 0.0
+	if player.cast(cast.id):
+		while not released[0] and player.attacking and waited < 2.5:
+			await get_tree().process_frame
+			if ended: break
+			waited += get_process_delta_time()
+	player.spell_released.disconnect(on_release)
+	if ended: return
+	follow = null
+	focus_target = at + Vector3.UP
+	var fx = MagicFx.cast(world, cast, player.staff_tip(), at, (cast.radius + 0.5) * _span(), world._surface)
+	waited = 0.0
+	while is_instance_valid(fx) and not fx.has_landed and waited < 3.0:
+		await get_tree().process_frame
+		if ended: return
+		waited += get_process_delta_time()
+	for target in targets:
+		if SpellBook.heals(cast): _heal(target, mini(int(cast.power), target.max_hp - target.hp))
+		else: _hit(caster, target, _spell_damage(caster, target, cast))
+	# The worst of the effect plays out before the next command.
+	await _wait(1.1)
+	waited = 0.0
+	while not ended and player.attacking and waited < 2.5:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+
+func _spell_damage(caster: Unit, target: Unit, cast: Dictionary) -> int:
+	return maxi(1, roundi(maxf(1.0, caster.power - target.defense * 0.5) * cast.power * randf_range(0.9, 1.1)))
+
 func _damage(attacker: Unit, target: Unit, use_skill: bool) -> int:
 	var base := maxf(1.0, attacker.power - target.defense * 0.5) * (SKILL_POWER if use_skill else 1.0)
 	return maxi(1, roundi(base * randf_range(0.9, 1.1)))
@@ -774,7 +937,7 @@ func _process(delta: float) -> void:
 		mouse_moved = false
 		var cell := _pick(mouse_at)
 		if cell != NOWHERE and cell != cursor: _set_cursor(cell, false)
-	if state == "menu": _place_menu()
+	if state in ["menu", "spells"]: _place_menu()
 
 func _turn_camera(steps: int) -> void:
 	world.turn_srpg_camera(steps * PI * 0.5)
@@ -785,6 +948,10 @@ func _on_angle_pressed(index: int) -> void:
 	if hud: hud.set_angle(world.srpg_quarter())
 
 func _on_command_pressed(index: int) -> void:
+	if state == "spells":
+		spell_index = index
+		_decide()
+		return
 	if state != "menu": return
 	command = index
 	_decide()
@@ -803,6 +970,11 @@ func _direction(step: Vector2i) -> void:
 			command = index
 			hud.highlight_command(command)
 			_paint()
+		"spells":
+			if step.y == 0: return
+			spell_index = _next_spell(step.y)
+			hud.highlight_command(spell_index)
+			_paint()
 		"move", "attack", "free":
 			var basis: Basis = world.camera.global_basis
 			var right := Vector2(basis.x.x, basis.x.z).normalized()
@@ -815,7 +987,7 @@ func _set_cursor(cell: Vector2i, steer_camera: bool) -> void:
 	# Mouse picks leave the camera be, or it would slide the ground under the pointer.
 	if steer_camera: focus_target = _block_center(cell, 1) + Vector3.UP
 	world.set_grid_cursor(cursor)
-	if state == "free": _paint()
+	if state == "free" or not spell.is_empty(): _paint()
 	_refresh_hud()
 
 ## The tactical cell under screen point `at`, marching the view ray down to the ground.

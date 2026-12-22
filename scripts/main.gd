@@ -1,5 +1,10 @@
 extends Node3D
 
+const SpellBook := preload("res://scripts/magic/spell_book.gd")
+const MagicFx := preload("res://scripts/magic/magic_fx.gd")
+## The spells are laid out for units 1.6 m tall on 2 m cells; these cells are 1 m.
+const SPELL_SIZE := 0.6
+
 @onready var grid: GridSystem = $GridSystem
 @onready var world_map: Node3D = $WorldMap
 @onready var unit_manager: UnitManager = $UnitManager
@@ -55,6 +60,8 @@ var original_facing: BattleUnit.FacingDirection = BattleUnit.FacingDirection.SOU
 var is_battle_finished := false
 var selected_attack_target: BattleUnit
 var selected_skill: SkillData
+## A spell is on its way: cancelling waits for it to land.
+var casting_spell := false
 var selected_skill_target := Vector2i.ZERO
 var pending_wait_action := false
 var pending_move_path: Array[Vector2i] = []
@@ -76,6 +83,7 @@ func _ready() -> void:
 	weapon_power_calculator.setup(status_calculator)
 	job_unlock_system.setup(job_database)
 	skill_database.configure_phase_11_5_scaling()
+	skill_database.equipment_database = equipment_database
 	for unit: BattleUnit in unit_manager.units:
 		if unit.team == "player": job_unlock_system.unlock_available_jobs(unit)
 		equipment_system.refresh_weapon_visual(unit)
@@ -259,6 +267,7 @@ func _confirm_skill_target(grid_pos: Vector2i) -> void:
 func _on_skill_confirmed() -> void:
 	skill_confirm.close()
 	await _play_pending_movement()
+	await _play_spell(unit_manager.selected_unit, selected_skill, selected_skill_target)
 	var result := skill_system.execute_skill(unit_manager.selected_unit, selected_skill, selected_skill_target)
 	var acting_unit := unit_manager.selected_unit
 	var total_exp := 0
@@ -278,6 +287,21 @@ func _on_skill_confirmed() -> void:
 	unit_manager.selected_unit.has_used_action = true
 	cursor.clear_reachable()
 	_after_primary_action("スキルを使用しました")
+
+## Shows a staff spell until it lands on `target_pos`; other skills have no effect of their own.
+func _play_spell(caster: BattleUnit, skill: SkillData, target_pos: Vector2i) -> void:
+	var spell := SpellBook.find(skill.skill_id)
+	if spell.is_empty(): return
+	casting_spell = true
+	var origin := Vector2i(caster.grid_x, caster.grid_z)
+	if target_pos != origin: caster.face_toward(target_pos)
+	const WIND_UP := 0.5
+	MagicFx.charge(self, spell, caster.global_position, WIND_UP, Callable(), SPELL_SIZE)
+	await get_tree().create_timer(WIND_UP).timeout
+	var tip := caster.global_position + Vector3.UP * 1.3 * SPELL_SIZE
+	var fx = MagicFx.cast(self, spell, tip, grid.grid_to_world(target_pos, 0.05), (skill.area_radius + 0.5) * GridSystem.CELL_SIZE, Callable(), SPELL_SIZE)
+	await fx.landed
+	casting_spell = false
 
 func _on_skill_confirm_cancelled() -> void:
 	skill_confirm.close()
@@ -400,6 +424,7 @@ func _finish_action() -> void:
 
 
 func _on_cancel() -> void:
+	if casting_spell: return
 	if cursor.current_mode == BattleCursor.CursorMode.ATTACK_TARGETING:
 		_return_to_action_menu()
 	elif cursor.current_mode == BattleCursor.CursorMode.MOVE_TARGETING:

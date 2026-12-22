@@ -93,6 +93,8 @@ uniform float biome_debug = 0.0;
 uniform float biome_uv_scale = 0.0025;
 uniform float biome_uv_offset = 0.0;
 uniform float biome_extent = 400.0;
+// 1 = the hills beyond the field are green highland; 0 = they carry on the biome at its edge.
+uniform float biome_outside = 1.0;
 // Battle-cell size (m) of the faint grid drawn over the biome debug view (CELL_SIZE).
 uniform float biome_cell = 1.5;
 // Battle-grid view (SRPG mode): grid_span m tactical cells inside 0..grid_extent, each outlined as
@@ -208,14 +210,21 @@ vec4 of_biome(vec2 p) {
     // Far hills: yellow-green highland with dark distant woods.
     float woods = smoothstep(0.45, 0.62, of_noise(p * 0.011 + 3.0));
     vec4 outside = vec4(mix(vec3(0.58, 0.68, 0.33), vec3(0.27, 0.45, 0.24), woods), 0.0);
-    return mix(inside, outside, smoothstep(0.0, 70.0, out_d));
+    return mix(inside, outside, smoothstep(0.0, 70.0, out_d) * biome_outside);
 }
 
 vec2 of_biome_surface(vec2 p) {
     if (biome_enabled < 0.5) return vec2(0.0);
     vec2 inside = texture(biome_surface_map, p * biome_uv_scale + biome_uv_offset).rg;
     float out_d = length(max(max(-p, p - vec2(biome_extent)), vec2(0.0)));
-    return mix(inside, vec2(0.3, 0.0), smoothstep(0.0, 70.0, out_d));
+    return mix(inside, vec2(0.3, 0.0), smoothstep(0.0, 70.0, out_d) * biome_outside);
+}
+
+// x = sand, y = blight: ground that replaces the turf (frontier biomes).
+vec2 of_biome_ground(vec2 p) {
+    if (biome_enabled < 0.5) return vec2(0.0);
+    vec2 g = texture(biome_surface_map, p * biome_uv_scale + biome_uv_offset).ba;
+    return vec2(g.x, 1.0 - g.y);
 }
 
 vec3 of_biome_debug(vec2 p) {

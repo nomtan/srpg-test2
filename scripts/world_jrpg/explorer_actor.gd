@@ -8,6 +8,10 @@ const GaitCycle = preload("res://scripts/world_jrpg/gait_cycle.gd")
 ## The edit screens' characters; their gaits and attacks are the edit's own (CharacterMotion).
 const SavedCharacter := preload("res://scripts/character_edit/saved_character.gd")
 const Motion := SavedCharacter.Motion
+## The staff's spells and their effects.
+const SpellBook := preload("res://scripts/magic/spell_book.gd")
+const MagicFx := preload("res://scripts/magic/magic_fx.gd")
+const StaffProp := preload("res://scripts/character_edit/fantasy_prop.gd")
 const WALK_CYCLE_SPEED := 3.8 # Keep in sync with World.WALK_SPEED so walking plays at native cadence.
 const RUN_CYCLE_SPEED := 12.8 # Full sprint uses 1.25x, avoiding frantic torso bob at 2x.
 # Still faster than a walk while slowing from a sprint: keep the run until then.
@@ -16,6 +20,8 @@ const GAIT_BLEND := 0.25
 const SIT_SWITCH_BLEND := 0.6
 ## The attack clip just reached its contact moment (the arrow's release for the bow).
 signal attack_impact(clip: String)
+## The staff's clip reached the moment its spell (a SpellBook id) leaves it. attack_impact stays silent for spells.
+signal spell_released(id: String)
 @export var model_scene: PackedScene = MODEL
 ## The starting model is a roster scene (faces +Z, carries a name label); set before entering the tree.
 var start_in_roster_layout := false
@@ -34,6 +40,8 @@ var use_3d := true
 var sword_combat: RefCounted
 var attacking := false
 var guarding := false
+## The SpellBook id being cast, "" for a plain attack or none.
+var casting := ""
 # Unarmed models can sit on the ground: "" standing, "down" sitting down, "seated", "up" standing up.
 # Equipment chosen for the current model (a SwordCombat loadout or "none"); "" keeps the character's own.
 var weapon := ""
@@ -67,6 +75,7 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	_roster_layout = roster_layout
 	attacking = false
 	guarding = false
+	casting = ""
 	sword_combat = null
 	posture = ""
 	var phase := -1.0
@@ -239,7 +248,8 @@ func _check_impact() -> void:
 		_impact_time = -1.0
 	var impact: float = sword_combat.impact_time(clip)
 	if impact >= 0.0 and _impact_time < impact and time >= impact:
-		attack_impact.emit(clip)
+		if casting.is_empty(): attack_impact.emit(clip)
+		else: spell_released.emit(casting)
 	_impact_time = time
 
 func _update_model() -> void:
@@ -295,6 +305,47 @@ func attack(overhead := false) -> bool:
 ## The equipped weapon's skill (sword and shield, the mini's greatsword); false when there is none or the actor is busy.
 func skill() -> bool:
 	return _can_attack() and _start_attack(sword_combat.skill_clip)
+
+## Whether spells can be cast: the staff is in hand.
+func has_magic() -> bool:
+	return sword_combat != null and not sword_combat.stowed and sword_combat.loadout == SpellBook.LOADOUT
+
+## Casts a spell of the SpellBook with the staff (single spells thrust it, area spells raise and plant it);
+## spell_released follows at the clip's contact. False without the staff in hand or while busy.
+func cast(id: String) -> bool:
+	var spell := SpellBook.find(id)
+	if spell.is_empty() or not has_magic() or not _can_attack(): return false
+	var clip: String = sword_combat.overhead_clip if spell.radius > 0 else sword_combat.slash_clip
+	if not _start_attack(clip): return false
+	casting = id
+	_tint_staff(SpellBook.glow(spell))
+	MagicFx.charge(get_parent(), spell, global_position, sword_combat.impact_time(clip))
+	return true
+
+## Where a spell leaves the staff.
+func staff_tip() -> Vector3:
+	var prop := _staff_prop()
+	if prop == null: return global_position + Vector3.UP * 1.3
+	return prop.global_transform * (Vector3.UP * prop.reach)
+
+func _staff_prop() -> StaffProp:
+	if not has_magic(): return null
+	if mini: return mini.staff
+	return sword_combat.staff_caster.props[0] if sword_combat.staff_caster else null
+
+## The staff's own light, wake and rings take the color of the spell in it.
+func _tint_staff(color: Color) -> void:
+	var prop := _staff_prop()
+	if prop == null: return
+	prop.accent = color
+	for fx in ([mini.staff_fx] if mini else sword_combat.staff_caster.effects):
+		fx.tint = color.srgb_to_linear()
+		fx.core = fx.tint.lerp(Color.WHITE, 0.72)
+
+func _end_cast() -> void:
+	if casting.is_empty(): return
+	casting = ""
+	_tint_staff(StaffProp.GEMS.staff)
 
 ## An attack by its field in attack_list.
 func play_attack(field: String) -> bool:
@@ -380,6 +431,7 @@ func stand_now() -> void:
 func cancel_attack() -> void:
 	if not attacking: return
 	attacking = false
+	_end_cast()
 	if mini: mini.stop()
 	_update_model()
 
@@ -395,4 +447,5 @@ func _on_animation_finished(clip: StringName) -> void:
 		return
 	if sword_combat and sword_combat.is_attack_clip(clip):
 		attacking = false
+		_end_cast()
 		_update_model()

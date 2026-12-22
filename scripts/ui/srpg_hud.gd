@@ -31,6 +31,7 @@ var goal_label: Label
 var angle_buttons: Dictionary = {}
 var menu: PanelContainer
 var menu_rows: Array[Button] = []
+var menu_title: Label
 var ally_card: Dictionary
 var enemy_card: Dictionary
 var banner: PanelContainer
@@ -187,13 +188,18 @@ func _build_menu() -> void:
 	tab_style.content_margin_top = 2
 	tab_style.content_margin_bottom = 2
 	tab.add_theme_stylebox_override("panel", tab_style)
-	tab.add_child(_label("コマンド", 18, Color.WHITE))
+	menu_title = _label("コマンド", 18, Color.WHITE)
+	tab.add_child(menu_title)
 	tab.top_level = true
 	tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tab.name = "Tab"
 	menu.add_child(tab)
 
-func set_commands(items: Array) -> void:
+## Fills the menu under `title`. An item with a "color" shows its icon on a plate of it (the spells' elements); a
+## long list gets lower rows.
+func set_commands(items: Array, title := "コマンド") -> void:
+	menu_title.text = title
+	var long := items.size() > 8
 	var column := menu.get_child(0) as VBoxContainer
 	for row in menu_rows: row.queue_free()
 	menu_rows.clear()
@@ -201,10 +207,13 @@ func set_commands(items: Array) -> void:
 		var item: Dictionary = items[index]
 		var row := Button.new()
 		row.text = "  %s   %s" % [item.icon, item.label]
+		if item.has("color"):
+			row.text = "        %s" % item.label
+			row.add_child(_element_plate(item.icon, item.color, item.enabled))
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row.custom_minimum_size = Vector2(0, 46)
+		row.custom_minimum_size = Vector2(0, 38 if long else 46)
 		row.focus_mode = Control.FOCUS_NONE
-		row.add_theme_font_size_override("font_size", 26)
+		row.add_theme_font_size_override("font_size", 21 if long else 26)
 		row.disabled = not item.enabled
 		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 			var flat := StyleBoxFlat.new()
@@ -219,6 +228,22 @@ func set_commands(items: Array) -> void:
 			if not row.disabled: highlight_command(index))
 		column.add_child(row)
 		menu_rows.append(row)
+
+func _element_plate(glyph: String, color: Color, enabled: bool) -> Control:
+	var plate := PanelContainer.new()
+	var style := _style(color.darkened(0.15), Color.WHITE, 1, 5)
+	style.shadow_size = 0
+	style.set_content_margin_all(0)
+	plate.add_theme_stylebox_override("panel", style)
+	plate.position = Vector2(8, 5)
+	plate.custom_minimum_size = Vector2(28, 28)
+	plate.modulate.a = 1.0 if enabled else 0.35
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var text := _label(glyph, 17, Color.WHITE, 4)
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	plate.add_child(text)
+	return plate
 
 ## Lights row `index` like the mockup's selection: a navy bar with gold rim and white text.
 func highlight_command(index: int) -> void:
