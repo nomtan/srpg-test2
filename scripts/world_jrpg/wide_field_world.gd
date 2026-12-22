@@ -202,6 +202,9 @@ var floaters: Array = []
 
 func _init() -> void:
 	field_size = FIELD
+	river_specs = W_RIVERS
+	path_specs = W_PATHS
+	shots = W_SHOTS
 	mesa_rows = _rows(W_MESAS)
 	ramp_rows = _rows(W_RAMPS)
 	ridge_rows = _rows(W_RIDGES)
@@ -225,8 +228,6 @@ func _ready() -> void:
 	super._ready()
 	# The parent's 1200 m far plane would cut the field (and the overview) off well short of its far side.
 	camera.far = FIELD * 1.5
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--view=") and W_SHOTS.has(arg.get_slice("=", 1)): _shot(arg.get_slice("=", 1))
 
 # --- Height field -------------------------------------------------------------
 
@@ -325,82 +326,6 @@ func _biome_signals(x: float, z: float, h: float) -> PackedFloat32Array:
 	s[Biomes.Landform.DEEP] = 1.0 - smoothstep(30.0, 90.0, _segment_distance(p, W_DEEP_CORE[0], W_DEEP_CORE[1]) + warp * 25.0)
 	s[Biomes.Landform.HIGHLAND] = maxf(_mesa_mask(p, 1), smoothstep(38.0, 48.0, h + warp * 6.0))
 	return s
-
-# --- Rivers and roads -----------------------------------------------------------
-
-## The parent's river layout (stepped water profile, falls, ribbon fades) over W_RIVERS, with
-## a ford wherever a road crosses (W_RIVERS' last column) besides the one in the longest reach.
-func _build_rivers() -> void:
-	for spec: Array in W_RIVERS:
-		var points := _resample(_smooth(spec[0]), 1.0)
-		var count := points.size()
-		var step: float = spec[5]
-		var end: float = spec[6]
-		var widths := PackedFloat32Array()
-		var levels := PackedFloat32Array()
-		var run := LAKE if end == SEA else INF
-		for i in count:
-			var c: Vector2 = points[i]
-			var width: float = lerpf(spec[1], spec[2], float(i) / (count - 1)) * lerpf(0.45, 1.0, smoothstep(0.0, 16.0, i))
-			var side := _river_side(points, i) * width
-			var bank := minf(_landform_height(c.x, c.y), minf(_landform_height(c.x + side.x, c.y + side.y), _landform_height(c.x - side.x, c.y - side.y)))
-			if end == SEA and _lake_e(c) < 1.5: bank = LAKE + 0.6
-			run = minf(run, bank - 0.6)
-			widths.append(width)
-			levels.append(maxf(end, end + floorf((run - end) / step + 0.001) * step))
-		var fords: Array[int] = []
-		var longest := 0
-		var start := -1
-		var middle := -1.0
-		for i in count + 1:
-			var usable := i < count and levels[i] > end + 0.01 and _lake_e(points[i]) > 1.3 and _coast_distance(points[i]) < -12.0
-			if usable and start >= 0 and is_equal_approx(levels[i], levels[start]): continue
-			if start >= 0 and i - start > longest:
-				longest = i - start
-				middle = start + longest * 0.5
-			start = i if usable else -1
-		if middle >= 0.0: fords.append(int(middle))
-		for at: Vector2 in spec[8]:
-			var nearest := 0
-			for i in count:
-				if (points[i] as Vector2).distance_to(at) < (points[nearest] as Vector2).distance_to(at): nearest = i
-			fords.append(nearest)
-		var depths := PackedFloat32Array()
-		var foams := PackedFloat32Array()
-		var fades := PackedFloat32Array()
-		var foam := 0.0
-		for i in count:
-			var c: Vector2 = points[i]
-			var near := INF
-			for f in fords: near = minf(near, absf(i - f))
-			depths.append(lerpf(2.4, 0.6, 1.0 - smoothstep(3.0, 6.0, near)))
-			if i > 0: foam = maxf(foam - 0.14, clampf((levels[i - 1] - levels[i]) / 3.0, 0.0, 1.0))
-			foams.append(foam)
-			var spring := 1.0 if end == SEA else smoothstep(0.0, 5.0, i)
-			fades.append(spring * smoothstep(0.75, 0.98, _lake_e(c)) * (1.0 - smoothstep(2.0, 14.0, _coast_distance(c))))
-		rivers.append({"name": spec[7], "points": points, "widths": widths, "levels": levels, "depths": depths,
-			"foams": foams, "fades": fades, "slope": spec[3], "valley": spec[4], "ford": float(fords[0]) if not fords.is_empty() else -100.0})
-		var falls := 0
-		for i in range(1, count):
-			if levels[i] < levels[i - 1]: falls += 1
-		var spots := fords.map(func(f: int) -> String: return "%s (%.1f m)" % [points[f], levels[f]])
-		print("[JRPGWorld4] River ", spec[7], ": ", count, " m, ", falls, " falls, ", levels[0], " m -> ", levels[count - 1], " m, fords at ", ", ".join(PackedStringArray(spots)))
-	_index_rivers()
-
-func _build_paths() -> void:
-	for path: Array in W_PATHS:
-		var half: float = path[0]
-		var dense := _smooth(path[1])
-		path_points.append(dense)
-		for i in dense.size() - 1:
-			var a: Vector2 = dense[i]
-			var b: Vector2 = dense[i + 1]
-			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(6, 6)
-			var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(6, 6)
-			var box_lo := Vector2i(maxi(0, floori(lo.x)), maxi(0, floori(lo.y)))
-			var box_hi := Vector2i(mini(extent, ceili(hi.x)), mini(extent, ceili(hi.y)))
-			_bucket(path_buckets, path_rows.size() / PATH_ROW, box_lo, box_hi)
-			path_rows.append_array([box_lo.x, box_lo.y, box_hi.x, box_hi.y, a.x, a.y, b.x, b.y, half])
 
 # --- Water ----------------------------------------------------------------------
 
@@ -910,19 +835,6 @@ func _preset(index: int) -> void:
 		5:
 			_shot("hero")
 			return
-	_update_camera()
-
-func _shot(shot_name: String) -> void:
-	if not W_SHOTS.has(shot_name): return
-	var shot: Array = W_SHOTS[shot_name]
-	var from: Vector3 = shot[0]
-	from.y += maxf(_height(from.x, from.z), _water_level(from.x, from.z))
-	var direction := ((shot[1] as Vector3) - from).normalized()
-	overview = true
-	distance = 20.0
-	focus = from + direction * distance
-	yaw = atan2(-direction.x, -direction.z)
-	pitch = asin(-direction.y)
 	_update_camera()
 
 func _region() -> String:
