@@ -36,6 +36,13 @@ void fragment() {
 	float tack = smoothstep(0.16, 0.35, chroma / max(luma, 0.05));
 	tack *= smoothstep(0.34, 0.43, bind_position.y);
 	float fur = 1.0 - tack;
-	ALBEDO = mix(base, tint * min(1.0, luma * 1.6), fur * step(0.001, length(tint - vec3(1.0))));
+	// The source paints the head and neck a much darker grey (about 0.2) than the body (about 0.5).
+	// Lift that coat to the body's level; the near-black mane stays dark.
+	float head = smoothstep(0.12, 0.22, bind_position.z) * smoothstep(0.42, 0.52, bind_position.y);
+	float lift = mix(1.0, 2.3, head * smoothstep(0.11, 0.19, luma));
+	vec3 fixed = min(base * lift, vec3(1.0));
+	luma *= lift;
+	vec3 dyed = mix(fixed, tint * min(1.0, luma * 1.6), step(0.001, length(tint - vec3(1.0))));
+	ALBEDO = mix(base, dyed, fur);
 	ROUGHNESS = 0.86;
 }

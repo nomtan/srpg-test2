@@ -4,6 +4,9 @@ const MODEL := "res://assets/characters/tripo/horse/0001/model.glb"
 const SIZE := 1.32
 # Saddle centre in the source mesh, independent of the bounding box origin.
 const CENTER_X := 0.044
+# Height of the rider's hip joints in the source mesh. The seat of the saddle bottoms out at
+# y = 0.647 just behind its centre, and the mini's seat sits a little below its hip joints.
+const SEAT := 0.67
 var material := ShaderMaterial.new()
 var phase := 0.0
 var bounce := 0.0

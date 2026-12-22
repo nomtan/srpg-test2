@@ -346,7 +346,7 @@ func _layout() -> void:
 	var armed := 0. if combat.kind.is_empty() else 1.
 	var span := 1.15 + .9 * maxf(combat.reach - 1.15, 0.)
 	if mounted:
-		height += Horse.SIZE * 0.70 - combat.HIP.y * leg_ratio
+		height += Horse.SIZE * Horse.SEAT - combat.HIP.y * leg_ratio
 		span = 1.70
 	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
@@ -403,7 +403,7 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if not mounted: return
 	horse.advance(pace, delta)
-	pivot.position.y = Horse.SIZE * (0.70 + horse.bounce) - combat.HIP.y * leg_ratio
+	pivot.position.y = Horse.SIZE * (Horse.SEAT + horse.bounce) - combat.HIP.y * leg_ratio
 	horse.position = Vector3(0, -pivot.position.y, -0.04)
 	var pose := combat._body({"pitch": 9.0 if pace == 3 else 5.0 if pace == 2 else 0.0})
 	for side: String in ["R", "L"]:
