@@ -3,6 +3,14 @@ extends RefCounted
 ## boulders, grass tufts and wildflowers. Low-poly enough to instance thousands.
 const FOLIAGE_SHADER = preload("res://scripts/world_jrpg/open_field_foliage.gdshader")
 const ROCK_SHADER = preload("res://scripts/world_jrpg/open_field_rock.gdshader")
+const CLIFF_SHADER = preload("res://scripts/world_jrpg/open_field_cliff.gdshader")
+## The scanned stone of every cliff (tools/bake_nature_textures.py).
+const ROCK_TEXTURES := {
+	"rock_color": preload("res://assets/terrain/nature/rock_cliff_color.jpg"),
+	"rock_normal": preload("res://assets/terrain/nature/rock_cliff_normal.jpg"),
+	"rock_detail_color": preload("res://assets/terrain/nature/rock_detail_color.jpg"),
+	"rock_detail_normal": preload("res://assets/terrain/nature/rock_detail_normal.jpg"),
+}
 static var meshes: Dictionary = {}
 static var materials: Dictionary = {}
 
@@ -13,12 +21,31 @@ static func foliage_material() -> ShaderMaterial:
 		materials["foliage"] = material
 	return materials["foliage"]
 
-static func rock_material(stone: Color, moss := 0.7) -> ShaderMaterial:
-	var key := "rock_%s_%.2f" % [stone.to_html(), moss]
+## `craggy` stone shows the cliffs' fractures (boulders, slabs); otherwise only its grain.
+static func rock_material(stone: Color, moss := 0.7, craggy := false) -> ShaderMaterial:
+	var key := "rock_%s_%.2f_%s" % [stone.to_html(), moss, craggy]
 	if not materials.has(key):
 		var material := ShaderMaterial.new()
 		material.shader = ROCK_SHADER
+		set_rock_textures(material)
+		material.set_shader_parameter("craggy", 1.0 if craggy else 0.0)
 		material.set_shader_parameter("stone", stone)
+		material.set_shader_parameter("moss", moss)
+		materials[key] = material
+	return materials[key]
+
+## Hands the cliff stone to a material whose shader includes open_field_rock_face.gdshaderinc.
+static func set_rock_textures(material: ShaderMaterial) -> void:
+	for key: String in ROCK_TEXTURES: material.set_shader_parameter(key, ROCK_TEXTURES[key])
+
+## The rock of the terrain's steep faces, for mesh("crag").
+## `moss` 0 = bare rock, 1 = overgrown.
+static func cliff_material(moss := 1.0) -> ShaderMaterial:
+	var key := "cliff_%.2f" % moss
+	if not materials.has(key):
+		var material := ShaderMaterial.new()
+		material.shader = CLIFF_SHADER
+		set_rock_textures(material)
 		material.set_shader_parameter("moss", moss)
 		materials[key] = material
 	return materials[key]
@@ -50,6 +77,7 @@ static func mesh(kind: String, variant: int) -> ArrayMesh:
 			"conifer": built = _conifer(variant)
 			"broadleaf": built = _broadleaf(variant)
 			"rock": built = _rock(variant)
+			"crag": built = _crag(variant)
 			"grass": built = _grass(variant)
 			"flower": built = _flower(variant)
 		meshes[key] = built
@@ -166,37 +194,93 @@ static func _blob(st: SurfaceTool, rng: RandomNumberGenerator, center: Vector3, 
 static func _rock(variant: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7700 + variant * 91
-	var rings := 6
-	var segments := 9
-	var grid: Array = []
-	for ring in rings + 1:
-		var phi := PI * float(ring) / rings
-		var row: Array[Vector3] = []
-		for s in segments:
-			var theta := TAU * float(s) / segments + ring * 0.3
-			var r := rng.randf_range(0.82, 1.16) if ring > 0 and ring < rings else 1.0
-			var p := Vector3(sin(phi) * cos(theta) * r, cos(phi) * r * 0.78, sin(phi) * sin(theta) * r)
-			p.y = maxf(p.y, -0.3)
-			row.append(p + Vector3(0, 0.3, 0))
-		grid.append(row)
+	var rough := FastNoiseLite.new()
+	rough.seed = 90 + variant * 7
+	rough.frequency = 1.1
+	rough.fractal_octaves = 3
+	# Split off by a dozen planes, then worn round along the edges.
+	var planes: Array[Vector4] = []
+	for n in 13:
+		var y := 1.0 - 2.0 * (n + 0.5) / 13.0
+		var turn := n * 2.39996 + rng.randf_range(-0.5, 0.5)
+		var out := Vector3(cos(turn) * sqrt(1.0 - y * y), y + rng.randf_range(-0.2, 0.2), sin(turn) * sqrt(1.0 - y * y)).normalized()
+		planes.append(Vector4(out.x, out.y, out.z, rng.randf_range(0.78, 1.0)))
+	var rings := 16
+	var segments := 26
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var center := Vector3(0, 0.4, 0)
+	for ring in rings + 1:
+		var phi := PI * float(ring) / rings
+		for s in segments:
+			var theta := TAU * float(s) / segments
+			var out := Vector3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta))
+			var sum := 0.0
+			for plane in planes:
+				var facing := maxf(out.x * plane.x + out.y * plane.y + out.z * plane.z, 0.0)
+				sum += pow(facing / plane.w, 14.0)
+			var p := out * (pow(sum, -1.0 / 14.0) * 1.08 + rough.get_noise_3dv(out * 1.6) * 0.16)
+			p.y = maxf(p.y * 0.82, -0.3) + 0.3
+			var ao := lerpf(0.55, 1.0, smoothstep(0.0, 0.7, p.y))
+			st.set_color(Color(ao, ao, ao))
+			st.add_vertex(p)
 	for ring in rings:
 		for s in segments:
-			var quad := [grid[ring][s], grid[ring][(s + 1) % segments], grid[ring + 1][(s + 1) % segments], grid[ring + 1][s]]
-			for tri in [[0, 1, 2], [0, 2, 3]]:
-				var a: Vector3 = quad[tri[0]]
-				var b: Vector3 = quad[tri[1]]
-				var c: Vector3 = quad[tri[2]]
-				var normal := (b - a).cross(c - a).normalized()
-				if normal.dot((a + b + c) / 3.0 - center) < 0.0: normal = -normal
-				if normal.is_zero_approx(): continue
-				var ao := lerpf(0.55, 1.0, smoothstep(0.0, 0.8, (a.y + b.y + c.y) / 3.0))
-				for p in [a, b, c]:
-					st.set_color(Color(ao, ao, ao))
-					st.set_normal(normal)
-					st.add_vertex(p)
+			var a := ring * segments + s
+			var b := ring * segments + (s + 1) % segments
+			for index in [a, a + segments, b, b, a + segments, b + segments]: st.add_index(index)
+	st.generate_normals()
+	return st.commit()
+
+## Weathered cliff rock, 1 m tall and about 1 m in radius on its base center: a few fused
+## buttresses, broken back in ledges and cut by clefts, with a rounded, uneven top.
+## COLOR.r is ambient occlusion, dark at the foot and in the clefts.
+static func _crag(variant: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8800 + variant * 67
+	var rough := FastNoiseLite.new()
+	rough.seed = 410 + variant * 13
+	rough.frequency = 1.0
+	rough.fractal_octaves = 3
+	var sides := 36
+	var rows := 18
+	var turn := rng.randf() * TAU
+	# The buttresses: direction, reach, height.
+	var parts: Array = []
+	for n in 4:
+		parts.append([turn + n * TAU / 4.0 + rng.randf_range(-0.4, 0.4), rng.randf_range(0.22, 0.36), rng.randf_range(0.72, 1.0) if n > 0 else 1.0])
+	var ledges := [rng.randf_range(0.22, 0.38), rng.randf_range(0.52, 0.70), rng.randf_range(0.78, 0.88)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in rows + 1:
+		# The last rows round the shoulder off and close a broad, gently domed top.
+		var h := minf(float(row) / (rows - 3), 1.0)
+		var crown: float = [1.0, 0.86, 0.48, 0.0][maxi(row - rows + 3, 0)]
+		var dome: float = [0.0, 0.025, 0.045, 0.05][maxi(row - rows + 3, 0)]
+		for i in sides:
+			var a := float(i) / sides * TAU
+			var out := Vector3(cos(a), 0, sin(a))
+			var reach := 0.74
+			for part: Array in parts:
+				var facing := maxf(cos(a - float(part[0])), 0.0)
+				reach += float(part[1]) * pow(facing, 3.0) * (1.0 - smoothstep(float(part[2]) - 0.14, float(part[2]) + 0.02, h))
+			var step := 0.0
+			for ledge: float in ledges:
+				step += 0.055 * smoothstep(ledge - 0.015, ledge + 0.03, h + rough.get_noise_2d(out.x * 1.3 + ledge * 9.0, out.z * 1.3) * 0.10)
+			var chip := rough.get_noise_3d(out.x * 2.1, h * 2.6, out.z * 2.1)
+			var cleft := pow(1.0 - absf(rough.get_noise_3d(out.x * 1.5 + 31.0, h * 0.7, out.z * 1.5)), 6.0)
+			var radius := (reach - step + chip * 0.22 - cleft * 0.16) * (1.06 - 0.12 * h)
+			radius *= crown
+			# The top runs uneven and slopes off, less so toward its middle.
+			var y := h * (0.95 + 0.22 * crown * rough.get_noise_2d(out.x * 0.8 + 50.0, out.z * 0.8)) + dome - 0.02
+			var shade := (0.55 + 0.45 * smoothstep(0.0, 0.18, h)) * (1.0 - 0.45 * cleft) * (0.85 + 0.15 * clampf(chip * 3.0 + 0.5, 0.0, 1.0))
+			st.set_color(Color(shade, shade, shade))
+			st.add_vertex(Vector3(out.x * radius, y, out.z * radius))
+	for row in rows:
+		for i in sides:
+			var a := row * sides + i
+			var b := row * sides + (i + 1) % sides
+			for index in [a, b, a + sides, b, b + sides, a + sides]: st.add_index(index)
+	st.generate_normals()
 	return st.commit()
 
 ## Grass tuft; colored by the meadow tint in the shader, COLOR.r is root→tip shade.

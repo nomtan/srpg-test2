@@ -498,6 +498,7 @@ func _build_city() -> void:
 func _build_city_terrain() -> void:
 	terrain_material = ShaderMaterial.new()
 	terrain_material.shader = TERRAIN_SHADER
+	Props.set_rock_textures(terrain_material)
 	var root := Node3D.new()
 	root.name = "Terrain"
 	add_child(root)
@@ -1315,7 +1316,7 @@ func _build_island_rocks() -> void:
 	root.name = "IslandRocks"
 	add_child(root)
 	for v in 4:
-		_multimesh(root, Props.mesh("rock", v), transforms[v], Props.rock_material(Color("8a929e"), 0.6), "IslandRock_%d" % v)
+		_multimesh(root, Props.mesh("rock", v), transforms[v], Props.rock_material(Color("8a929e"), 0.6, true), "IslandRock_%d" % v)
 
 ## Toon groves on the shore meadows and bluffs, and garden trees inside the walls.
 func _build_city_trees() -> void:

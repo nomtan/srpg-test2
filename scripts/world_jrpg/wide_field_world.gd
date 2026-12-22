@@ -406,84 +406,35 @@ func _build_paths() -> void:
 
 ## The lake surface over W_LAKE's basin (the parent's streamed build, on a 4 m grid: the lake is large).
 func _build_lake() -> void:
-	lake_material = ShaderMaterial.new()
-	lake_material.shader = LAKE_SHADER
+	lake_material = Waterworks.material(Waterworks.STILL_SHADER)
 	var step := 4
 	var reach := W_LAKE_RADIUS * 1.4
 	var lo := Vector2i(maxi(0, floori((W_LAKE_CENTER.x - reach.x) / step)), maxi(0, floori((W_LAKE_CENTER.y - reach.y) / step))) * step
 	var hi := Vector2i(mini(extent / step, ceili((W_LAKE_CENTER.x + reach.x) / step)), mini(extent / step, ceili((W_LAKE_CENTER.y + reach.y) / step))) * step
 	var size := (hi - lo) / step + Vector2i.ONE
 	var grid := _water_grid(lo, step, size, LAKE, true)
-	var depths: PackedFloat32Array = grid[0]
-	var fades: PackedFloat32Array = grid[1]
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	for j in size.y:
-		for i in size.x:
-			var k := j * size.x + i
-			vertices.append(Vector3(lo.x + i * step, LAKE, lo.y + j * step))
-			normals.append(Vector3.UP)
-			colors.append(Color(clampf(depths[k] / 8.0, 0.0, 1.0), fades[k], 0))
-	var indices := PackedInt32Array()
-	for j in size.y - 1:
-		for i in size.x - 1:
-			var k := j * size.x + i
-			if maxf(maxf(depths[k], depths[k + 1]), maxf(depths[k + size.x], depths[k + size.x + 1])) < -1.5: continue
-			indices.append_array([k, k + 1, k + size.x, k + 1, k + size.x + 1, k + size.x])
-	var water := MeshInstance3D.new()
-	water.name = "Lake"
-	water.mesh = _array_mesh(vertices, normals, colors, indices, lake_material)
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
+	var sheet := Waterworks.new_sheet()
+	Waterworks.add_grid(sheet, lo, step, size, LAKE, grid[0], grid[1], -1.5)
+	Waterworks.add_sheet(self, sheet, lake_material, "Lake")
 
 ## 群青の海: a 4 m grid over the coastal strip of the field (the coast lies far east of the
 ## parent's 400 m square) plus a coarse 16 m sheet out to the horizon.
 func _build_sea() -> void:
-	sea_material = ShaderMaterial.new()
-	sea_material.shader = LAKE_SHADER
-	sea_material.set_shader_parameter("shallow", Color(0.52, 0.88, 0.80))
-	sea_material.set_shader_parameter("mid", Color(0.22, 0.66, 0.76))
-	sea_material.set_shader_parameter("deep", Color(0.08, 0.42, 0.70))
-	sea_material.set_shader_parameter("abyss", Color(0.04, 0.26, 0.56))
-	sea_material.set_shader_parameter("band_depths", Vector3(0.8, 2.6, 7.0))
-	sea_material.set_shader_parameter("wave_size", 2.2)
-	sea_material.set_shader_parameter("surf", 1.0)
+	sea_material = Waterworks.sea_material()
 	# The fine grid covers x from fine_lo to the field's east edge (every coast point lies east of it).
 	# fine_lo sits on the coarse grid (-480 + 16 k), so the two meet without overlap.
-	var fine_lo := 1520
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-	for grid: Array in [[Vector2i(fine_lo, 0), 4, Vector2i((extent - fine_lo) / 4 + 1, extent / 4 + 1)], [Vector2i(-480, -480), 16, Vector2i((extent + 960) / 16 + 1, (extent + 960) / 16 + 1)]]:
-		var lo: Vector2i = grid[0]
-		var step: int = grid[1]
-		var count: Vector2i = grid[2]
-		var base := vertices.size()
-		var data := _water_grid(lo, step, count, SEA, false)
-		var depths: PackedFloat32Array = data[0]
-		var fades: PackedFloat32Array = data[1]
-		for j in count.y:
-			for i in count.x:
-				var k := j * count.x + i
-				vertices.append(Vector3(lo.x + i * step, SEA, lo.y + j * step))
-				normals.append(Vector3.UP)
-				colors.append(Color(clampf(depths[k] / 8.0, 0.0, 1.0), fades[k], 0))
-		for j in count.y - 1:
-			for i in count.x - 1:
-				var x0 := lo.x + i * step
-				var z0 := lo.y + j * step
-				# The coarse sheet only covers what lies outside the fine grid.
-				if step > 4 and x0 >= fine_lo and x0 + step <= extent and z0 >= 0 and z0 + step <= extent: continue
-				var k := j * count.x + i
-				if maxf(maxf(depths[k], depths[k + 1]), maxf(depths[k + count.x], depths[k + count.x + 1])) < -0.6: continue
-				indices.append_array([base + k, base + k + 1, base + k + count.x, base + k + 1, base + k + count.x + 1, base + k + count.x])
-	var water := MeshInstance3D.new()
-	water.name = "Sea"
-	water.mesh = _array_mesh(vertices, normals, colors, indices, sea_material)
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
+	var fine_lo := Vector2i(1520, 0)
+	var size := Vector2i((extent - fine_lo.x) / 4 + 1, extent / 4 + 1)
+	var sheet := Waterworks.new_sheet()
+	var fine := _water_grid(fine_lo, 4, size, SEA, false)
+	Waterworks.add_grid(sheet, fine_lo, 4, size, SEA, fine[0], fine[1], -0.6, Rect2i(), true)
+	# The coarse sheet only covers what lies outside the fine grid.
+	var far_lo := Vector2i(-480, -480)
+	var far_size := Vector2i.ONE * ((extent + 960) / 16 + 1)
+	var coarse := _water_grid(far_lo, 16, far_size, SEA, false)
+	Waterworks.add_grid(sheet, far_lo, 16, far_size, SEA, coarse[0], coarse[1], -0.6, Rect2i(fine_lo, Vector2i(extent - fine_lo.x, extent)))
+	Waterworks.add_sheet(self, sheet, sea_material, "Sea")
+	Waterworks.sea_bursts(self, fine_lo, 4, size, SEA, fine[0])
 
 # --- World ----------------------------------------------------------------------
 
@@ -491,6 +442,7 @@ func _build_world() -> void:
 	var started := Time.get_ticks_msec()
 	terrain_material = ShaderMaterial.new()
 	terrain_material.shader = TERRAIN_SHADER
+	Props.set_rock_textures(terrain_material)
 	lamp_material = Props.flat(Color("ffd58a"), 0.5, Color("ffb54d"))
 	chunks.prefetch(_landmark_tiles())
 	var prefetched := Time.get_ticks_msec()
@@ -755,7 +707,7 @@ func _build_cave(parent: Node3D) -> void:
 	var lintel := Basis(Vector3.UP, heading) * Basis.from_scale(Vector3(W_CAVE_HALF + 7.0, 4.0, 4.0))
 	slabs[3].append(Transform3D(lintel, Vector3(W_CAVE_MOUTH.x, _cave_floor_at(W_CAVE_MOUTH) + W_CAVE_ROOF + 0.2, W_CAVE_MOUTH.y)))
 	for v in 4:
-		_multimesh(root, Props.mesh("rock", v), slabs[v], Props.rock_material(Color("6f747e"), 0.45), "CaveRock_%d" % v)
+		_multimesh(root, Props.mesh("rock", v), slabs[v], Props.rock_material(Color("6f747e"), 0.45, true), "CaveRock_%d" % v)
 	# Torches either side of the mouth.
 	var wood := Props.flat(Color("5a3f2c"))
 	var flame := Props.flat(Color("ffcf73"), 0.4, Color("ff8a2a"))
@@ -914,32 +866,7 @@ func _build_w_roadside(parent: Node3D) -> void:
 
 ## Rock slabs stacked along the mesa cliffs (the castle crag and 断崖の台地), leaving the ramps open.
 func _build_cliffs() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = world_seed + 17
-	var transforms: Array = [[], [], [], []]
-	for index in W_MESAS.size():
-		var mesa: Array = W_MESAS[index]
-		var lo: Vector2 = mesa[0] - mesa[1] - Vector2(8, 8)
-		var hi: Vector2 = mesa[0] + mesa[1] + Vector2(8, 8)
-		var top: float = mesa[2]
-		var z := lo.y
-		while z < hi.y:
-			var x := lo.x
-			while x < hi.x:
-				var p := Vector2(x + rng.randf_range(-0.8, 0.8), z + rng.randf_range(-0.8, 0.8))
-				var m := _mesa_mask(p, index)
-				x += 2.3
-				if m < 0.15 or m > 0.85 or _near_ramp(p, 2.0): continue
-				var low := _base(p)
-				if top - low < 2.0: continue
-				var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.8, 2.8), (top - low) * rng.randf_range(0.75, 0.95), rng.randf_range(1.8, 2.8)))
-				transforms[rng.randi_range(0, 3)].append(Transform3D(basis, Vector3(p.x, low - 0.6, p.y)))
-			z += 2.3
-	var root := Node3D.new()
-	root.name = "Cliffs"
-	add_child(root)
-	for v in 4:
-		_multimesh(root, Props.mesh("rock", v), transforms[v], Props.rock_material(Color("8a929e"), 0.8), "CliffRock_%d" % v)
+	_crag_cliffs(W_MESAS)
 
 func _build_labels(parent: Node3D) -> void:
 	for entry: Array in W_LABELS:
@@ -1024,7 +951,7 @@ var star_stage := 0
 
 func _build_frontier(parent: Node3D) -> void:
 	var stone := Props.rock_material(Color("ded1b5"), 0.42)
-	var slate := Props.rock_material(Color("43566a"), 0.35)
+	var slate := Props.rock_material(Color("6a7076"), 0.35, true)
 	var red := Props.flat(Color("b44838"))
 	var gold := Props.flat(Color("e7af59"))
 	# Striped market awnings facing the fountain, clear of the north-south street.

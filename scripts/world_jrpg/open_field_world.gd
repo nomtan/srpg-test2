@@ -12,8 +12,8 @@ const Meadow = preload("res://scripts/world_jrpg/open_field_meadow.gd")
 const Chunks = preload("res://scripts/world_jrpg/open_field_chunks.gd")
 const TERRAIN_SHADER = preload("res://scripts/world_jrpg/open_field_terrain.gdshader")
 const ACTIVE_MARKER_SHADER = preload("res://scripts/world_jrpg/active_marker.gdshader")
-const LAKE_SHADER = preload("res://scripts/world_jrpg/open_field_water.gdshader")
-const RIVER_SHADER = preload("res://scripts/world_jrpg/open_field_river.gdshader")
+const Waterworks = preload("res://scripts/world_jrpg/open_field_waterworks.gd")
+const WaterTouch = preload("res://scripts/world_jrpg/open_field_water_touch.gd")
 const SPARRING_SCENE = preload("res://scenes/characters/tripo_roster/charcter001.tscn")
 const HitFx = preload("res://scripts/world_jrpg/sword_hit_fx.gd")
 const HpGauge = preload("res://scripts/ui/hp_gauge_3d.gd")
@@ -100,6 +100,8 @@ const COAST := [
 ]
 ## Water up to an explorer's waist is walkable shallows; anything deeper blocks.
 const WADE_DEPTH := 0.9
+## How far a tree may outgrow its designed height (0.9 = up to 1.9 times).
+const TREE_GROWTH := 0.9
 ## Rivers: control points (source first), half width at source and mouth, valley wall
 ## slope, valley width beyond the banks, waterfall step, the still water it ends in, name.
 ## 白瀬川 tumbles down the northern foothills into the lake in a chain of falls; 碧瀬川
@@ -291,6 +293,7 @@ var rock_meshes: Array[Mesh] = []
 var lake_material: ShaderMaterial
 var sea_material: ShaderMaterial
 var river_material: ShaderMaterial
+var fall_material: ShaderMaterial
 ## Baked rivers (see _build_rivers).
 var rivers: Array[Dictionary] = []
 ## Whole-map water surface per grid point (the castle city's dense mode; the streamed field
@@ -380,9 +383,18 @@ func _ready() -> void:
 	# the tree LODs that still cast.
 	field_weather.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	field_weather.sun.directional_shadow_max_distance = Vegetation.SHADOW_REACH
+	# High cliffs between the sun and the view must reach into the near split too, or their
+	# shadow stops at a straight line across the ground; the splits blend into each other.
+	field_weather.sun.directional_shadow_pancake_size = 160.0
+	field_weather.sun.directional_shadow_blend_splits = true
 	if include_saved_characters: _add_saved_characters()
 	_setup_hud()
 	_spawn_characters()
+	if lake_material:
+		var touch := WaterTouch.new()
+		touch.name = "WaterTouch"
+		add_child(touch)
+		touch.setup(self, [lake_material, sea_material, river_material, fall_material] as Array[ShaderMaterial])
 	_warm_around_player()
 	_focus_player()
 	# Look over the explorer's shoulder toward the lake castle.
@@ -1168,6 +1180,7 @@ func _build_world() -> void:
 	var started := Time.get_ticks_msec()
 	terrain_material = ShaderMaterial.new()
 	terrain_material.shader = TERRAIN_SHADER
+	Props.set_rock_textures(terrain_material)
 	lamp_material = Props.flat(Color("ffd58a"), 0.5, Color("ffb54d"))
 	chunks.prefetch(_landmark_tiles())
 	var prefetched := Time.get_ticks_msec()
@@ -1430,7 +1443,7 @@ func _rebuild_far_forest(block: Dictionary) -> void:
 func _plant_material(kind: String) -> Material:
 	# The authored rocks keep their own textured materials.
 	if kind == "tripo-rock": return null
-	return Props.rock_material(Color("8d939c"), 0.75) if kind == "rock" else Props.foliage_material()
+	return Props.rock_material(Color("8d939c"), 0.75, true) if kind == "rock" else Props.foliage_material()
 
 func _plant_mesh(mesh_key: String) -> Mesh:
 	var kind := mesh_key.get_slice("_", 0)
@@ -1546,10 +1559,9 @@ func _water_grid(lo: Vector2i, step: int, count: Vector2i, level: float, lake: b
 
 ## The lake surface over its basin. COLOR.r carries depth / 8 for the water shader, so the
 ## shallows stay clear and the middle turns opaque blue; COLOR.g hands the surface over to a
-## river ribbon fading in over it (see _ribbon_fade).
+## river ribbon fading in over it (see _ribbon_fade); UV.x is the distance to the shore.
 func _build_lake() -> void:
-	lake_material = ShaderMaterial.new()
-	lake_material.shader = LAKE_SHADER
+	lake_material = Waterworks.material(Waterworks.STILL_SHADER)
 	var step := 2
 	var lo := Vector2i.ZERO
 	var size := Vector2i(SIZE / step + 1, SIZE / step + 1)
@@ -1573,70 +1585,26 @@ func _build_lake() -> void:
 				if water_cache[z * (SIZE + 1) + x] != LAKE: depth = -10.0
 				depths.append(depth)
 				fades.append(_ribbon_fade(x, z))
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	for j in size.y:
-		for i in size.x:
-			var k := j * size.x + i
-			vertices.append(Vector3(lo.x + i * step, LAKE, lo.y + j * step))
-			normals.append(Vector3.UP)
-			colors.append(Color(clampf(depths[k] / 8.0, 0.0, 1.0), fades[k], 0))
-	var indices := PackedInt32Array()
-	for j in size.y - 1:
-		for i in size.x - 1:
-			var k := j * size.x + i
-			if maxf(maxf(depths[k], depths[k + 1]), maxf(depths[k + size.x], depths[k + size.x + 1])) < -1.5: continue
-			indices.append_array([k, k + 1, k + size.x, k + 1, k + size.x + 1, k + size.x])
-	var water := MeshInstance3D.new()
-	water.name = "Lake"
-	water.mesh = _array_mesh(vertices, normals, colors, indices, lake_material)
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
+	var sheet := Waterworks.new_sheet()
+	Waterworks.add_grid(sheet, lo, step, size, LAKE, depths, fades, -1.5)
+	Waterworks.add_sheet(self, sheet, lake_material, "Lake")
 
 ## 碧の海: a 2 m grid along the coast of the designed square plus a coarse 8 m sheet over
 ## everything else out to the horizon, both at SEA with baked depth for the shader.
 func _build_sea() -> void:
-	sea_material = ShaderMaterial.new()
-	sea_material.shader = LAKE_SHADER
-	sea_material.set_shader_parameter("shallow", Color(0.52, 0.88, 0.80))
-	sea_material.set_shader_parameter("mid", Color(0.22, 0.66, 0.76))
-	sea_material.set_shader_parameter("deep", Color(0.08, 0.42, 0.70))
-	sea_material.set_shader_parameter("abyss", Color(0.04, 0.26, 0.56))
-	sea_material.set_shader_parameter("band_depths", Vector3(0.8, 2.6, 7.0))
-	sea_material.set_shader_parameter("wave_size", 2.2)
-	sea_material.set_shader_parameter("surf", 1.0)
+	sea_material = Waterworks.sea_material()
 	var inner := mini(extent, SIZE)
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-	for grid: Array in [[0, 2, inner / 2 + 1], [-480, 8, (extent + 960) / 8 + 1]]:
-		var lo: int = grid[0]
-		var step: int = grid[1]
-		var count: int = grid[2]
-		var base := vertices.size()
-		var data := _water_grid(Vector2i(lo, lo), step, Vector2i(count, count), SEA, false)
-		var depths: PackedFloat32Array = data[0]
-		var fades: PackedFloat32Array = data[1]
-		for j in count:
-			for i in count:
-				var k := j * count + i
-				vertices.append(Vector3(lo + i * step, SEA, lo + j * step))
-				normals.append(Vector3.UP)
-				colors.append(Color(clampf(depths[k] / 8.0, 0.0, 1.0), fades[k], 0))
-		for j in count - 1:
-			for i in count - 1:
-				# The coarse sheet only covers what lies outside the fine grid.
-				if step > 2 and lo + i * step >= 0 and lo + (i + 1) * step <= inner and lo + j * step >= 0 and lo + (j + 1) * step <= inner: continue
-				var k := j * count + i
-				if maxf(maxf(depths[k], depths[k + 1]), maxf(depths[k + count], depths[k + count + 1])) < -0.6: continue
-				indices.append_array([base + k, base + k + 1, base + k + count, base + k + 1, base + k + count + 1, base + k + count])
-	var water := MeshInstance3D.new()
-	water.name = "Sea"
-	water.mesh = _array_mesh(vertices, normals, colors, indices, sea_material)
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
+	var sheet := Waterworks.new_sheet()
+	var size := Vector2i.ONE * (inner / 2 + 1)
+	var fine := _water_grid(Vector2i.ZERO, 2, size, SEA, false)
+	Waterworks.add_grid(sheet, Vector2i.ZERO, 2, size, SEA, fine[0], fine[1], -0.6, Rect2i(), true)
+	# The coarse sheet only covers what lies outside the fine grid.
+	var far_lo := Vector2i(-480, -480)
+	var far_size := Vector2i.ONE * ((extent + 960) / 8 + 1)
+	var coarse := _water_grid(far_lo, 8, far_size, SEA, false)
+	Waterworks.add_grid(sheet, far_lo, 8, far_size, SEA, coarse[0], coarse[1], -0.6, Rect2i(0, 0, inner, inner))
+	Waterworks.add_sheet(self, sheet, sea_material, "Sea")
+	Waterworks.sea_bursts(self, Vector2i.ZERO, 2, size, SEA, fine[0])
 
 ## How far a river ribbon has faded in over this point (0 off the ribbon). Where a river
 ## meets the lake or the sea both surfaces lie at the same level, so the still water fades
@@ -1646,77 +1614,11 @@ func _ribbon_fade(x: float, z: float) -> float:
 	if hit.x < 0.0 or hit.y > river_width[int(hit.x)] + 1.6: return 0.0
 	return river_fade[int(hit.x)]
 
-## Each river as a ribbon over its channel. Rows follow the 1 m samples; at a fall two
-## extra rows (lip and foot) hang a steep sheet just in front of the cut cliff. UV.x is
-## meters across, UV.y the flow distance (stretched down a fall, so its streaks race);
-## COLOR = depth / 8, fall, fade, foam.
+## The rivers' running surface, waterfalls and spray (see open_field_waterworks.gd).
 func _build_river_meshes() -> void:
-	river_material = ShaderMaterial.new()
-	river_material.shader = RIVER_SHADER
-	var root := Node3D.new()
-	root.name = "Rivers"
-	add_child(root)
-	var across := 10
-	for river in rivers:
-		var points: Array = river.points
-		var widths: PackedFloat32Array = river.widths
-		var levels: PackedFloat32Array = river.levels
-		var foams: PackedFloat32Array = river.foams
-		var fades: PackedFloat32Array = river.fades
-		# Rows: position along the samples, level, fall, foam, fade.
-		var rows: Array = []
-		for i in points.size():
-			# The carving cuts each fall's cliff halfway between two samples, jagged at the 1 m
-			# grid; the water shoots out over it to a lip on the next sample and drops from
-			# there, so the sheet always hangs in front of the rock.
-			var after_fall := i > 0 and levels[i] < levels[i - 1] - 0.01
-			rows.append([i + (0.35 if after_fall else 0.0), levels[i], 1.0 if after_fall else 0.0, foams[i], fades[i]])
-			if i + 1 < points.size() and levels[i + 1] < levels[i] - 0.01:
-				rows.append([i + 1.0, levels[i], 1.0, 0.3, fades[i]])
-		var vertices := PackedVector3Array()
-		var colors := PackedColorArray()
-		var uvs := PackedVector2Array()
-		var flow := 0.0
-		var previous := Vector3.ZERO
-		for r in rows.size():
-			var row: Array = rows[r]
-			var at: float = row[0]
-			var i := mini(floori(at), points.size() - 2)
-			var center: Vector2 = (points[i] as Vector2).lerp(points[i + 1], at - i)
-			var side := _river_side(points, i).lerp(_river_side(points, i + 1), at - i).normalized()
-			var half := lerpf(widths[i], widths[i + 1], at - i) + 1.6
-			var level: float = row[1]
-			var mid := Vector3(center.x, level, center.y)
-			if r > 0:
-				# Down a fall the flow coordinate advances slower than the sheet is long, so
-				# the same scroll rate reads as water racing down it.
-				flow += Vector2(mid.x - previous.x, mid.z - previous.z).length() + absf(level - previous.y) * 0.35
-			previous = mid
-			for k in across + 1:
-				var offset := (float(k) / across * 2.0 - 1.0) * half
-				var p := center + side * offset
-				vertices.append(Vector3(p.x, level, p.y))
-				var depth := level - _expanded_height(p.x, p.y)
-				colors.append(Color(clampf(depth / 8.0, 0.0, 1.0), row[2], row[4], row[3]))
-				uvs.append(Vector2(offset, flow))
-		var width := across + 1
-		var normals := PackedVector3Array()
-		for r in rows.size():
-			for k in width:
-				var along := vertices[mini(r + 1, rows.size() - 1) * width + k] - vertices[maxi(r - 1, 0) * width + k]
-				var side := vertices[r * width + mini(k + 1, across)] - vertices[r * width + maxi(k - 1, 0)]
-				normals.append(side.cross(along).normalized())
-		var indices := PackedInt32Array()
-		for r in rows.size() - 1:
-			if colors[r * width].b <= 0.0 and colors[(r + 1) * width].b <= 0.0: continue
-			for k in across:
-				var a := r * width + k
-				indices.append_array([a, a + width, a + 1, a + 1, a + width, a + width + 1])
-		var mesh := MeshInstance3D.new()
-		mesh.name = "River_%s" % river.name
-		mesh.mesh = _array_mesh(vertices, normals, colors, indices, river_material, uvs)
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(mesh)
+	river_material = Waterworks.material(Waterworks.RIVER_SHADER)
+	fall_material = Waterworks.material(Waterworks.FALL_SHADER)
+	Waterworks.build_rivers(self, river_material, fall_material)
 
 func _array_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, indices: PackedInt32Array, material: Material, uvs := PackedVector2Array()) -> ArrayMesh:
 	var arrays := []
@@ -2194,13 +2096,18 @@ func _multimesh(parent: Node3D, mesh: Mesh, transforms: Array, material: Materia
 
 # --- Nature ------------------------------------------------------------------
 
-## Rock slabs stacked along the mesa cliffs, leaving the ramps open.
+## Crags stacked along the mesa cliffs, leaving the ramps open.
 func _build_cliffs() -> void:
+	_crag_cliffs(MESAS)
+
+## Cut-stone crags ring each mesa ([center, half extents, top]): tall ones against the edge,
+## lower ones stepping down in front of them.
+func _crag_cliffs(mesas: Array) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = world_seed + 17
 	var transforms: Array = [[], [], [], []]
-	for index in MESAS.size():
-		var mesa: Array = MESAS[index]
+	for index in mesas.size():
+		var mesa: Array = mesas[index]
 		var lo: Vector2 = mesa[0] - mesa[1] - Vector2(8, 8)
 		var hi: Vector2 = mesa[0] + mesa[1] + Vector2(8, 8)
 		var top: float = mesa[2]
@@ -2208,20 +2115,24 @@ func _build_cliffs() -> void:
 		while z < hi.y:
 			var x := lo.x
 			while x < hi.x:
-				var p := Vector2(x + rng.randf_range(-0.8, 0.8), z + rng.randf_range(-0.8, 0.8))
+				var p := Vector2(x + rng.randf_range(-0.9, 0.9), z + rng.randf_range(-0.9, 0.9))
 				var m := _mesa_mask(p, index)
-				x += 2.3
-				if m < 0.15 or m > 0.85 or _near_ramp(p, 2.0): continue
+				var radius := rng.randf_range(2.1, 3.3)
+				var share := rng.randf_range(0.0, 0.22)
+				var turn := rng.randf() * TAU
+				var variant := rng.randi_range(0, 3)
+				x += 2.6
+				if m < 0.04 or m > 0.72 or _near_ramp(p, 2.0): continue
 				var low := _base(p)
 				if top - low < 2.0: continue
-				var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.8, 2.8), (top - low) * rng.randf_range(0.75, 0.95), rng.randf_range(1.8, 2.8)))
-				transforms[rng.randi_range(0, 3)].append(Transform3D(basis, Vector3(p.x, low - 0.6, p.y)))
-			z += 2.3
+				var height := (top - low) * (lerpf(0.45, 0.99, smoothstep(0.05, 0.5, m)) - share) + 1.2
+				var basis := Basis.from_scale(Vector3(radius, height, radius)) * Basis(Vector3.UP, turn)
+				transforms[variant].append(Transform3D(basis, Vector3(p.x, low - 1.0, p.y)))
+			z += 2.6
 	var root := Node3D.new()
 	root.name = "Cliffs"
 	add_child(root)
-	for v in 4:
-		_multimesh(root, Props.mesh("rock", v), transforms[v], Props.rock_material(Color("8a929e"), 0.8), "CliffRock_%d" % v)
+	for v in 4: _multimesh(root, Props.mesh("crag", v), transforms[v], Props.cliff_material(), "Crag_%d" % v)
 
 func _near_ramp(p: Vector2, margin: float) -> bool:
 	for k in range(0, ramp_rows.size(), 6):
@@ -2394,6 +2305,7 @@ func _plan_trees(t: Chunks.Tile) -> void:
 			var rock_chance := (grid[c + Biomes.Param.ROCK_DENSITY] + 0.05 * smoothstep(0.35, 0.75, slope)) * lerpf(0.4, 1.0, open)
 			var kind := ""
 			var variant := 0
+			var rise := 1.0
 			if roll < tree_chance:
 				# Authored assets keep their designed silhouette within 0.85-1.15.
 				var variation := remap(size, 0.75, 1.25, 0.85, 1.15) * grid[c + Biomes.Param.TREE_SCALE]
@@ -2425,6 +2337,12 @@ func _plan_trees(t: Chunks.Tile) -> void:
 						trunk = 0.65 if oak else 0.45
 						kind = _tree_asset(kind, fmod(pick * 389.0, 1.0))
 						size = variation
+				# The designed height is the shortest there is; some trees grow well above their
+				# neighbors, filling out less than they rise.
+				var grown := 1.0 + TREE_GROWTH * pow(fmod(pick * 613.0, 1.0), 1.4)
+				var girth := pow(grown, 0.6)
+				size *= girth
+				rise = grown / girth
 				# Padded by 0.3 m like every indexed obstacle (_index_obstacles).
 				rects.append(Rect2(p - Vector2(trunk, trunk) * size, Vector2(trunk, trunk) * 2.0 * size).grow(0.3))
 				cover[world_position_to_cell(Vector3(p.x, 0, p.y))] = "TREE"
@@ -2442,6 +2360,7 @@ func _plan_trees(t: Chunks.Tile) -> void:
 				continue
 			var mesh_key := kind if Vegetation.has_asset(kind) else "%s_%d" % [kind, variant]
 			var tall := lerpf(0.6, 0.9, stretch) if kind == "rock" else lerpf(0.9, 1.1, stretch) if kind == "tripo-rock" else lerpf(0.95, 1.05, stretch) if Vegetation.has_asset(kind) else lerpf(0.9, 1.15, stretch)
+			tall *= rise
 			var basis := Basis(Vector3.UP, angle).scaled(Vector3(size, size * tall, size))
 			var sink := 0.35 * size if kind == "rock" else 0.15 * size * tall if kind == "tripo-rock" else 0.1
 			trees.append([mesh_key, Transform3D(basis, Vector3(p.x, h - sink, p.y))])
@@ -3402,7 +3321,11 @@ func _sync_conditions() -> void:
 	var snow := 0.8 if field_weather.weather_index == 3 else 0.0
 	var materials: Array[ShaderMaterial] = Props.shader_materials()
 	materials.append_array(Vegetation.shader_materials())
-	materials.append_array([terrain_material, lake_material, sea_material, river_material])
+	var waters: Array[ShaderMaterial] = [lake_material, sea_material, river_material]
+	if fall_material: waters.append(fall_material)
+	Waterworks.sync(waters, field_weather.time_index, field_weather.weather_index, field_weather.sky_material)
+	materials.append(terrain_material)
+	materials.append_array(waters)
 	for material in materials:
 		material.set_shader_parameter("wetness", wet)
 		material.set_shader_parameter("snow_cover", snow)

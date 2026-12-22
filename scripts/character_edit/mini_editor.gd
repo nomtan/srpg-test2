@@ -2,6 +2,7 @@ extends "res://scripts/character_edit/mini_model.gd"
 
 const Horse := preload("res://scripts/character_edit/preview_horse.gd")
 var horse: Horse
+const HORSE_COLORS := {"horse_color": "tint", "horse_mane": "mane_tint", "horse_tail": "tail_tint"}
 var mounted := false
 var camera := Camera3D.new()
 var fields := {}
@@ -48,7 +49,8 @@ func _change(key: String, value: Variant) -> void:
 		if mounted and horse == null:
 			horse = Horse.new()
 			pivot.add_child(horse)
-			horse.material.set_shader_parameter("tint", fields.horse_color.color)
+			for id in HORSE_COLORS:
+				horse.material.set_shader_parameter(HORSE_COLORS[id], fields[id].color)
 		if horse: horse.visible = mounted
 		pivot.position.y = 0.0
 		gesture_menu.disabled = mounted
@@ -58,8 +60,8 @@ func _change(key: String, value: Variant) -> void:
 		else:
 			_change("weapon", weapon_index)
 		return
-	if key == "horse_color":
-		if horse: horse.material.set_shader_parameter("tint", value)
+	if key in HORSE_COLORS:
+		if horse: horse.material.set_shader_parameter(HORSE_COLORS[key], value)
 		return
 	if key != "weapon":
 		super._change(key, value)
@@ -279,7 +281,9 @@ func _ui() -> void:
 	column.add_child(actions)
 	_category("馬")
 	_pick("騎乗","mount",["なし","馬 0001"])
-	_color("毛色","horse_color","ffffff")
+	_color("体の色","horse_color","ffffff")
+	_color("たてがみの色","horse_mane",Horse.HAIR_COLOR)
+	_color("尻尾の色","horse_tail",Horse.HAIR_COLOR)
 	_color_reset()
 	_label(column,"騎乗中は両手で手綱を持ちます。",14)
 	_label(column,"武器としぐさは降馬後に使えます。",14)
@@ -389,7 +393,7 @@ func apply_recipe(data: Dictionary) -> void:
 	sheathe_button.set_pressed_no_signal(data.sheathed)
 	for key in fields:
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

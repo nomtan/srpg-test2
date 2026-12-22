@@ -1,9 +1,23 @@
 [gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" path="res://scripts/world_jrpg/open_field_seed_bark.gdshader" id="1"]
-[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/seed_bark.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_a_color.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_a_normal.jpg" id="3"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_b_color.jpg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_b_normal.jpg" id="5"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_c_color.jpg" id="6"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_c_normal.jpg" id="7"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_d_color.jpg" id="8"]
+[ext_resource type="Texture2D" path="res://assets/environment/vegetation/textures/bark_d_normal.jpg" id="9"]
 
 [resource]
 resource_name = "TreeSeedBarkMaterial"
 shader = ExtResource("1")
-shader_parameter/bark_texture = ExtResource("2")
+shader_parameter/bark_a = ExtResource("2")
+shader_parameter/bark_a_normal = ExtResource("3")
+shader_parameter/bark_b = ExtResource("4")
+shader_parameter/bark_b_normal = ExtResource("5")
+shader_parameter/bark_c = ExtResource("6")
+shader_parameter/bark_c_normal = ExtResource("7")
+shader_parameter/bark_d = ExtResource("8")
+shader_parameter/bark_d_normal = ExtResource("9")

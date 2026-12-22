@@ -1,6 +1,9 @@
 extends Node3D
 
 const MODEL := "res://assets/characters/tripo/horse/0001/model.glb"
+const HAIR_MASK := "res://assets/characters/tripo/horse/0001/hair_mask.png"
+# The painted colour of the mane and tail.
+const HAIR_COLOR := "3d3f41"
 const SIZE := 1.32
 # Saddle centre in the source mesh, independent of the bounding box origin.
 const CENTER_X := 0.044
@@ -27,6 +30,7 @@ func _ready() -> void:
 	add_child(horse)
 	horse.scale = Vector3.ONE * SIZE
 	material.shader = preload("res://scripts/character_edit/horse.gdshader")
+	material.set_shader_parameter("hair_mask", load(HAIR_MASK))
 	for mesh: MeshInstance3D in horse.find_children("*", "MeshInstance3D", true, false):
 		material.set_shader_parameter("coat", mesh.get_active_material(0).albedo_texture)
 		# The source joins the hooves with thin triangles across the midline.
