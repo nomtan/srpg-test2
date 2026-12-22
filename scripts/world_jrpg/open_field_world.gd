@@ -2747,6 +2747,7 @@ func _spawn_characters() -> void:
 	player.use_3d = use_3d_player
 	player.name = "Explorer"
 	add_child(player)
+	player.spell_released.connect(_on_spell_released)
 	var spawn := Vector2(player_spawn_position.x, player_spawn_position.z)
 	player.position = Vector3(spawn.x, _surface(spawn.x, spawn.y) + 0.05, spawn.y)
 	player.world_facing = Vector3(0.3, 0, -1).normalized()
@@ -2869,6 +2870,51 @@ func _on_player_attack_impact(clip: String) -> void:
 	animation_player.seek(0.0, true)
 	if stops: _hold_clip(animation_player, hold)
 
+## Attack spells home in on the nearest target ahead within reach, else land straight ahead.
+func _spell_aim(spell: Dictionary) -> Vector3:
+	if SpellBook.heals(spell): return player.position
+	var best: Node3D = null
+	var nearest: float = (spell.range + 0.5) * SPELL_STEP
+	for target in _spell_targets():
+		var to := target.position - player.position
+		to.y = 0.0
+		var away := to.length()
+		if away > nearest or (away > 0.3 and to.normalized().dot(player.world_facing.normalized()) < 0.2): continue
+		nearest = away
+		best = target
+	return best.position if best else super._spell_aim(spell)
+
+## Everything a spell can strike in the field: the living enemies and the sparring partner.
+func _spell_targets() -> Array[Node3D]:
+	var targets: Array[Node3D] = []
+	for enemy in enemies:
+		if enemy.can_take_hit(): targets.append(enemy)
+	if sparring_partner: targets.append(sparring_partner)
+	return targets
+
+func _spell_landed(spell: Dictionary, at: Vector3, reach: float) -> void:
+	# SRPG mode may have begun while the spell was in the air.
+	if srpg_battle: return
+	if SpellBook.heals(spell):
+		# Nothing in the field loses HP yet; the number shows what the spell is worth.
+		_show_heal(player.model, int(spell.power))
+		if spell.radius > 0 and sparring_partner and sparring_partner.position.distance_to(at) <= reach: _show_heal(sparring_partner, int(spell.power))
+		return
+	for target in _spell_targets():
+		var to := target.position - at
+		to.y = 0.0
+		var size: int = target.get("footprint") if target.get("footprint") else 1
+		if to.length() > reach + (size - 1) * SPELL_STEP * 0.5: continue
+		_face_toward(target, player.position)
+		if target == sparring_partner:
+			var animation_player: AnimationPlayer = target.animation_player
+			if animation_player and animation_player.has_animation("hit"):
+				animation_player.play("hit", 0.05)
+				animation_player.seek(0.0, true)
+		else:
+			_show_damage(target, PLACEHOLDER_DAMAGE)
+			target.take_hit()
+
 ## Freezes a struck character's clip for the hit-stop, unless another clip has taken over by then.
 func _hold_clip(animation_player: AnimationPlayer, seconds: float) -> void:
 	var clip := animation_player.current_animation
@@ -2897,12 +2943,17 @@ func _show_hits(targets: Array[Node3D], clip: String, hold := -1.0) -> void:
 	player.hold_attack(hold)
 
 ## The damage number pops up just below where the unit's name label (or HP gauge) floats.
-func _show_damage(target: Node3D, amount: int) -> void:
+func _show_damage(target: Node3D, amount: int) -> DamageNumber:
 	var label := target.get_node_or_null("NameLabel") as Node3D
 	var number := DamageNumber.new()
 	number.name = "DamageNumber"
 	add_child(number)
 	number.play(amount, (label.global_position if label else target.global_position + Vector3.UP * 1.6) + Vector3.DOWN * 0.3)
+	return number
+
+## HP restored, in green.
+func _show_heal(target: Node3D, amount: int) -> void:
+	_show_damage(target, amount).modulate = Color(0.55, 1.0, 0.6)
 
 ## SRPG grid view: each unit's name label gives way to an HP gauge in its place (the explorer
 ## has no HP yet and shows a full one); off, the labels come back.

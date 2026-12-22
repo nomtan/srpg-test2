@@ -11,13 +11,20 @@ func _ready() -> void: $VBox/CancelButton.pressed.connect(func() -> void: cancel
 func open(unit: BattleUnit, skills: Array[SkillData]) -> void:
 	for child in list.get_children(): child.queue_free()
 	var first: Button = null
+	# A staff's spells make the list long: two columns keep it on screen.
+	var holder: Container = list
+	if skills.size() > 7:
+		holder = GridContainer.new()
+		(holder as GridContainer).columns = 2
+		list.add_child(holder)
 	for skill in skills:
 		var button := Button.new()
 		button.text = "%s  AP %d" % [skill.skill_name, skill.ap_cost]
 		button.disabled = unit.ap < skill.ap_cost
 		button.pressed.connect(func() -> void: skill_selected.emit(skill))
 		button.mouse_entered.connect(func() -> void: description.text = "%s\n射程 %d-%d / 範囲 %d / AP %d" % [skill.skill_name, skill.min_range, skill.max_range, skill.area_radius, skill.ap_cost])
-		list.add_child(button)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		holder.add_child(button)
 		if not first and not button.disabled: first = button
 	visible = true
 	if first: first.grab_focus()

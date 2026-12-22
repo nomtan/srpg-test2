@@ -1,7 +1,13 @@
 class_name SkillDatabase
 extends Node
 
+const SpellBook := preload("res://scripts/magic/spell_book.gd")
+const SPELL_ELEMENTS := {"fire": BattleUnit.ElementType.FIRE, "ice": BattleUnit.ElementType.ICE, "thunder": BattleUnit.ElementType.THUNDER,
+	"earth": BattleUnit.ElementType.EARTH, "water": BattleUnit.ElementType.WATER, "heal": BattleUnit.ElementType.LIGHT}
+
 var skills: Dictionary = {}
+## Tells whether a unit's weapon is a staff, which brings the SpellBook's spells; null for battles without equipment.
+var equipment_database: EquipmentDatabase
 
 func _ready() -> void:
 	_register(SkillData.create("power_slash", "強斬り", SkillData.SkillType.ATTACK, SkillData.TargetType.ENEMY, SkillData.RangeType.MELEE, BattleUnit.ElementType.NONE, 5, 12, -5, 1, 1, 0, false))
@@ -12,6 +18,15 @@ func _ready() -> void:
 	_register(SkillData.create("piercing_arrow", "貫通矢", SkillData.SkillType.ATTACK, SkillData.TargetType.ENEMY, SkillData.RangeType.RANGED, BattleUnit.ElementType.WIND, 9, 10, -5, 2, 4))
 	_register(SkillData.create("heavy_attack", "強打", SkillData.SkillType.ATTACK, SkillData.TargetType.ENEMY, SkillData.RangeType.MELEE, BattleUnit.ElementType.NONE, 4, 10, -5, 1, 1, 0, false))
 	_register(SkillData.create("guard_stance", "ガードスタンス", SkillData.SkillType.BUFF, SkillData.TargetType.SELF, SkillData.RangeType.MAGIC, BattleUnit.ElementType.NONE, 6, 0, 0, 0, 0, 0, false))
+	for spell in SpellBook.SPELLS: _register(_spell_skill(spell))
+
+func _spell_skill(spell: Dictionary) -> SkillData:
+	var heals := SpellBook.heals(spell)
+	var skill := SkillData.create(spell.id, spell.name, SkillData.SkillType.HEAL if heals else SkillData.SkillType.ATTACK,
+		SkillData.TargetType.ALLY if heals else SkillData.TargetType.ENEMY, SkillData.RangeType.MAGIC, SPELL_ELEMENTS[spell.element],
+		spell.ap, spell.skill_power, 0, 0 if heals else 1, spell.range, spell.radius, false)
+	skill.scaling_type = SkillData.ScalingType.HEALING if heals else SkillData.ScalingType.MAGICAL
+	return skill
 
 func _register(skill: SkillData) -> void: skills[skill.skill_id] = skill
 func configure_phase_11_5_scaling() -> void:
@@ -28,4 +43,10 @@ func get_skills_for_unit(unit: BattleUnit) -> Array[SkillData]:
 	for id in unit.equipped_skill_ids:
 		var skill := get_skill(id)
 		if skill: result.append(skill)
+	# A staff brings its spells on top of the equipped skills, taking none of their slots.
+	var weapon := equipment_database.get_weapon(unit.equipped_weapon_id) if equipment_database else null
+	if weapon and weapon.weapon_type == WeaponData.WeaponType.STAFF:
+		for spell in SpellBook.SPELLS:
+			var skill := get_skill(spell.id)
+			if skill not in result: result.append(skill)
 	return result
