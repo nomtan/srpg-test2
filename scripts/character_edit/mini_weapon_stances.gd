@@ -1,0 +1,109 @@
+extends RefCounted
+## Idle stances of the mini body with a weapon in hand, picked in the edit screen (mini_editor.gd, 待機の構え), saved
+## with the character and posed by mini_combat.gd (_weapon_stance). A new entry shows up in the menu by itself.
+## Without one the loadout keeps its own stance (SwordGait and the like). Walks, runs and attacks are the loadout's.
+##
+## The ids are saved in the recipes: rename the labels, not the ids.
+## weapon: the loadout it belongs to.
+## body: a SwordCombat key (MiniCombat._body); hip and the feet in leg lengths, angles in degrees.
+## turn: how far each foot points outwards, degrees.
+## hands: at, the palm from its own shoulder in arm lengths (+Z forward, -X the character's right); elbow, the way the
+##   elbow points; blade, where the weapon points; optionally roll, the forearm about its own axis (degrees, mirrored on
+##   the left), and bend, where the fingers of an empty hand point. hip instead of at: the palm on the hip.
+## planted: the weapon in the right hand stands on the ground, however long the arms and legs are.
+## breath: seconds per breath.
+const WEAPONS := ["sword_only", "greatsword", "dual_daggers", "staff"]
+const STANCES := {
+	"sword_point": {
+		"label": "中腰（剣先を相手に）",
+		"weapon": "sword_only",
+		"breath": 3.2,
+		"body": {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -16., "hip_yaw": -12., "pitch": 7., "look": .9,
+			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .24)},
+		"turn": {"R": 46., "L": 12.},
+		"hands": {
+			"R": {"at": Vector3(-.30, -.66, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.10, .34, 1)},
+			"L": {"at": Vector3(.40, -.52, .58), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
+		},
+	},
+	"greatsword_shoulder": {
+		"label": "肩に担ぐ",
+		"weapon": "greatsword",
+		"breath": 4.,
+		"body": {"hip": Vector3(.03, -.02, 0), "stance": .08, "roll": -2., "nod": -2.},
+		"turn": {"R": 16., "L": 14.},
+		"hands": {
+			"R": {"at": Vector3(-.62, .04, .34), "elbow": Vector3(-.4, -1, .1), "blade": Vector3(.66, .36, -.74)},
+			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
+		},
+	},
+	"greatsword_planted": {
+		"label": "地面に立てる（逆手）",
+		"weapon": "greatsword",
+		"breath": 4.,
+		"planted": true,
+		"body": {"hip": Vector3(.03, -.02, 0), "stance": .08, "nod": -2.},
+		"turn": {"R": 14., "L": 18.},
+		"hands": {
+			"R": {"at": Vector3(-.74, .34, .20), "elbow": Vector3(-.3, -1, 0), "blade": Vector3(0, -1, 0)},
+			"L": {"hip": true},
+		},
+	},
+	"daggers_guard": {
+		"label": "中腰（両手で構える）",
+		"weapon": "dual_daggers",
+		"breath": 2.6,
+		"body": {"hip": Vector3(0, -.19, 0), "stance": .32, "yaw": 14., "pitch": 8., "look": .9,
+			"step": Vector3(0, 0, .14), "back": Vector3(0, 0, -.14)},
+		"turn": {"R": 20., "L": 40.},
+		"hands": {
+			"R": {"at": Vector3(.14, -.46, .62), "elbow": Vector3(-1, -.4, 0), "blade": Vector3(-1, -.42, .40)},
+			"L": {"at": Vector3(.42, .06, .62), "elbow": Vector3(1, -1, 0), "blade": Vector3(1, -.55, .40)},
+		},
+	},
+	"daggers_hang": {
+		"label": "逆手で下げる",
+		"weapon": "dual_daggers",
+		"breath": 3.6,
+		"body": {"hip": Vector3(0, -.01, 0), "stance": .06, "nod": 2.},
+		"turn": {"R": 14., "L": 14.},
+		"hands": {
+			"R": {"at": Vector3(-.34, -.88, .12), "elbow": Vector3(-1, 0, -.5), "blade": Vector3(-.36, -.75, -.48)},
+			"L": {"at": Vector3(.34, -.88, .12), "elbow": Vector3(1, 0, -.5), "blade": Vector3(.36, -.75, -.48)},
+		},
+	},
+	"staff_planted": {
+		"label": "地面に立てる",
+		"weapon": "staff",
+		"breath": 4.,
+		"planted": true,
+		"body": {"hip": Vector3(.03, -.01, 0), "stance": .05},
+		"turn": {"R": 12., "L": 16.},
+		"hands": {
+			"R": {"at": Vector3(-.62, -.30, .36), "elbow": Vector3(-.5, -1, -.3), "blade": Vector3(0, 1, 0)},
+			"L": {"hip": true},
+		},
+	},
+	"staff_point": {
+		"label": "片手で先を敵に向ける",
+		"weapon": "staff",
+		"breath": 3.2,
+		"body": {"hip": Vector3(0, -.14, 0), "stance": .26, "yaw": -14., "hip_yaw": -10., "pitch": 5., "look": .9,
+			"step": Vector3(0, 0, -.22), "back": Vector3(0, 0, .22)},
+		"turn": {"R": 44., "L": 12.},
+		"hands": {
+			"R": {"at": Vector3(-.34, -.62, .28), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.08, .42, 1)},
+			"L": {"at": Vector3(.40, -.54, .56), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
+		},
+	},
+}
+
+
+## The ids as the recipes save them, "" (the loadout's own stance) first.
+static func ids() -> Array:
+	return [""] + STANCES.keys()
+
+
+## The stances of a loadout.
+static func of(weapon: String) -> Array:
+	return STANCES.keys().filter(func(id: String) -> bool: return STANCES[id].weapon == weapon)

@@ -20,6 +20,7 @@ const Prop := preload("res://scripts/character_edit/fantasy_prop.gd")
 const StaffClips := preload("res://scripts/character_edit/attack_clips.gd")
 const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
 const StandPoses := preload("res://scripts/character_edit/mini_stand_poses.gd")
+const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
 
 # The mini body's joints at rest (mini.gdshader bends about the same points). Shoulder and hip for the left side
 # (x mirrored for the right), the knee and ankle from the hip; heights stretch with the legs slider.
@@ -55,7 +56,17 @@ const BLEND_PACE := .2
 const GUARD_HOLD := .8
 # The slash effects are placed for a body with its shoulders at standard 001's height; lowered to the mini's.
 const FX_DROP := .1
-const DIRECTIONS := ["upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
+# A chosen weapon stance (mini_weapon_stances.gd) is further from the attacks than the loadout's own: eased longer.
+const STANCE_IN := .12
+const STANCE_OUT := .30
+# From the grip to the weapon's tip, and to the foot of the staff.
+const TIPS := {"sword_only": Gear.GRIP.y * Gear.SWORD_SCALE, "greatsword": Gear.GS_GRIP.y * Gear.GS_SCALE,
+	"dual_daggers": Gear.DG_GRIP.y * Gear.DG_SCALE, "staff": .42}
+const STAFF_FOOT := .45
+const GROUND_GAP := .02
+# Pose values only the weapon stances have, and what the other poses mean without them.
+const STANCE_VALUES := {"size_R": 1., "slide_R": 0., "wrist_R": 0., "roll_L": 0.}
+const DIRECTIONS := ["bend_L", "upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
 # ATTACKS field -> clip, per loadout.
 const CLIPS := {
 	"sword_only": {"slash_clip": Gear.SLASH, "overhead_clip": Gear.OVERHEAD},
@@ -69,6 +80,12 @@ const CLIPS := {
 }
 
 var kind := ""
+## The idle stance picked for the weapon (mini_weapon_stances.gd); "" or another weapon's: the loadout's own.
+var stance := "":
+	set(value):
+		if value == stance: return
+		stance = value
+		if state == "idle": state = ""
 ## Body sliders: build (shoulder width), arm length and leg length.
 var body := 1.
 var reach := 1.
@@ -231,10 +248,21 @@ func equip(id: String) -> void:
 	_uniform("rigged", id != "")
 	# The staff leaves the casting hand free. The bow's drawing hand closes on the string.
 	_uniform("grip_right", not id.begins_with("stowed_"))
-	_uniform("grip_left", not id.begins_with("stowed_") and id not in ["", "staff", "sword_only"])
+	_uniform("grip_left", _left_fist())
 	_uniform("sword_wrist", Vector4(0, 0, 0, 1))
 	_uniform("left_wrist", Vector4(0, 0, 0, 1))
 	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_dual_daggers", "stowed_bow", "stowed_staff"])
+
+
+func _left_fist() -> bool:
+	if kind == "greatsword" and state == "idle" and not _stance().is_empty(): return false
+	return not kind.begins_with("stowed_") and kind not in ["", "staff", "sword_only"]
+
+
+## The chosen stance, {} for the loadout's own.
+func _stance() -> Dictionary:
+	var spec: Dictionary = Stances.STANCES.get(stance, {})
+	return spec if spec.get("weapon", "") == kind else {}
 
 
 func _describe() -> void:
@@ -310,7 +338,9 @@ func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
 		blend_from = output
 		blend_time = 0.
 		blend_length = BLEND_IN if wanted == "attack" else (BLEND_PACE if state in ["walk", "idle"] else BLEND_OUT)
+		if not _stance().is_empty(): blend_length = STANCE_IN if wanted == "attack" else maxf(blend_length, STANCE_OUT)
 		state = wanted
+		_uniform("grip_left", _left_fist())
 	var pose: Dictionary
 	match state:
 		"attack":
@@ -732,6 +762,11 @@ func _mix(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
 			TYPE_VECTOR3:
 				out[key] = (from as Vector3).slerp(to, t) if key in DIRECTIONS else (from as Vector3).lerp(to, t)
 			_: out[key] = lerpf(from, to, t)
+	for key: String in STANCE_VALUES:
+		if a.has(key) != b.has(key):
+			out[key] = lerpf(a.get(key, STANCE_VALUES[key]), b.get(key, STANCE_VALUES[key]), t)
+	if a.has("bend_L") != b.has("bend_L"):
+		out.bend_L = (a.get("bend_L", a.fore_L) as Vector3).slerp(b.get("bend_L", b.fore_L), t)
 	return out
 
 
@@ -904,6 +939,7 @@ func _animate_stand(spec: Dictionary, id: String, time: float) -> void:
 
 
 func _idle_pose() -> Dictionary:
+	if not _stance().is_empty(): return _weapon_stance(_stance())
 	var spec := _gait()
 	if not spec.is_empty():
 		return _stance_pose(spec.stance, fposmod(idle_time / spec.stance.length, 1.))
@@ -920,6 +956,60 @@ func _idle_pose() -> Dictionary:
 		"staff":
 			return _staff_pose(-1, 0.)
 	return _body({})
+
+
+## A stance of mini_weapon_stances.gd, breathing. The arms are solved after the breath, so that a planted weapon stays put.
+func _weapon_stance(spec: Dictionary) -> Dictionary:
+	var at: float = TAU * idle_time / spec.breath
+	var breath := sin(at)
+	var key: Dictionary = spec.body.duplicate()
+	key.pitch = key.get("pitch", 0.) + .9 * breath
+	key.nod = key.get("nod", 0.) + .7 * sin(at - .6)
+	var planted: bool = spec.get("planted", false)
+	var still := _body(spec.body)
+	key.hip = key.get("hip", Vector3.ZERO) + Vector3(.010 * sin(at * .5), .008 * breath, 0)
+	var pose := _body(key)
+	for side: String in ["R", "L"]:
+		var sign_x := _s(side)
+		var out := deg_to_rad(spec.turn[side]) * sign_x
+		pose["turn_" + side] = out
+		pose["knee_" + side] = Basis(Vector3.UP, out) * Vector3.BACK
+		var hand: Dictionary = spec.hands[side]
+		if hand.get("hip", false):
+			var hip: Vector3 = (pose.hips as Transform3D) * (_pelvis() + Vector3(sign_x * .148, .085, .045))
+			_reach(pose, side, hip, Vector3(sign_x, .1, -.35))
+			pose["bend_" + side] = Vector3(-sign_x * .75, -.35, .55).normalized()
+			_rest_grip(pose, side)
+			continue
+		var from := _shoulder(still if planted else pose, side)
+		var drift := Vector3.ZERO if planted else Vector3(0, .012 * sin(at - .9), 0)
+		_reach(pose, side, from + (hand.at + drift) * _arm_length(), hand.elbow)
+		if hand.has("roll"): pose["roll_" + side] = deg_to_rad(hand.roll) * sign_x
+		if hand.has("bend"): pose["bend_" + side] = (hand.bend as Vector3).normalized()
+		if not hand.has("blade"):
+			_rest_grip(pose, side)
+			continue
+		var palm: Vector3 = _arm_joints(pose, side)[2]
+		pose["grip_" + side] = _grip(pose["fore_" + side], _above_ground(palm, hand.blade) if not planted else hand.blade)
+	if planted:
+		var height: float = _arm_joints(pose, "R")[2].y
+		# The staff slides through the hand to the ground. The greatsword is longer than the arm can lift its hilt, and
+		# is drawn as much smaller as brings its tip to the ground.
+		if kind == "staff": pose.slide_R = STAFF_FOOT - height
+		else: pose.size_R = height / TIPS[kind]
+	if kind == "staff": pose.wrist_R = 1.
+	return pose
+
+
+## The blade's direction, raised where the tip would go into the ground (long arms, short legs).
+func _above_ground(palm: Vector3, blade: Vector3) -> Vector3:
+	blade = blade.normalized()
+	var lowest: float = (GROUND_GAP - palm.y) / TIPS[kind]
+	if blade.y >= lowest: return blade
+	lowest = clampf(lowest, -1., .9)
+	var level := Vector3(blade.x, 0, blade.z)
+	level = level.normalized() if level.length_squared() > 1e-6 else Vector3.BACK
+	return level * sqrt(1. - lowest * lowest) + Vector3.UP * lowest
 
 
 ## SwordCombat._breathe (KT_BREATH): the pelvis and everything above it rise, fall and drift, the feet kept planted.
@@ -1098,6 +1188,11 @@ func _staff_light() -> void:
 
 func _apply(pose: Dictionary) -> void:
 	var values := {"rig_hips": pose.hips, "rig_chest": pose.chest, "rig_head": pose.head, "rig_legs": pose.legs}
+	var chosen := not _stance().is_empty()
+	if kind in Stances.WEAPONS:
+		# A stance may bend a wrist the next pose leaves straight.
+		values.sword_wrist = Vector4(0, 0, 0, 1)
+		values.left_wrist = Vector4(0, 0, 0, 1)
 	for side: String in ["R", "L"]:
 		var suffix := "_" + side.to_lower()
 		var axis := Vector3(_s(side), -1, 0).normalized()
@@ -1121,13 +1216,12 @@ func _apply(pose: Dictionary) -> void:
 			# Align the finger curl with the handle, choosing the nearer of its two directions.
 			var rotation := Quaternion.IDENTITY
 			if state == "idle":
-				var grip: Basis = pose["grip_" + side]
-				var along := Vector3.BACK if (fore * Vector3.BACK).dot(grip.y) >= 0. else Vector3.FORWARD
-				var rest := Basis(axis, along, axis.cross(along))
-				rotation = (fore.transposed() * grip * rest.transposed()).get_rotation_quaternion()
-				if rotation.w < 0.:
-					rotation = -rotation
+				rotation = _wrist_turn(fore, pose["grip_" + side], axis)
 			values["sword_wrist" if side == "R" else "left_wrist"] = Vector4(rotation.x, rotation.y, rotation.z, rotation.w)
+		elif side == "R" and ((chosen and state == "idle" and kind != "staff") or pose.get("wrist_R", 0.) > 0.):
+			var turn := _wrist_turn(fore, pose.grip_R, axis)
+			if kind == "staff": turn = Quaternion.IDENTITY.slerp(turn, pose.wrist_R)
+			values["sword_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
 		elif kind in ["sword_shield", "sword_only", "greatsword"] and side == "R":
 			# Fingers curl along axis around the model's +Z handle. Match the
 			# nearer end of the handle so a trailing sword doesn't invert the wrist.
@@ -1143,7 +1237,8 @@ func _apply(pose: Dictionary) -> void:
 			if twist.w < 0:
 				twist = -twist
 			values["sword_wrist"] = Vector4(twist.x, twist.y, twist.z, twist.w)
-		(hands[side] as Node3D).transform = Transform3D(pose["grip_" + side], joints[2])
+		var size: float = pose.get("size_R", 1.) if side == "R" else 1.
+		(hands[side] as Node3D).transform = Transform3D((pose["grip_" + side] as Basis).scaled(Vector3.ONE * size), joints[2])
 		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
 		var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
 		var knee_rest := _knee_local(side)
@@ -1155,6 +1250,10 @@ func _apply(pose: Dictionary) -> void:
 		values["rig_thigh" + suffix] = _segment(knee_rest, leg[0] - hip, pose["knee_" + side])
 		values["rig_shin" + suffix] = _segment(ankle_rest - knee_rest, leg[1] - leg[0], pose["knee_" + side])
 		values["rig_foot" + suffix] = Basis(Vector3.UP, pose["turn_" + side])
+	if staff != null and (chosen and state == "idle" or blend_time < blend_length and pose.has("slide_R")):
+		# Attacks and the loadout's own stance place the staff themselves (_staff_arms).
+		var held: Basis = pose.grip_R
+		staff.transform = Transform3D(held, hands.R.position + held.y * pose.get("slide_R", 0.))
 	if kind in ["stowed_greatsword", "stowed_bow", "stowed_staff"]:
 		var tip := Gear.GS_BACK_TIP.normalized()
 		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16)
@@ -1193,6 +1292,14 @@ func _apply(pose: Dictionary) -> void:
 			material.set_shader_parameter(key, values[key])
 	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + neck_offset + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
 	rig.reset_bone_poses()
+
+
+## The wrist's turn that closes the fingers around the handle, whichever way round is nearer: a reversed grip is as good.
+func _wrist_turn(fore: Basis, grip: Basis, axis: Vector3) -> Quaternion:
+	var along := Vector3.BACK if (fore * Vector3.BACK).dot(grip.y) >= 0. else Vector3.FORWARD
+	var rest := Basis(axis, along, axis.cross(along))
+	var turn := (fore.transposed() * grip * rest.transposed()).get_rotation_quaternion()
+	return -turn if turn.w < 0. else turn
 
 
 ## The rotation taking a leg segment from its rest direction to dir, its front kept toward front.

@@ -1,0 +1,111 @@
+extends SceneTree
+## godot --headless --path . --script scripts/character_edit/check_mini_stances.gd
+## Every weapon stance (mini_weapon_stances.gd) at the slider limits: the weapon in the hand, its tip on or above the
+## ground, planted ones still while the body breathes. Then the way to the attacks, the walk and back, and the recipe.
+
+const Store := preload("res://scripts/character_edit/character_store.gd")
+const Actor := preload("res://scripts/character_edit/saved_character.gd")
+const Motion := preload("res://scripts/character_edit/character_motion.gd")
+const STEP := 1. / 60.
+
+var failed := false
+var editor: Node3D
+var rig: Node3D
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, message: String) -> void:
+	if ok: return
+	push_error(message)
+	failed = true
+
+
+func _pick(id: String) -> void:
+	var weapon: String = editor.Stances.STANCES[id].weapon
+	editor.fields.weapon.select(editor.Reference.WARDROBE.weapon.keys().find(weapon))
+	editor._change("weapon", editor.fields.weapon.selected)
+	editor.stance_menu.select(editor.stance_menu.get_item_index(editor.Stances.ids().find(id)))
+	editor.stance_menu.item_selected.emit(editor.stance_menu.selected)
+
+
+## The weapons in hand as [grip frame, tip] per side.
+func _weapons() -> Array:
+	var frames := [rig.staff.transform] if rig.kind == "staff" else [rig.hands.R.transform]
+	if rig.kind == "dual_daggers": frames.append(rig.hands.L.transform)
+	return frames.map(func(frame: Transform3D) -> Array: return [frame, frame * Vector3(0, rig.TIPS[rig.kind], 0)])
+
+
+func _run() -> void:
+	editor = load("res://samples/JRPGCharacterEdit2.tscn").instantiate()
+	root.add_child(editor)
+	editor.set_process(false)
+	rig = editor.combat
+	for id: String in editor.Stances.STANCES:
+		var planted: bool = editor.Stances.STANCES[id].get("planted", false)
+		for limits: Vector3 in [Vector3.ONE, Vector3(.8, 1.5, 1), Vector3(1.5, .8, 2.5), Vector3(1.5, 1.5, .8), Vector3(.8, .8, .8)]:
+			editor._change("arms", limits.x)
+			editor._change("legs", limits.y)
+			editor._change("build", limits.z)
+			_pick(id)
+			var feet := []
+			for frame in 240:
+				rig.animate(STEP, 0., 0)
+				if frame < 30: continue
+				var at := "%s %s" % [id, limits]
+				for weapon: Array in _weapons():
+					_check((weapon[1] as Vector3).y > -.001, at + ": tip in the ground")
+				if rig.kind == "staff":
+					var local: Vector3 = rig.staff.transform.affine_inverse() * rig.hands.R.position
+					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")
+				if planted:
+					var foot: Vector3 = _weapons()[0][1] if rig.kind != "staff" else rig.staff.transform * Vector3(0, -rig.STAFF_FOOT, 0)
+					_check(absf(foot.y) < .001, at + ": planted weapon off the ground")
+					feet.append(foot)
+			if planted: _check(feet.all(func(foot: Vector3) -> bool: return foot.distance_to(feet[0]) < .001), id + ": planted weapon slides")
+	for key: String in ["arms", "legs", "build"]: editor._change(key, 1.)
+	# Into every attack and the walk, and back: no jump of the weapon hand when the stance comes or goes.
+	for id: String in editor.Stances.STANCES:
+		_pick(id)
+		for i in 60: rig.animate(STEP, 0., 0)
+		for entry: Array in Motion.attacks(rig.kind, true):
+			rig.play(entry[1])
+			_check(not rig.action.is_empty(), "%s: %s does not start" % [id, entry[0]])
+			_settle(id, entry[0], 400, 0)
+		_settle(id, "walk", 60, 1)
+		_settle(id, "stand", 60, 0)
+		_check(rig.state == "idle" and is_equal_approx(rig.hands.L.scale.x, 1.), id + ": does not come back")
+	# The recipe keeps the stance by id, and an old recipe opens without one.
+	_pick("staff_point")
+	var path := Store.path_for("mini", "構え確認_%d" % Time.get_ticks_usec())
+	_check(Store.save(path, "構え確認", "mini", editor.recipe()) == OK, "Not saved")
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_check(raw.recipe.settings.stance == "staff_point", "Stance not saved by id")
+	_pick("sword_point")
+	editor.apply_recipe(Store.read(path).recipe)
+	_check(rig.kind == "staff" and rig.stance == "staff_point" and editor.stance_menu.text == editor.Stances.STANCES.staff_point.label, "Stance not read back")
+	var actor := Actor.spawn(editor, path)
+	_check(actor.model.combat.stance == "staff_point", "Stance missing on the map")
+	raw.recipe.settings.erase("stance")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(raw))
+	file.close()
+	editor.apply_recipe(Store.read(path).recipe)
+	_check(rig.kind == "staff" and rig.stance == "", "Old recipe not read")
+	DirAccess.remove_absolute(path)
+	if not failed: print("Mini stances: %d stances at the slider limits, attacks, walk and recipe passed." % editor.Stances.STANCES.size())
+	quit(1 if failed else 0)
+
+
+func _settle(id: String, what: String, frames: int, pace: int) -> void:
+	var before: Vector3 = rig.hands.R.position
+	var state: String = rig.state
+	for i in frames:
+		if rig.player.is_playing(): rig.player.advance(STEP)
+		rig.animate(STEP, 0., pace)
+		var now: Vector3 = rig.hands.R.position
+		if state != rig.state: _check(now.distance_to(before) < .06, "%s %s: the hand jumps %.3f" % [id, what, now.distance_to(before)])
+		before = now
+		state = rig.state

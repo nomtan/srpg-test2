@@ -74,6 +74,7 @@ var pace := 0
 var visual_pace := 0.0
 var blink_time := -2.8
 const Reference := preload("res://scripts/character_edit/appearance.gd")
+const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
 var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
 var gesture := ""
 var gesture_time := 0.
@@ -85,7 +86,7 @@ static func asset_choices() -> Dictionary:
 	var cuts := []
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
-	return {"cut": cuts, "weapon": Reference.WARDROBE.weapon.keys(),
+	return {"cut": cuts, "stance": Stances.ids(), "weapon": Reference.WARDROBE.weapon.keys(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values()}
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 8,
@@ -358,6 +359,9 @@ func _change(key: String, value: Variant) -> void:
 			var id: String = Reference.WARDROBE.weapon.keys()[int(value)]
 			combat.materials = materials
 			combat.equip("stowed_" + id if sheathed and id != "" else id)
+			return
+		"stance":
+			combat.stance = Stances.ids()[int(value)]
 			return
 		"build": combat.body = value
 		"arms":
