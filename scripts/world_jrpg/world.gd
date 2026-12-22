@@ -128,6 +128,7 @@ func _ready() -> void:
 	_cache_heights()
 	_build_world()
 	_setup_view()
+	_fill_roster()
 	_setup_hud()
 	_spawn_characters()
 	_focus_player()
@@ -481,17 +482,20 @@ func _build_details(parent: Node3D) -> void:
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		parent.add_child(label)
 
+## The HUD, the switch button and the spawns all go by the roster, so it is filled before any of them.
+func _fill_roster() -> void:
+	if not character_roster.is_empty(): return
+	character_roster = [
+		preload("res://scenes/characters/tripo_roster/charcter001.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter002.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter003.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter004.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter005.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter006.tscn"),
+	]
+
 func _spawn_characters() -> void:
 	story = JSON.parse_string(FileAccess.get_file_as_string(story_path))
-	if character_roster.is_empty():
-		character_roster = [
-			preload("res://scenes/characters/tripo_roster/charcter001.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter002.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter003.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter004.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter005.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter006.tscn"),
-		]
 	player = Explorer.new()
 	if player_model: player.model_scene = player_model
 	player.use_3d = use_3d_player
