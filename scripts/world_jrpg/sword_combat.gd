@@ -323,7 +323,7 @@ const DG_GUARD_KEYS := [
 	{"t": 0.0},
 	{"t": 0.12, "pitch": 6.0, "hip": Vector3(0,-.12,-.02), "step": Vector3(0,0,.06), "back": Vector3(0,0,-.1),
 		"arm": [Vector3(-.3,-.45,.85), Vector3(.3,.7,.85)], "blade": Vector3(.9,.75,.1),
-		"off": [Vector3(.3,-.45,.8), Vector3(-.3,.7,.8)], "blade_l": Vector3(-.9,.75,.3)},
+		"off": [Vector3(.3,-.45,.8), Vector3(-.3,.7,.8)], "blade_l": Vector3(-.9,.75,.22)},
 ]
 
 # Bow in the left hand, arrows drawn with the right. The bow source stands along +Y with its string side toward +X
