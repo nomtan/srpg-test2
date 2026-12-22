@@ -100,6 +100,28 @@ uniform float iris_size = 1.0;
 uniform float blink;
 uniform float blush; // standing poses: hatched cheeks
 uniform float sweat; // and a drop on the left cheek
+// An expression (mini_expressions.gd), laid over the eyes, brows and mouth chosen in the editor. The defaults leave
+// the face as it is. Right and left are the character's: the right side is -X, on the left of the screen.
+uniform bool ex_marks = false; // whether an expression is on
+uniform sampler2D ex_mouths : filter_linear_mipmap, repeat_disable;
+uniform int ex_mouth = 0; // cell of ex_mouths, from 1; 0 keeps the chosen mouth
+uniform bool ex_brows;
+uniform vec4 ex_brow_r = vec4(0.); // raise, tilt (temple up), arch and pinch (towards the nose), in thousandths
+uniform vec4 ex_brow_l = vec4(0.);
+uniform float ex_open = 1.; // scales the opening of the lids
+uniform vec2 ex_lid = vec2(2.,0.); // height and tilt of a lowered upper lid, in half-widths of the eye
+uniform int ex_shut = 0; // closed eyes: 1 calm, 2 smiling, 3 strained
+uniform int ex_eye = -1; // replaces the kind of iris
+uniform float ex_iris = 1.;
+uniform float ex_gaze = 0.; // sideways, in half-widths, positive towards +X
+uniform float ex_blush = 0.;
+uniform float ex_flush = 0.; // red across the nose, above 1 over the forehead too
+uniform float ex_shadow = 0.; // between the eyes
+uniform float ex_furrow = 0.;
+uniform float ex_bags = 0.;
+uniform float ex_gloom = 0.; // vertical lines on the right cheek
+uniform int ex_tears = 0; // 1 a drop in one corner, 2 welling in both eyes
+uniform int ex_sweat = 0; // bits: 1 left cheek, 2 forehead, 4 right cheek
 uniform bool beard;
 uniform bool is_beard;
 uniform int style;
@@ -658,6 +680,15 @@ void vertex() {
 	}
 }
 
+// Narrow eyes that never show an iris stay that way.
+int eye_kind() {
+	return ex_eye >= 0 && eye_type != 1 ? ex_eye : eye_type;
+}
+
+float iris_scale() {
+	return iris_size*ex_iris;
+}
+
 float stroke(vec2 p, vec2 start, vec2 d, float width) {
 	float t = clamp(dot(p-start,d)/max(dot(d,d),.000001),0.,1.);
 	float dist = length(p-start-t*d);
@@ -670,28 +701,28 @@ vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
 	float r = length(p);
 	float aa = max(.015, fwidth(r)*.6);
 	vec3 sclera = vec3(white);
-	if (eye_type==3) sclera *= vec3(.10,.075,.095);
-	if (eye_type==5) sclera *= vec3(.69,.105,.085);
+	if (eye_kind()==3) sclera *= vec3(.10,.075,.095);
+	if (eye_kind()==5) sclera *= vec3(.69,.105,.085);
 	float light = smoothstep(-.82,.78,p.y);
 	vec3 ink = vec3(.085,.055,.07);
 	vec3 fill = eye*mix(.46,1.42,light);
 	vec3 rim = eye*.48;
 	float shine = 1.-smoothstep(.082-aa,.082+aa,length(p-vec2(.4,.27)));
-	if (eye_type<=5) {
+	if (eye_kind()<=5) {
 		// Taper both ends of the vertical pupil.
 		float slit = abs(p.x)-.115*(1.-p.y*p.y);
 		fill = mix(ink,fill,smoothstep(-aa,aa,slit));
-		if (eye_type!=2)
+		if (eye_kind()!=2)
 			shine = max(shine,1.-smoothstep(.16-aa,.16+aa,length(p-vec2(-.31,-.51))));
-	} else if (eye_type==6) {
+	} else if (eye_kind()==6) {
 		float rings = .5-.5*cos(23.*r);
 		fill = mix(ink,eye*1.5,rings*(1.-smoothstep(.05,.22,aa)));
 		shine = 0.;
-	} else if (eye_type==7) {
+	} else if (eye_kind()==7) {
 		vec2 star = sqrt(abs(p+vec2(0.,.16)));
 		shine = max(shine,1.-smoothstep(.78-aa,.78+aa,star.x+star.y));
 		fill *= .72;
-	} else if (eye_type==8) {
+	} else if (eye_kind()==8) {
 		fill = mix(eye,vec3(.97),.78)*mix(.83,1.,light);
 		rim = fill*.83;
 		shine = 0.;
@@ -703,7 +734,8 @@ vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
 	// Follow the dark painted border instead of drawing an elliptical rim.
 	float border = (1.-smoothstep(.045,.10,paint_red))*smoothstep(.62,.85,r);
 	fill = mix(fill,rim,border);
-	return mix(sclera,mix(fill,vec3(1.),shine),iris_mask);
+	vec3 glint = ex_eye == 7 ? vec3(1.,.90,.50) : vec3(1.);
+	return mix(sclera,mix(fill,glint,shine),iris_mask);
 }
 
 // Local x runs from the nose (-1) to the temple (+1). Heights are in half-widths.
@@ -738,7 +770,7 @@ float iris_edge(vec2 px) {
 	float side = 80.-22.*pow(t,6.);
 	// The lid hides the top of a full-size iris; round it off once a smaller one drops clear.
 	float top = clamp((212.-px.y)/122.,0.,1.);
-	side -= 46.*pow(top,5.)*(1.-smoothstep(.85,1.,iris_size));
+	side -= 46.*pow(top,5.)*(1.-smoothstep(.85,1.,iris_scale()));
 	return max(abs(px.x-232.-12.*t)-side,max(px.y-293.,90.-px.y));
 }
 
@@ -759,13 +791,13 @@ vec3 standard_iris(vec2 p, float white, float aa) {
 		size = 1.15; // fill the taller opening
 		middle.y = -.06;
 	}
-	size *= iris_size;
+	size *= iris_scale();
 	// One half-width of the opening is 152 px of the texture.
 	vec2 px = vec2(235.,205.)-152.*(p-middle)/size;
 	return painted_iris(px,iris_edge(px),white,aa*152./size);
 }
 
-vec3 styled_eye(vec2 q, float opening, float shut) {
+vec3 styled_eye(vec2 q, float opening, float shut, float gaze) {
 	vec2 pos = (q-vec2(.074,.766))/.038;
 	float u = pos.x;
 	float aa = clamp(fwidth(pos.y)*.55,.012,.11);
@@ -788,13 +820,14 @@ vec3 styled_eye(vec2 q, float opening, float shut) {
 	float aperture = max(max(v-top,bottom-v),abs(u)-.87+.17*depth);
 	float white = mix(.76,.99,smoothstep(.05,.37,top-v));
 	vec2 radius = vec2(.57,shape==1 || shape==3 ? .81 : .69);
-	vec2 p = (vec2(u,v)+vec2(.14,.06))/radius;
-	if (eerie) p = (vec2(u,v)-vec2(-.14,.24))/.45;
-	p /= iris_size;
+	float iu = u-gaze;
+	vec2 p = (vec2(iu,v)+vec2(.14,.06))/radius;
+	if (eerie) p = (vec2(iu,v)-vec2(-.14,.24))/.45;
+	p /= iris_scale();
 	float r = length(p);
 	float mask = eye_fill(r-1.,aa*2.);
 	vec3 detail;
-	if (eye_type>=2) {
+	if (eye_kind()>=2) {
 		detail = patterned_eye(vec2(p.x,-p.y),white,mask,1.-r);
 	} else if (eerie) {
 		// The eerie eye keeps its own plain, pupil-less iris.
@@ -802,7 +835,7 @@ vec3 styled_eye(vec2 q, float opening, float shut) {
 		fill = mix(fill,eye*.32,smoothstep(.86,.97,r));
 		detail = mix(vec3(white),fill,mask);
 	} else {
-		detail = standard_iris(vec2(u,v),white,aa);
+		detail = standard_iris(vec2(iu,v),white,aa);
 	}
 	vec3 paint = mix(skin,detail,eye_fill(aperture,aa));
 	float lid = abs(v-top-width*.48)-width*.58;
@@ -813,6 +846,34 @@ vec3 styled_eye(vec2 q, float opening, float shut) {
 	paint = mix(paint,liner_color,.48*eye_fill(max(fold,abs(u+.57)-.36),aa));
 	if (eerie) paint = mix(paint,liner_color,.76*eye_fill(max(abs(v-bottom)-.045,abs(u)-.71),aa));
 	return mix(paint,mix(skin,liner_color,extent*eye_fill(abs(pos.y-closed)-.052,aa)),shut);
+}
+
+// A lowered upper lid, straight and tilted, over any painted eye. It never rises above the lid of the eye itself.
+// Returns the paint and how far it covers what was there.
+vec4 lowered_lid(vec2 q, float opening) {
+	float u = (q.x-.074)/.038;
+	float pos = (q.y-.766)/.038;
+	float aa = clamp(fwidth(pos)*.55,.012,.11);
+	float own = shape==0 ? .58-.06*u*u : lid_height(clamp(u,-1.,1.));
+	float height = mix(lid_closed(u),min(ex_lid.x+ex_lid.y*u,own),min(opening,1.));
+	float across = smoothstep(-1.16,-1.06,u)*(1.-smoothstep(1.24,1.34,u));
+	float above = eye_fill(height-pos,aa)*across;
+	float thick = (.15+.05*u)*smoothstep(-1.08,-.70,u)*(1.-smoothstep(.98,1.24,u));
+	float band = eye_fill(abs(pos-height-thick*.5)-thick*.5,aa)*step(.004,thick);
+	return vec4(mix(skin,liner_color,band),max(above,band));
+}
+
+vec3 shut_eye(vec2 q) {
+	float u = (q.x-.074)/.040;
+	float pos = (q.y-.766)/.038;
+	float aa = clamp(fwidth(pos)*.55,.012,.11);
+	float height = -.36+.24*u*u;
+	if (ex_shut==2) height = .20-.46*u*u;
+	if (ex_shut==3) height = .02+.13*u-.20*u*u;
+	float thick = (.105+.035*u)*(1.-smoothstep(.72,1.06,abs(u)));
+	float band = eye_fill(abs(pos-height)-thick,aa)*step(.002,thick);
+	if (ex_shut==1) band = max(band,stroke(q,vec2(.074+.040*.80,.766-.038*.21),vec2(.009,.0005),.0028));
+	return mix(skin,liner_color,band);
 }
 
 // Same lash sizes as the normal eye, rooted on the lids of the selected shape.
@@ -835,6 +896,12 @@ float styled_lashes(vec2 q, float opening, float shut) {
 	return strokes*smoothstep(0.,.12,lash);
 }
 
+// Feather a skin patch around the baked line, below the nose. offset is from the middle of the mouth.
+vec3 clean_mouth(vec3 base, vec2 offset) {
+	float mask = 1.-smoothstep(.76,1.,length(offset/vec2(.023,.007)));
+	return mix(base,skin*(female ? vec3(.99,1.04,1.08) : vec3(.99,.98,.96)),mask);
+}
+
 // The original mouth is painted on each base. Keep it untouched for index 0.
 vec3 draw_mouth(vec3 base, vec2 pos) {
 	vec2 center = female ? vec2(-.002,.6965) : vec2(0.,.699);
@@ -843,14 +910,30 @@ vec3 draw_mouth(vec3 base, vec2 pos) {
 	if (cell.x<=0. || cell.x>=1. || cell.y<=0. || cell.y>=1.) return base;
 	vec2 tile = vec2(float((mouth_shape-1)%5),float((mouth_shape-1)/5));
 	vec4 ink = texture(mouths,(tile+cell)/vec2(5.,3.));
-	// Feather the skin patch around the baked line, below the nose.
-	float mask = 1.-smoothstep(.76,1.,length(offset/vec2(.023,.007)));
-	vec3 clean = mix(base,skin*(female ? vec3(.99,1.04,1.08) : vec3(.99,.98,.96)),mask);
-	return mix(clean,ink.rgb,ink.a);
+	return mix(clean_mouth(base,offset),ink.rgb,ink.a);
+}
+
+// The mouth of an expression: larger cells than draw_mouth, reaching from the nose to the chin.
+vec3 draw_expression_mouth(vec3 base, vec2 pos) {
+	vec2 offset = pos-(female ? vec2(-.002,.6965) : vec2(0.,.699));
+	vec2 cell = vec2(offset.x/.120+.5,.4-offset.y/.075);
+	if (cell.x<=0. || cell.x>=1. || cell.y<=0. || cell.y>=1.) return base;
+	vec2 tile = vec2(float((ex_mouth-1)%5),float((ex_mouth-1)/5));
+	vec4 ink = texture(ex_mouths,(tile+cell)/5.);
+	return mix(base,ink.rgb,ink.a);
+}
+
+// A drop: a circle below, narrowing to a point. d is measured from the middle of the circle.
+vec3 draw_drop(vec3 base, vec2 d, float amount) {
+	float width = .0062*sqrt(clamp(1.-pow(d.y/.0062,2.),0.,1.));
+	if (d.y > 0.) width = .0062*(1.-smoothstep(0.,.017,d.y));
+	float inside = d.y > -.0062 && d.y < .017 ? width-abs(d.x) : -1.;
+	vec3 drop = mix(vec3(.45,.60,.74),vec3(.90,.97,1.),smoothstep(.0006,.0018,inside));
+	return mix(base,drop,amount*smoothstep(-.0004,.0004,inside));
 }
 
 // Cartoon marks on the cheeks, in rest space like the mouth.
-vec3 draw_marks(vec3 base, vec2 pos) {
+vec3 draw_marks(vec3 base, vec2 pos, float blush_amount) {
 	vec2 cheek = vec2(abs(pos.x)-.082,pos.y-.716);
 	float glow = 1.-smoothstep(.2,1.,length(cheek/vec2(.034,.018)));
 	// Parallel strokes leaning the same way on both sides.
@@ -858,14 +941,60 @@ vec3 draw_marks(vec3 base, vec2 pos) {
 	float cell = abs(fract(local.x/.0105+.5)-.5)*.0105;
 	float hatch = (1.-smoothstep(.0010,.0019,cell))*(1.-smoothstep(.0075,.0105,abs(local.y)))
 		*(1.-smoothstep(.0145,.016,abs(local.x)));
-	base = mix(base,vec3(.93,.42,.36),blush*max(.38*glow,.62*hatch));
-	// A drop: a circle below, narrowing to a point.
-	vec2 d = pos-vec2(.101,.727);
-	float width = .0062*sqrt(clamp(1.-pow(d.y/.0062,2.),0.,1.));
-	if (d.y > 0.) width = .0062*(1.-smoothstep(0.,.017,d.y));
-	float inside = d.y > -.0062 && d.y < .017 ? width-abs(d.x) : -1.;
-	vec3 drop = mix(vec3(.45,.60,.74),vec3(.90,.97,1.),smoothstep(.0006,.0018,inside));
-	return mix(base,drop,sweat*smoothstep(-.0004,.0004,inside));
+	base = mix(base,vec3(.93,.42,.36),blush_amount*max(.38*glow,.62*hatch));
+	return draw_drop(base,pos-vec2(.101,.727),sweat);
+}
+
+// The marks of an expression around the eyes, brows and nose.
+vec3 draw_expression_marks(vec3 base, vec2 pos) {
+	float x = abs(pos.x);
+	float y = pos.y-(female ? 0. : .004);
+	// Soft shade falling from the brows, narrowing down the nose.
+	float down = clamp((.806-y)/.066,0.,1.);
+	float shade = (1.-smoothstep(.006,.052-.020*down,x))*smoothstep(0.,.45,down)*(1.-smoothstep(.45,1.,down));
+	base *= mix(vec3(1.),vec3(.90,.75,.68),ex_shadow*shade);
+	// One wide blush over both cheeks and the nose, with strokes leaning the same way.
+	float rise = y-.727-.010*(1.-smoothstep(.0,.045,x));
+	float band = exp(-rise*rise/(rise > 0. ? .00011 : .00026))*(1.-smoothstep(.060,.118,x));
+	// It stays below the eyes, which carry their own paint.
+	band *= mix(1.,1.-smoothstep(.733,.743,y),smoothstep(.030,.046,x));
+	float slant = pos.x-.45*(y-.73);
+	float hatch = 1.-smoothstep(.0008,.0016,abs(fract(slant/.0095)-.5)*.0095);
+	hatch *= smoothstep(.721,.724,y)*(1.-smoothstep(.737,.740,y))*(1.-smoothstep(.088,.092,x));
+	float brow_heat = smoothstep(.800,.830,y)*(1.-smoothstep(.835,.905,y))*(1.-smoothstep(.05,.115,x));
+	float heat = max(min(ex_flush,1.)*max(.62*band,.55*hatch),.46*max(ex_flush-1.,0.)*brow_heat);
+	base = mix(base,vec3(.95,.40,.36),heat);
+	// Two creases where the brows meet.
+	float crease_ink = max(stroke(vec2(x,y),vec2(.017,.801),vec2(-.006,.013),.0013),
+		stroke(vec2(x,y),vec2(.012,.796),vec2(.004,.006),.0010));
+	base = mix(base,vec3(.68,.33,.27),.75*ex_furrow*crease_ink);
+	float u = (x-.074)/.027;
+	float bags = 0.;
+	for (int i=0;i<3;i++) {
+		float k = float(i);
+		float line = abs(y-(.7365-.0038*k+.0035*u*u+.0012*u));
+		bags = max(bags,(1.-smoothstep(.0004,.0013,line))*(1.-smoothstep(.55,.95-.15*k,abs(u-.25*k))));
+	}
+	base = mix(base,vec3(.45,.24,.22),.62*ex_bags*bags);
+	float strand = (pos.x+.079)/.0068;
+	float drop_end = .706+.006*abs(floor(strand+.5));
+	float gloom = (1.-smoothstep(.0005,.0012,abs(strand-floor(strand+.5))*.0068))*step(abs(strand),2.5)
+		*smoothstep(drop_end,drop_end+.010,y)*(1.-smoothstep(.732,.734,y));
+	base = mix(base,vec3(.33,.29,.42),.72*ex_gloom*gloom);
+	if (ex_tears==2) {
+		vec2 d = (vec2(x,y)-vec2(.086,.7455))/vec2(.024,.0082);
+		d.y -= .55*d.x*d.x+.12*d.x;
+		float inside = 1.-length(d);
+		vec3 water = mix(vec3(.50,.64,.76),vec3(.93,.98,1.),smoothstep(.06,.30,inside));
+		base = mix(base,water,(.94-.34*smoothstep(.25,.7,inside))*smoothstep(-.05,.05,inside));
+		base = draw_drop(base,vec2(x,pos.y)-vec2(.099,.713),1.);
+	} else if (ex_tears==1) {
+		base = draw_drop(base,vec2(pos.x+.106,y-.742),1.);
+	}
+	if ((ex_sweat&1)!=0) base = draw_drop(base,pos-vec2(.101,.722),1.);
+	if ((ex_sweat&2)!=0) base = draw_drop(base,pos-vec2(.072,.868),1.);
+	if ((ex_sweat&4)!=0) base = draw_drop(base,pos-vec2(-.100,.704),1.);
+	return base;
 }
 
 vec3 hair_tint(float y, float z) {
@@ -928,21 +1057,29 @@ vec3 suit_tint(vec3 c, vec3 p) {
 }
 
 // Mirrored face coordinates. t runs from the inner end to the temple.
-float styled_brow(vec2 p) {
+// pose: raise, tilt, arch and pinch of an expression, in thousandths.
+float styled_brow(vec2 p, vec4 pose) {
+	pose *= .001;
+	p.x += pose.w;
 	float t = (p.x-.031)/.087;
 	float arch = 4.*t*(1.-t);
+	p.y -= pose.x+pose.y*(t-.5)+pose.z*(arch-.7);
 	// Measure each style from the centre of the painted normal brow.
 	float base = female ? .8285 : .829;
+	// An expression tilts slanted brows itself: leave only a trace of their own slant.
+	float own = ex_brows ? .3 : 1.;
 	float h = base+.009*(t-.5)+.006*(arch-.7);
 	float r = .0055;
-	if (brow_type==1) {
+	if (brow_type==0) {
+		r = .0042; // as fine as the painted brow that an expression replaces
+	} else if (brow_type==1) {
 		r = .011;
 	} else if (brow_type==2) {
 		r = .0026;
 	} else if (brow_type==3) {
-		h = base+.035*(t-.5);
+		h = base+.035*own*(t-.5);
 	} else if (brow_type==4) {
-		h = base-.019*(t-.5)-.006*(arch-.7);
+		h = base-.019*own*(t-.5)-.006*(arch-.7);
 	} else if (brow_type==5) {
 		vec2 d = p-vec2(.049,base);
 		d.y -= .22*d.x;
@@ -954,7 +1091,7 @@ float styled_brow(vec2 p) {
 	} else if (brow_type==8) {
 		h = base+.014*(arch-.8);
 		r *= max(arch,0.);
-	} else {
+	} else if (brow_type==9) {
 		r = .008;
 	}
 	float taper = min(smoothstep(0.,.10,t),1.-smoothstep(.72,1.,t));
@@ -1046,7 +1183,7 @@ void fragment() {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
 			vec3 face = c*skin/vec3(1.,.79,.66);
-			bool custom_brow = brow_type>0 && z>.05 && x<.135 && e.y>.800 && e.y<.875;
+			bool custom_brow = (brow_type>0 || ex_brows) && z>.05 && x<.135 && e.y>.790 && e.y<.890;
 			if (custom_brow && e.y>.812) {
 				// Remove the painted brow before compositing the scaled eyes.
 				float ridge = .823+.155*(x-.04)+(female ? .005 : 0.);
@@ -1079,7 +1216,8 @@ void fragment() {
 				float local = ex-.067;
 				// Mirror one contour and keep lashes in the same coordinates as the lids.
 				float opening = (1.-blink)*(eye_opening<.4 ? eye_opening/.4 : 1.+.45*(eye_opening-.4));
-				opening *= 1.-.16*maturity();
+				opening *= (1.-.16*maturity())*ex_open;
+				float gaze = rest.x < 0. ? -ex_gaze : ex_gaze; // positive towards the temple
 				if (eye_type==1) opening = 0.;
 				float shut = 1.-smoothstep(.02,.24,opening);
 				float closed = .752+5.*local*local;
@@ -1088,9 +1226,14 @@ void fragment() {
 				float lid_area = smoothstep(.030,.050,ex)*(1.-smoothstep(.102,.123,ex))
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
 				vec3 lid_skin = skin;
-				if (shape!=0) {
+				vec4 lid = vec4(0.);
+				if (ex_lid.x < 2. && shape!=6 && eye_type!=1) lid = lowered_lid(q,opening);
+				if (ex_shut>0) {
+					c = mix(face,shut_eye(q),edge);
+				} else if (shape!=0) {
 					float strokes = styled_lashes(q,opening,shut);
-					c = mix(face,mix(styled_eye(q,opening,shut),lash_color,strokes),max(edge,strokes));
+					vec3 paint = mix(styled_eye(q,opening,shut,gaze),lash_color,strokes);
+					c = mix(face,mix(paint,lid.rgb,lid.a),max(edge,strokes*(1.-lid.a)));
 				} else {
 					float sample_y = .766+(q.y-center)/max(.01,opening);
 					vec3 paint = texture(eyes,vec2(.5-ex/.256,(.816-clamp(sample_y,.730,.805))/.096)).rgb;
@@ -1103,18 +1246,18 @@ void fragment() {
 					float coverage = visible_eye*smoothstep(0.,.08,opening);
 					vec3 detail = mix(lid_skin,vec3(paint.r),white);
 					detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
-					if (iris_size!=1.) {
+					if (iris_scale()!=1. || gaze!=0.) {
 						// Redraw the iris at its new size inside the painted opening.
 						vec2 px = vec2(512.-4000.*ex,4000.*(.816-sample_y));
-						vec2 scaled = vec2(235.,205.)+(px-vec2(235.,205.))/iris_size;
+						vec2 scaled = vec2(235.,205.)+(px+vec2(152.*gaze,0.)-vec2(235.,205.))/iris_scale();
 						float aa = clamp(fwidth(scaled.y)*.55,1.,16.);
 						float sclera = mix(.84,.99,smoothstep(142.,162.,px.y));
 						// Leave a sliver of white at the nose, where the painted opening fades into skin.
-						float edge = max(iris_edge(scaled),(px.x-321.)/iris_size);
+						float edge = max(iris_edge(scaled),(px.x-321.)/iris_scale());
 						vec3 resized;
-						if (eye_type>=2) {
-							vec2 p = vec2((.069-ex)/.021,(.766-sample_y)/.026);
-							resized = patterned_eye(p/iris_size,mix(.78,.99,smoothstep(-.9,.15,p.y)),eye_fill(edge,aa),-edge/80.);
+						if (eye_kind()>=2) {
+							vec2 p = vec2((.069-ex+.038*gaze)/.021,(.766-sample_y)/.026);
+							resized = patterned_eye(p/iris_scale(),mix(.78,.99,smoothstep(-.9,.15,p.y)),eye_fill(edge,aa),-edge/80.);
 						} else {
 							resized = painted_iris(scaled,edge,sclera,aa);
 						}
@@ -1123,7 +1266,7 @@ void fragment() {
 						// The old iris outline is warm enough to pass for liner: keep only the lid.
 						if (px.y>98.) liner *= smoothstep(.06,.13,paint.r-paint.b)*(1.-smoothstep(235.,255.,px.y))
 							*(1.-smoothstep(111.,115.,px.y)*smoothstep(135.,141.,px.x)*(1.-smoothstep(165.,171.,px.x)));
-					} else if (eye_type>=2) {
+					} else if (eye_kind()>=2) {
 						vec2 p = vec2((.069-ex)/.021,(.766-sample_y)/.026);
 						// The two painted glints read as white inside the standard iris.
 						// Cover only those interior spots so each pattern can add its own shine.
@@ -1149,9 +1292,9 @@ void fragment() {
 						strokes = max(strokes,stroke(q,bottom,vec2(.005,-.009)*lash,.0015)*(1.-shut));
 					}
 					paint = mix(paint,lash_color,strokes*smoothstep(0.,.12,lash));
-					c = mix(face,paint,max(edge,strokes));
+					c = mix(face,mix(paint,lid.rgb,lid.a),max(edge,strokes*(1.-lid.a)));
 				}
-			} else if (brow_type==0) {
+			} else if (brow_type==0 && !ex_brows) {
 				float brow = smoothstep(.814,.820,e.y)*(1.-smoothstep(.86,.87,e.y))
 					*smoothstep(.025,.036,x)*(1.-smoothstep(.116,.128,x))*smoothstep(.05,.075,z);
 				c = mix(face,brow_color*(.55+c.g),brow*(1.-smoothstep(.50,.72,c.g)));
@@ -1159,16 +1302,19 @@ void fragment() {
 				c = face;
 			}
 			if (custom_brow) {
-				c = mix(c,brow_color,styled_brow(vec2(x,e.y))*smoothstep(.05,.075,z));
+				c = mix(c,brow_color,styled_brow(vec2(x,e.y),rest.x < 0. ? ex_brow_r : ex_brow_l)*smoothstep(.05,.075,z));
 			}
 			if (wrinkle > 0. && z > .04 && e.y < .87) {
 				float depth = wrinkle*face_wrinkles(e)*smoothstep(.04,.065,z);
 				c *= mix(vec3(1.),vec3(.48,.27,.23),depth);
 			}
-			if (mouth_shape>0 && z>.061) {
-				c = draw_mouth(c,rest.xy);
+			if (z>.061) {
+				if (ex_mouth>0) c = clean_mouth(c,rest.xy-(female ? vec2(-.002,.6965) : vec2(0.,.699)));
+				else if (mouth_shape>0) c = draw_mouth(c,rest.xy);
 			}
-			if ((blush>0. || sweat>0.) && z>.045) c = draw_marks(c,rest.xy);
+			float cheeks = max(blush,ex_blush);
+			if ((cheeks>0. || sweat>0.) && z>.045) c = draw_marks(c,rest.xy,cheeks);
+			if (ex_marks && z>.045) c = draw_expression_marks(c,rest.xy);
 			if (has_hair && z<.04 && y>.700) {
 				// Follow the ear rim in bind space, tapering to a short sideburn.
 				vec2 ear = (vec2(z,y)-vec2(-.022,.755))/vec2(.029,.046);
@@ -1187,6 +1333,8 @@ void fragment() {
 				bool lip = abs(y-.714+.28*x)<.008 && x<.046;
 				if ((style==0 && lip)||(style==1 && chin && x<.034)||(style==2 && (lip||chin))) c=hair*shade;
 			}
+			// These mouths open too wide to stay inside a painted beard.
+			if (ex_mouth>0 && z>.061) c = draw_expression_mouth(c,rest.xy);
 		} else if (outfit >= 3) {
 			vec3 neck_skin = mix(skin*.88,c*skin/vec3(1.,.79,.66),smoothstep(.646,.672,y));
 			c = mix(inner,neck_skin,smoothstep(.60,.632,y));

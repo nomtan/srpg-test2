@@ -12,6 +12,8 @@ const FIELD_SCALE := 1.5
 @export_enum("standard", "mini") var local_kind := "standard"
 ## Size and shading of the JRPG field maps; off keeps the edit screen's.
 @export var field_look := false
+## Mini characters only: an id of mini_expressions.gd ("smile", "anger", ...). Empty keeps the face as it was made.
+@export var expression := ""
 var model: Node3D
 var display_name := ""
 var character_id := ""
@@ -81,6 +83,14 @@ func _ready() -> void:
 			for material: ShaderMaterial in model.materials:
 				material.set_shader_parameter("field_toon", true)
 	play_animation("idle")
+	if expression != "" and not set_expression(expression):
+		push_warning("Expression unavailable: " + expression)
+
+## Changes the face of a mini character; "" puts its own back. False on a standard body or for an unknown id.
+func set_expression(id: String) -> bool:
+	if not model is Mini or not model.set_expression(id): return false
+	expression = id
+	return true
 
 func play_animation(clip: String) -> bool:
 	if not model: return false

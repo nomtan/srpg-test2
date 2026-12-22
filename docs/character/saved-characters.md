@@ -39,9 +39,21 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 通常頭身の戦闘モーション・エフェクト・命中時刻 | `scripts/world_jrpg/sword_combat.gd` |
 | ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、`mini_greatsword.gd` |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
+| ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 
 確認：`godot --headless --fixed-fps 60 --path . --script res://test/saved_world_test.gd -- mini`（`standard` も同様）
+
+## ミニキャラの表情
+
+エディット画面の「表情」で「通常」と33種類の表情を試せます。「顔をアップ」で拡大、「順番に再生」で自動的に切り替わります。目の色・まぶたと眉の種類・肌の色などキャラの設定は保ったまま、眉・まぶた・瞳・口と、涙・汗・赤面などの記号を重ねます。しぐさ・歩行・攻撃と同時に使えます（しぐさ自身の表情より優先）。
+
+- 表情は保存データに含めません。同じキャラを場面ごとに違う表情で使えます。
+- マップでは SavedCharacter の `Expression` に ID を入れるか、`npc.set_expression("anger")` で切り替えます。`""` で元の顔に戻ります。ID は `mini_expressions.gd` の `LIST` のキーです。
+- `LIST` に項目を足すと、エディット画面のボタンも増えます。
+- 「糸目」「キツネ目」のキャラは、目を開ける表情でも細目のままです。
+
+確認：`godot --headless --path . --script res://test/mini_expression_test.gd`
 
 ## スクリプトからの生成
 
