@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="256" viewBox="0 0 320 64">
-  <!-- 5 x 2 cells, each 64 x 32, in mouth_shape order starting at 1 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="384" viewBox="0 0 320 96">
+  <!-- 5 x 3 cells, each 64 x 32, in mouth_shape order starting at 1.
+       The third row is for standing poses only (mini_stand_poses.gd), not in the editor's menu -->
   <g stroke="#803e34" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none">
     <path d="M19 16 Q23 18 30 18 M34 18 Q40 18 45 16"/>
     <g transform="translate(64 0)">
@@ -31,5 +32,15 @@
       <path fill="#fffaf2" stroke="none" d="M21 6 Q32 7 43 6 L41 8 Q32 10 23 8Z"/>
       <path fill="#ef9289" stroke="none" d="M15 22 Q32 7 49 22 Q49 27 42 26 Q32 25 22 26 Q15 27 15 22"/>
     </g>
+    <g transform="translate(0 64)">
+      <path fill="#fffcfa" d="M12 11 Q32 15 52 11 Q51 24 32 24 Q13 24 12 11Z"/>
+      <path stroke-width=".9" stroke="#c79a90" d="M14 18 Q32 21 50 18"/>
+    </g>
+    <g transform="translate(64 64)">
+      <path fill="#b05b55" d="M12 7 Q32 11 52 7 Q51 28 32 28 Q13 28 12 7Z"/>
+      <path fill="#fffaf2" stroke="none" d="M13.5 8.2 Q32 12 50.5 8.2 L49.5 11.5 Q32 15.5 14.5 11.5Z"/>
+      <path fill="#ef9289" stroke="none" d="M19 23.5 Q32 15 45 23.5 Q40 27.2 32 27.2 Q24 27.2 19 23.5Z"/>
+    </g>
+    <path d="M143 78 Q160 88 177 78"/>
   </g>
 </svg>

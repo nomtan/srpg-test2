@@ -18,7 +18,8 @@ var dragging := false
 var pitch := 0.0
 var sheathe_button := CheckButton.new()
 var weapon_index := 0
-const GESTURES := {"laugh":"笑う", "cross":"腕を組む", "kneel":"ひざまずく", "pray":"祈る", "down":"うつむく", "talk":"話す（手振り）"}
+static var GESTURES := {"laugh":"笑う", "cross":"腕を組む", "kneel":"ひざまずく", "pray":"祈る", "down":"うつむく", "talk":"話す（手振り）"}.merged(
+	preload("res://scripts/character_edit/mini_stand_poses.gd").labels())
 var gesture_menu := OptionButton.new()
 var actions := GridContainer.new()
 
@@ -85,6 +86,7 @@ func _change(key: String, value: Variant) -> void:
 		combat.equip("")
 		combat._uniform("rigged", true)
 		combat._uniform("grip_right", false)
+		combat._uniform("grip_left", false)
 		_layout()
 		return
 	combat.equip(id)
@@ -325,6 +327,9 @@ func _set_gesture(id: String) -> void:
 	_change("pace", 0.)
 	_change("blink", 0.)
 	_change("mouth_shape", mouth)
+	_change("brow_type", brow)
+	_change("blush", 0.)
+	_change("sweat", 0.)
 	_change("weapon", weapon_index)
 
 func _layout() -> void:

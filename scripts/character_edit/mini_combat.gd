@@ -19,6 +19,7 @@ const BowShotFx := preload("res://scripts/world_jrpg/bow_shot_fx.gd")
 const Prop := preload("res://scripts/character_edit/fantasy_prop.gd")
 const StaffClips := preload("res://scripts/character_edit/attack_clips.gd")
 const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
+const StandPoses := preload("res://scripts/character_edit/mini_stand_poses.gd")
 
 # The mini body's joints at rest (mini.gdshader bends about the same points). Shoulder and hip for the left side
 # (x mirrored for the right), the knee and ankle from the hip; heights stretch with the legs slider.
@@ -427,7 +428,8 @@ func _uniform(key: String, value: Variant) -> void:
 
 # --- Poses ------------------------------------------------------------------------------------------------
 # A pose: "hips" and "chest" (Transform3D), "head" (world Basis), per side "upper_"/"fore_" (arm directions), "grip_"
-# (the hand's weapon frame), "foot_" (ankle target), "turn_" (foot turn, radians), "knee_" (knee direction), and
+# (the hand's weapon frame), "roll_" and "bend_"
+# (optional: roll of the forearm in radians, where the fingers point), "foot_" (ankle target), "turn_" (foot turn, radians), "knee_" (knee direction), and
 # "legs" (1 posed feet, 0 the walk's stride).
 
 func _s(side: String) -> float:
@@ -509,8 +511,10 @@ func _body(key: Dictionary) -> Dictionary:
 		pose["knee_" + side] = Basis(Vector3.UP, turn) * Vector3.BACK
 	var yaw := deg_to_rad(key.get("yaw", 0.))
 	var chest := Basis.from_euler(Vector3(deg_to_rad(key.get("pitch", 0.)), yaw, 0)) * Basis(Vector3.UP, hip_yaw)
+	if key.has("roll"): chest = Basis(Vector3.BACK, deg_to_rad(key.roll)) * chest
 	pose.chest = _about(chest, center + Vector3(0, SPINE, 0), offset)
 	pose.head = Basis(Vector3.RIGHT, deg_to_rad(key.get("nod", 0.))) * Basis(Vector3.UP, -(yaw + hip_yaw) * key.get("look", .7)) * chest
+	if key.has("tilt"): pose.head = Basis(Vector3.BACK, deg_to_rad(key.tilt)) * (pose.head as Basis)
 	for side: String in ["R", "L"]:
 		_hang(pose, side)
 	return pose
@@ -825,6 +829,9 @@ func _katana_frames() -> void:
 
 ## Targets relative to the shoulder midpoint, in the mini's +Z forward space.
 func animate_gesture(id: String, time: float) -> void:
+	if StandPoses.POSES.has(id):
+		_animate_stand(StandPoses.POSES[id], id, time)
+		return
 	var breath := sin(time * 2.7)
 	var beat := sin(time * 16.) * (.65 + .35 * cos(time * 3.))
 	var wave := sin(time * 4.)
@@ -860,6 +867,39 @@ func animate_gesture(id: String, time: float) -> void:
 		_reach(pose, side, _shoulders(pose) + target, Vector3(sign_x * .7, -1., .15))
 	var weight := smoothstep(0., .76 if id == "kneel" else .36, time)
 	output = _mix(_body({}), pose, weight)
+	_apply(output)
+
+
+## A standing pose (mini_stand_poses.gd), eased in from the hanging arms and kept alive by the breath.
+func _animate_stand(spec: Dictionary, id: String, time: float) -> void:
+	var breath := sin(time * 2.7)
+	var key: Dictionary = spec.body.duplicate()
+	key.pitch = key.get("pitch", 0.) + .8 * breath
+	key.nod = key.get("nod", 0.) + .6 * sin(time * 2.7 - .6)
+	var bounce := 0.
+	match id:
+		"ready": bounce = .012 * sin(time * 5.4)
+		"greeting": bounce = -.004 + .004 * breath
+	key.hip = key.get("hip", Vector3.ZERO) + Vector3.UP * bounce
+	var pose := _body(key)
+	var rest := _body({})
+	for side: String in ["R", "L"]:
+		var sign_x := _s(side)
+		var out := deg_to_rad(spec.turn[side]) * sign_x
+		pose["turn_" + side] = out
+		pose["knee_" + side] = Basis(Vector3.UP, out) * Vector3.BACK
+		var hand: Array = spec.hands[side]
+		var target: Vector3 = hand[0]
+		if id == "greeting" and side == "R":
+			# Two waves or so, then the raised hand only drifts.
+			target.x += .13 * lerpf(1., .12, smoothstep(1.8, 2.8, time)) * sin(time * 9.)
+		_reach(pose, side, _shoulders(pose) + target * _arm_length(), hand[1])
+		pose["roll_" + side] = deg_to_rad(hand[2]) * sign_x
+		rest["roll_" + side] = 0.
+		pose["bend_" + side] = (hand[3] as Vector3).normalized() if hand.size() > 3 else pose["fore_" + side]
+		rest["bend_" + side] = rest["fore_" + side]
+		_uniform("grip_right" if side == "R" else "grip_left", side in spec.get("fists", []))
+	output = _mix(rest, pose, smoothstep(0., .36, time))
 	_apply(output)
 
 
@@ -1064,6 +1104,15 @@ func _apply(pose: Dictionary) -> void:
 		var joints := _arm_joints(pose, side)
 		var upper := Basis(Quaternion(axis, pose["upper_" + side]))
 		var fore := Basis(Quaternion(upper * axis, pose["fore_" + side])) * upper
+		var roll: float = pose.get("roll_" + side, 0.)
+		if roll != 0.:
+			# Turn the palm about the arm, part of the way from the shoulder so that the elbow does not pinch.
+			upper = Basis(pose["upper_" + side] as Vector3, roll * .5) * upper
+			fore = Basis(pose["fore_" + side] as Vector3, roll) * fore
+		if pose.has("bend_" + side):
+			var fingers := (fore.transposed() * (pose["bend_" + side] as Vector3)).normalized()
+			var bend := Quaternion(axis, fingers)
+			values["sword_wrist" if side == "R" else "left_wrist"] = Vector4(bend.x, bend.y, bend.z, bend.w)
 		values["rig_shoulder" + suffix] = joints[0]
 		values["rig_elbow" + suffix] = joints[1]
 		values["rig_upper" + suffix] = upper

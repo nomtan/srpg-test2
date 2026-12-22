@@ -98,6 +98,8 @@ uniform float eye_opening = .4;
 uniform float wrinkle = 0.;
 uniform float iris_size = 1.0;
 uniform float blink;
+uniform float blush; // standing poses: hatched cheeks
+uniform float sweat; // and a drop on the left cheek
 uniform bool beard;
 uniform bool is_beard;
 uniform int style;
@@ -840,11 +842,30 @@ vec3 draw_mouth(vec3 base, vec2 pos) {
 	vec2 cell = vec2(offset.x,-offset.y)/vec2(.080,.040)+.5;
 	if (cell.x<=0. || cell.x>=1. || cell.y<=0. || cell.y>=1.) return base;
 	vec2 tile = vec2(float((mouth_shape-1)%5),float((mouth_shape-1)/5));
-	vec4 ink = texture(mouths,(tile+cell)/vec2(5.,2.));
+	vec4 ink = texture(mouths,(tile+cell)/vec2(5.,3.));
 	// Feather the skin patch around the baked line, below the nose.
 	float mask = 1.-smoothstep(.76,1.,length(offset/vec2(.023,.007)));
 	vec3 clean = mix(base,skin*(female ? vec3(.99,1.04,1.08) : vec3(.99,.98,.96)),mask);
 	return mix(clean,ink.rgb,ink.a);
+}
+
+// Cartoon marks on the cheeks, in rest space like the mouth.
+vec3 draw_marks(vec3 base, vec2 pos) {
+	vec2 cheek = vec2(abs(pos.x)-.082,pos.y-.716);
+	float glow = 1.-smoothstep(.2,1.,length(cheek/vec2(.034,.018)));
+	// Parallel strokes leaning the same way on both sides.
+	vec2 local = vec2(pos.x-sign(pos.x)*.082-.45*cheek.y,cheek.y);
+	float cell = abs(fract(local.x/.0105+.5)-.5)*.0105;
+	float hatch = (1.-smoothstep(.0010,.0019,cell))*(1.-smoothstep(.0075,.0105,abs(local.y)))
+		*(1.-smoothstep(.0145,.016,abs(local.x)));
+	base = mix(base,vec3(.93,.42,.36),blush*max(.38*glow,.62*hatch));
+	// A drop: a circle below, narrowing to a point.
+	vec2 d = pos-vec2(.101,.727);
+	float width = .0062*sqrt(clamp(1.-pow(d.y/.0062,2.),0.,1.));
+	if (d.y > 0.) width = .0062*(1.-smoothstep(0.,.017,d.y));
+	float inside = d.y > -.0062 && d.y < .017 ? width-abs(d.x) : -1.;
+	vec3 drop = mix(vec3(.45,.60,.74),vec3(.90,.97,1.),smoothstep(.0006,.0018,inside));
+	return mix(base,drop,sweat*smoothstep(-.0004,.0004,inside));
 }
 
 vec3 hair_tint(float y, float z) {
@@ -1147,6 +1168,7 @@ void fragment() {
 			if (mouth_shape>0 && z>.061) {
 				c = draw_mouth(c,rest.xy);
 			}
+			if ((blush>0. || sweat>0.) && z>.045) c = draw_marks(c,rest.xy);
 			if (has_hair && z<.04 && y>.700) {
 				// Follow the ear rim in bind space, tapering to a short sideburn.
 				vec2 ear = (vec2(z,y)-vec2(-.022,.755))/vec2(.029,.046);

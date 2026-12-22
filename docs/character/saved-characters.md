@@ -38,6 +38,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 攻撃の一覧と名前 | `scripts/character_edit/character_motion.gd`（`ATTACKS`、ミニ専用は `MINI_ATTACKS`） |
 | 通常頭身の戦闘モーション・エフェクト・命中時刻 | `scripts/world_jrpg/sword_combat.gd` |
 | ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、`mini_greatsword.gd` |
+| ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 
 確認：`godot --headless --fixed-fps 60 --path . --script res://test/saved_world_test.gd -- mini`（`standard` も同様）

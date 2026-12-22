@@ -78,6 +78,7 @@ var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
 var gesture := ""
 var gesture_time := 0.
 var mouth := 0
+var brow := 0
 
 # Asset IDs remain stable when the editor menu order changes.
 static func asset_choices() -> Dictionary:
@@ -351,6 +352,8 @@ func _change(key: String, value: Variant) -> void:
 	match key:
 		"mouth_shape":
 			mouth = value
+		"brow_type":
+			brow = value
 		"weapon":
 			var id: String = Reference.WARDROBE.weapon.keys()[int(value)]
 			combat.materials = materials
@@ -438,6 +441,9 @@ func _process(delta: float) -> void:
 			combat._uniform("mouth_shape", 10 if sin(gesture_time*16.) > -.4 else 2)
 		elif gesture == "talk":
 			combat._uniform("mouth_shape", 6 if sin(gesture_time*19.) + sin(gesture_time*6.)*.65 > .1 else mouth)
+		elif combat.StandPoses.POSES.has(gesture):
+			var face: Dictionary = combat.StandPoses.POSES[gesture].face
+			for key: String in face: combat._uniform(key, face[key])
 	elif combat.kind != "":
 		combat.animate(delta,phase,pace)
 
