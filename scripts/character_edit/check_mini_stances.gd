@@ -57,6 +57,8 @@ func _run() -> void:
 				var at := "%s %s" % [id, limits]
 				for weapon: Array in _weapons():
 					_check((weapon[1] as Vector3).y > -.001, at + ": tip in the ground")
+				if rig.kind == "sword_shield":
+					_check((rig.hands.L.transform * Vector3(0, -rig.SHIELD_FOOT, 0)).y > -.001, at + ": shield in the ground")
 				if rig.kind == "staff":
 					var local: Vector3 = rig.staff.transform.affine_inverse() * rig.hands.R.position
 					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")

@@ -9,10 +9,10 @@ extends RefCounted
 ## turn: how far each foot points outwards, degrees.
 ## hands: at, the palm from its own shoulder in arm lengths (+Z forward, -X the character's right); elbow, the way the
 ##   elbow points; blade, where the weapon points; optionally roll, the forearm about its own axis (degrees, mirrored on
-##   the left), and bend, where the fingers of an empty hand point. hip instead of at: the palm on the hip.
+##   the left), and bend, where the fingers of an empty hand point. shield instead of blade: where its face looks. hip instead of at: the palm on the hip.
 ## planted: the weapon in the right hand stands on the ground, however long the arms and legs are.
 ## breath: seconds per breath.
-const WEAPONS := ["sword_only", "greatsword", "dual_daggers", "staff"]
+const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff"]
 const STANCES := {
 	"sword_point": {
 		"label": "中腰（剣先を相手に）",
@@ -24,6 +24,19 @@ const STANCES := {
 		"hands": {
 			"R": {"at": Vector3(-.30, -.66, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.10, .34, 1)},
 			"L": {"at": Vector3(.40, -.52, .58), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
+		},
+	},
+	# sword_point with the shield held out in place of the open hand.
+	"sword_shield_point": {
+		"label": "中腰（剣先を相手に）",
+		"weapon": "sword_shield",
+		"breath": 3.2,
+		"body": {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -16., "hip_yaw": -12., "pitch": 7., "look": .9,
+			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .24)},
+		"turn": {"R": 46., "L": 12.},
+		"hands": {
+			"R": {"at": Vector3(-.30, -.66, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.10, .34, 1)},
+			"L": {"at": Vector3(.56, -.40, .52), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(.40, 0, 1)},
 		},
 	},
 	"greatsword_shoulder": {

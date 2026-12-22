@@ -60,9 +60,11 @@ const FX_DROP := .1
 const STANCE_IN := .12
 const STANCE_OUT := .30
 # From the grip to the weapon's tip, and to the foot of the staff.
-const TIPS := {"sword_only": Gear.GRIP.y * Gear.SWORD_SCALE, "greatsword": Gear.GS_GRIP.y * Gear.GS_SCALE,
+const TIPS := {"sword_only": Gear.GRIP.y * Gear.SWORD_SCALE, "sword_shield": Gear.GRIP.y * Gear.SWORD_SCALE,
+	"greatsword": Gear.GS_GRIP.y * Gear.GS_SCALE,
 	"dual_daggers": Gear.DG_GRIP.y * Gear.DG_SCALE, "staff": .42}
 const STAFF_FOOT := .45
+const SHIELD_FOOT := Gear.SHIELD_GRIP.y * Gear.SHIELD_SCALE
 const GROUND_GAP := .02
 # Pose values only the weapon stances have, and what the other poses mean without them.
 const STANCE_VALUES := {"size_R": 1., "slide_R": 0., "wrist_R": 0., "roll_L": 0.}
@@ -983,9 +985,16 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			continue
 		var from := _shoulder(still if planted else pose, side)
 		var drift := Vector3.ZERO if planted else Vector3(0, .012 * sin(at - .9), 0)
-		_reach(pose, side, from + (hand.at + drift) * _arm_length(), hand.elbow)
+		var target: Vector3 = from + (hand.at + drift) * _arm_length()
+		if hand.has("shield"): target.y = maxf(target.y, SHIELD_FOOT + GROUND_GAP)
+		_reach(pose, side, target, hand.elbow)
 		if hand.has("roll"): pose["roll_" + side] = deg_to_rad(hand.roll) * sign_x
 		if hand.has("bend"): pose["bend_" + side] = (hand.bend as Vector3).normalized()
+		if hand.has("shield"):
+			var face := (hand.shield as Vector3).normalized()
+			var up := Vector3.UP.slide(face).normalized()
+			pose["grip_" + side] = Basis(up.cross(face), up, face)
+			continue
 		if not hand.has("blade"):
 			_rest_grip(pose, side)
 			continue
