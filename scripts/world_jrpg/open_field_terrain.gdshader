@@ -22,6 +22,34 @@ void vertex() {
     water_depth = UV.x;
 }
 
+// Dune sand: warm crests, mauve lee slopes, and wind ripples that fade before they alias.
+vec3 tr_sand(vec2 p, vec3 n, float fine, float away) {
+    vec3 c = mix(vec3(0.66, 0.53, 0.43), vec3(0.79, 0.69, 0.56), smoothstep(0.25, 0.75, of_noise(p * 0.021 + 5.0)));
+    c = mix(c, vec3(0.57, 0.43, 0.44), smoothstep(0.02, 0.20, 1.0 - n.y) * 0.6);
+    float near = 1.0 - smoothstep(14.0, 55.0, away);
+    if (near > 0.0) {
+        float bend = of_noise(p * 0.16) * 7.0 + of_noise(p * 0.7) * 1.4;
+        float ripple = sin(dot(p, vec2(2.9, 1.7)) + bend);
+        c *= 1.0 + ripple * 0.055 * near * smoothstep(0.70, 0.95, n.y);
+    }
+    return c * (0.95 + fine * 0.09);
+}
+
+// Blighted ground: plates of ash parted by cracks; near the heart of the blight the cracks
+// smoulder (`ember`, linear light).
+vec3 tr_ash(vec2 p, vec3 n, float fine, float away, float depth, inout vec3 ember) {
+    vec3 c = mix(vec3(0.21, 0.18, 0.23), vec3(0.37, 0.32, 0.36), smoothstep(0.2, 0.8, of_noise(p * 0.05 + 2.0) * 0.6 + of_noise(p * 0.4) * 0.4));
+    vec2 q = p * 0.16 + vec2(of_noise(p * 0.12), of_noise(p * 0.12 + 40.0)) * 1.8;
+    float vein = abs(of_noise(q) - 0.5) + abs(of_noise(q * 2.3 + 9.0) - 0.5) * 0.35;
+    float width = 0.018 + away * 0.00035;
+    float crack = 1.0 - smoothstep(width, width * 3.2, vein);
+    c = mix(c, vec3(0.07, 0.05, 0.08), crack * 0.85);
+    float heat = smoothstep(0.52, 0.72, of_noise(p * 0.018 + 60.0)) * smoothstep(0.7, 1.0, depth);
+    float pulse = 0.75 + 0.25 * sin(TIME * 0.7 + p.x * 0.05 + p.y * 0.07);
+    ember = vec3(1.0, 0.10, 0.17) * crack * heat * pulse * 1.5 * (1.0 - smoothstep(120.0, 320.0, away));
+    return c * (0.90 + fine * 0.2);
+}
+
 void fragment() {
     vec2 p = world_position.xz;
     vec3 n = normalize(world_normal);
@@ -53,6 +81,20 @@ void fragment() {
     vec3 crop = mix(vec3(0.50, 0.66, 0.28), vec3(0.80, 0.74, 0.40), smoothstep(0.35, 0.65, of_noise(p * 0.03)));
     vec3 farm = mix(mix(crop, vec3(0.56, 0.46, 0.33), 0.55), crop, rows) * (0.93 + fine * 0.12);
     color = mix(color, farm, COLOR.a);
+    // Frontier ground: dune sand and blighted ash take the turf's place (of_biome_ground).
+    vec2 ground = of_biome_ground(p);
+    vec3 ember = vec3(0.0);
+    float dune = 0.0;
+    float ash = 0.0;
+    if (ground.x > 0.004) {
+        dune = smoothstep(0.25, 0.75, ground.x + (of_noise(p * 0.11 + 3.0) - 0.5) * 0.5 + (fine - 0.5) * 0.15);
+        color = mix(color, tr_sand(p, n, fine, length(VERTEX)), dune * (1.0 - COLOR.r * 0.35) * (1.0 - COLOR.b * 0.75));
+    }
+    if (ground.y > 0.004) {
+        ash = smoothstep(0.25, 0.75, ground.y + (of_noise(p * 0.09 + 13.0) - 0.5) * 0.6 + (fine - 0.5) * 0.2);
+        color = mix(color, tr_ash(p, n, fine, length(VERTEX), ground.y, ember), ash * (1.0 - COLOR.b * 0.85));
+        ember *= ash * (1.0 - COLOR.r) * (1.0 - COLOR.b);
+    }
     // Slope material: grass on the flat, worn earth and scree on medium slopes, bare rock
     // on steep faces. Noise breaks the bands up so they never follow contour lines.
     float breakup = (of_noise(p * 0.35 + world_position.y * 0.1) - 0.5) * 0.12;
@@ -60,18 +102,29 @@ void fragment() {
     vec3 rock = vec3(0.5);
     // Only slopes and high ground can show rock; the flats skip its texture lookups.
     if (n.y < 0.97 || world_position.y > 74.0) rock = rf_rock(world_position, n, length(VERTEX), facet);
+    // Desert cliffs are banded rose and ochre sandstone; blighted ones burnt to slate.
+    if (dune > 0.0) {
+        float bed = of_noise(vec2(world_position.y * 0.55 + of_noise(p * 0.03) * 4.0, 7.0));
+        rock = mix(rock, rock * mix(vec3(0.98, 0.76, 0.68), vec3(1.14, 0.97, 0.82), smoothstep(0.35, 0.65, bed)), dune);
+    }
+    rock = mix(rock, rock * vec3(0.62, 0.56, 0.68), ash);
     float open_ground = (1.0 - COLOR.g) * (1.0 - COLOR.b) * (1.0 - COLOR.a);
     float medium = (1.0 - smoothstep(0.80, 0.94, n.y + breakup)) * open_ground;
     // Worn earth shows through the turf in patches, stones among them.
+    dirt = mix(dirt, tr_sand(p, n, fine, 99.0), dune);
+    dirt = mix(dirt, vec3(0.25, 0.21, 0.25), ash);
     vec3 scree = mix(dirt * 0.92, rock, smoothstep(0.50, 0.72, of_noise(p * 0.8 + 7.0)));
     float worn = of_noise(p * 0.33 + 31.0) * 0.6 + of_noise(p * 1.3 + 3.0) * 0.4;
-    color = mix(color, scree, smoothstep(-0.10, 0.16, medium * 0.75 - worn) * 0.8);
+    color = mix(color, scree, smoothstep(-0.10, 0.16, medium * 0.75 - worn) * 0.8 * (1.0 - dune));
     // Turf breaks up over the edge of the rock and holds on to its ledges.
     float ragged = breakup + (of_noise(p * 1.9 + world_position.y * 0.6) - 0.5) * 0.10;
     float steep = (1.0 - smoothstep(0.62, 0.76, n.y + ragged + (facet.y - n.y) * 0.30)) * (1.0 - COLOR.g * smoothstep(0.35, 0.6, n.y));
+    // A dune's slip face is still sand; only true cliffs are rock there.
+    steep *= mix(1.0, 1.0 - smoothstep(0.42, 0.56, n.y), dune);
     float alpine = smoothstep(88.0, 112.0, world_position.y + (of_noise(p * 0.05) - 0.5) * 20.0);
     float bare = max(steep, alpine * (1.0 - smoothstep(0.9, 0.98, n.y) * 0.4));
     color = mix(color, rock, bare);
+    ember *= 1.0 - bare;
     float snow = smoothstep(150.0, 172.0, world_position.y + (of_noise(p * 0.07) - 0.5) * 30.0) * smoothstep(0.4, 0.7, n.y);
     // Snow lies on the faces turned up.
     float lie = facet.y + (of_noise(p * 0.11) - 0.5) * 0.35;
@@ -101,7 +154,7 @@ void fragment() {
     float aerial = smoothstep(140.0, 900.0, length(VERTEX)) * (1.0 - biome_debug);
     color = mix(color, haze_color, aerial * 0.55);
     ALBEDO = of_to_linear(color);
-    EMISSION = of_to_linear(haze_color) * aerial * 0.18 + of_to_linear(grid_glow);
+    EMISSION = of_to_linear(haze_color) * aerial * 0.18 + of_to_linear(grid_glow) + ember;
     ROUGHNESS = mix(0.95, 0.45, max(wetness, damp * 0.6));
     SPECULAR = 0.25;
     rocky = bare;

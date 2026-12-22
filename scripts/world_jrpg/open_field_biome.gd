@@ -8,24 +8,25 @@ extends RefCounted
 ## instead of hard-coding biome rules of their own. bake() fills the grid over a whole
 ## map at once; the streaming open field instead bakes one Patch per tile (bake_patch)
 ## and writes it into the shared shader maps (init_maps / write_patch / flush_maps).
-enum Biome { PLAINS, FOREST, DEEP_FOREST, HIGHLAND, MOUNTAIN, LAKESHORE, WETLAND, FARMLAND, SETTLEMENT, RUINS }
+enum Biome { PLAINS, FOREST, DEEP_FOREST, HIGHLAND, MOUNTAIN, LAKESHORE, WETLAND, FARMLAND, SETTLEMENT, RUINS, STEPPE, ELDERWOOD, DESERT, BLIGHT }
 ## Landform signals in the order the world's signal callable returns them (each 0..1).
-enum Landform { SETTLEMENT, RUINS, FARMLAND, SHORE, WETLAND, MOUNTAIN, FOREST, DEEP, HIGHLAND }
-const COUNT := 10
-const LANDFORM_COUNT := 9
-const NAMES := ["PLAINS", "FOREST", "DEEP_FOREST", "HIGHLAND", "MOUNTAIN", "LAKESHORE", "WETLAND", "FARMLAND", "SETTLEMENT", "RUINS"]
+enum Landform { SETTLEMENT, RUINS, FARMLAND, SHORE, WETLAND, MOUNTAIN, FOREST, DEEP, HIGHLAND, STEPPE, ELDER, DESERT, BLIGHT }
+const COUNT := 14
+const LANDFORM_COUNT := 13
+const NAMES := ["PLAINS", "FOREST", "DEEP_FOREST", "HIGHLAND", "MOUNTAIN", "LAKESHORE", "WETLAND", "FARMLAND", "SETTLEMENT", "RUINS", "STEPPE", "ELDERWOOD", "DESERT", "BLIGHT"]
 const DEBUG_COLORS := [Color("6fd04a"), Color("2f7d32"), Color("123f1c"), Color("e8d43c"), Color("8c8c8c"),
-	Color("3fe0e0"), Color("2c5fd6"), Color("8a5a2b"), Color("f08a24"), Color("9b4fd0")]
+	Color("3fe0e0"), Color("2c5fd6"), Color("8a5a2b"), Color("f08a24"), Color("9b4fd0"),
+	Color("b7d36a"), Color("0b5a52"), Color("e6b566"), Color("a01d3c")]
 ## Blended parameters precomputed per grid point. ground_roughness scales the visual-only
 ## micro relief; rockiness exposes stone patches in the ground shader; litter darkens the
 ## forest floor; min/max_height bound where vegetation grows; max_slope is the steepest
 ## ground (rise / run) that still carries trees.
 const PARAMS := ["grass_density", "flower_density", "tree_density", "rock_density", "broadleaf_weight",
 	"conifer_weight", "ground_roughness", "wetness", "min_height", "max_height", "max_slope", "tree_scale",
-	"rockiness", "litter"]
+	"rockiness", "litter", "sand", "blight"]
 ## Indices into PARAMS, for hot loops reading param_grid[cell(x, z) + Param.X] directly.
 enum Param { GRASS_DENSITY, FLOWER_DENSITY, TREE_DENSITY, ROCK_DENSITY, BROADLEAF_WEIGHT,
-	CONIFER_WEIGHT, GROUND_ROUGHNESS, WETNESS, MIN_HEIGHT, MAX_HEIGHT, MAX_SLOPE, TREE_SCALE, ROCKINESS, LITTER }
+	CONIFER_WEIGHT, GROUND_ROUGHNESS, WETNESS, MIN_HEIGHT, MAX_HEIGHT, MAX_SLOPE, TREE_SCALE, ROCKINESS, LITTER, SAND, BLIGHT }
 ## Per-biome data. ground_tint is sRGB; tree_density is the chance of a tree per 4 m cell.
 const DATA := {
 	Biome.PLAINS: {"ground_tint": Color(0.48, 0.64, 0.29), "grass_density": 1.0, "flower_density": 1.0, "tree_density": 0.02, "rock_density": 0.010,
@@ -48,6 +49,16 @@ const DATA := {
 		"broadleaf_weight": 1.0, "conifer_weight": 0.0, "ground_roughness": 0.1, "wetness": 0.0, "min_height": 10.6, "max_height": 60.0, "max_slope": 0.5, "tree_scale": 1.0, "rockiness": 0.00, "litter": 0.00},
 	Biome.RUINS: {"ground_tint": Color(0.53, 0.60, 0.45), "grass_density": 0.7, "flower_density": 0.25, "tree_density": 0.04, "rock_density": 0.05,
 		"broadleaf_weight": 0.5, "conifer_weight": 0.5, "ground_roughness": 0.6, "wetness": 0.1, "min_height": 10.6, "max_height": 60.0, "max_slope": 0.7, "tree_scale": 1.0, "rockiness": 0.30, "litter": 0.10},
+	# The frontier (frontier_world.gd): wind-bleached prairie, the giants' wood, dunes, and
+	# land the demon realm has eaten into. `sand` and `blight` swap the turf for their ground.
+	Biome.STEPPE: {"ground_tint": Color(0.61, 0.62, 0.41), "grass_density": 1.05, "flower_density": 0.75, "tree_density": 0.004, "rock_density": 0.007,
+		"broadleaf_weight": 0.9, "conifer_weight": 0.1, "ground_roughness": 0.6, "wetness": 0.0, "min_height": 4.0, "max_height": 80.0, "max_slope": 0.8, "tree_scale": 1.15, "rockiness": 0.10, "litter": 0.00},
+	Biome.ELDERWOOD: {"ground_tint": Color(0.20, 0.38, 0.27), "grass_density": 0.42, "flower_density": 0.20, "tree_density": 0.27, "rock_density": 0.03,
+		"broadleaf_weight": 0.7, "conifer_weight": 0.3, "ground_roughness": 1.2, "wetness": 0.30, "min_height": 4.0, "max_height": 80.0, "max_slope": 0.95, "tree_scale": 1.55, "rockiness": 0.10, "litter": 0.95},
+	Biome.DESERT: {"ground_tint": Color(0.70, 0.58, 0.46), "grass_density": 0.012, "flower_density": 0.0, "tree_density": 0.010, "rock_density": 0.012,
+		"broadleaf_weight": 1.0, "conifer_weight": 0.0, "ground_roughness": 0.25, "wetness": 0.0, "min_height": 4.0, "max_height": 40.0, "max_slope": 0.45, "tree_scale": 1.0, "rockiness": 0.05, "litter": 0.00, "sand": 1.0},
+	Biome.BLIGHT: {"ground_tint": Color(0.30, 0.26, 0.32), "grass_density": 0.0, "flower_density": 0.0, "tree_density": 0.035, "rock_density": 0.05,
+		"broadleaf_weight": 1.0, "conifer_weight": 0.0, "ground_roughness": 1.4, "wetness": 0.0, "min_height": 4.0, "max_height": 90.0, "max_slope": 0.9, "tree_scale": 1.0, "rockiness": 0.10, "litter": 0.00, "blight": 1.0},
 }
 
 class BiomeData:
@@ -67,6 +78,8 @@ class BiomeData:
 	var tree_scale: float
 	var rockiness: float
 	var litter: float
+	var sand := 0.0
+	var blight := 0.0
 
 	func _init(id: int, values: Dictionary) -> void:
 		biome = id
@@ -157,7 +170,7 @@ func data(biome: int) -> BiomeData:
 
 ## Overlay biomes and the landform signal each takes, in claiming order (flat pairs: worker
 ## threads baking patches would contend for the reference counts of nested arrays).
-const OVERLAYS := [Biome.SETTLEMENT, Landform.SETTLEMENT, Biome.RUINS, Landform.RUINS, Biome.FARMLAND, Landform.FARMLAND,
+const OVERLAYS := [Biome.BLIGHT, Landform.BLIGHT, Biome.DESERT, Landform.DESERT, Biome.SETTLEMENT, Landform.SETTLEMENT, Biome.RUINS, Landform.RUINS, Biome.FARMLAND, Landform.FARMLAND,
 	Biome.LAKESHORE, Landform.SHORE, Biome.WETLAND, Landform.WETLAND, Biome.MOUNTAIN, Landform.MOUNTAIN]
 
 ## Turns landform signals into weights that sum to 1. Overlays claim their share first
@@ -176,9 +189,15 @@ static func compose(s: PackedFloat32Array) -> PackedFloat32Array:
 	w[Biome.DEEP_FOREST] = deep * rest
 	w[Biome.FOREST] = (forest - deep) * rest
 	rest *= 1.0 - forest
+	var elder := clampf(s[Landform.ELDER], 0.0, 1.0)
+	w[Biome.ELDERWOOD] = elder * rest
+	rest *= 1.0 - elder
 	var highland := clampf(s[Landform.HIGHLAND], 0.0, 1.0)
 	w[Biome.HIGHLAND] = highland * rest
-	w[Biome.PLAINS] = (1.0 - highland) * rest
+	rest *= 1.0 - highland
+	var steppe := clampf(s[Landform.STEPPE], 0.0, 1.0)
+	w[Biome.STEPPE] = steppe * rest
+	w[Biome.PLAINS] = (1.0 - steppe) * rest
 	return w
 
 ## Samples signal_at(x, z) -> PackedFloat32Array over [0, world_size]² every `spacing` m.
@@ -258,7 +277,7 @@ func patch_images(patch: Patch) -> Array[Image]:
 		for i in inner:
 			var k := (j + 1) * patch.span + i + 1
 			tint_texels.set_pixel(i, j, patch.tint[k])
-			surface_texels.set_pixel(i, j, Color(patch.params[k * count + Param.ROCKINESS], patch.params[k * count + Param.LITTER], 0.0, 1.0))
+			surface_texels.set_pixel(i, j, Color(patch.params[k * count + Param.ROCKINESS], patch.params[k * count + Param.LITTER], patch.params[k * count + Param.SAND], 1.0 - patch.params[k * count + Param.BLIGHT]))
 			var color := Color(0, 0, 0, 1)
 			for id in COUNT:
 				var w := patch.weights[k * COUNT + id]
@@ -279,13 +298,53 @@ func write_patch(patch: Patch, texels: Array[Image]) -> void:
 	debug_image.blit_rect(texels[2], rect, at)
 	maps_dirty = true
 
-## Uploads the streaming maps if a patch arrived since the last flush.
-func flush_maps() -> void:
-	if not maps_dirty: return
-	maps_dirty = false
-	tint_map.update(tint_image)
-	surface_map.update(surface_image)
-	debug_map.update(debug_image)
+## Writes one point's blended tint, surface and debug colors into (i, j) of `texels`, the
+## images prime_maps takes.
+func paint_texel(texels: Array[Image], i: int, j: int, w: PackedFloat32Array) -> void:
+	var color := Color(0, 0, 0, 0)
+	var surface := Color(0, 0, 0, 1)
+	var debug := Color(0, 0, 0, 1)
+	var count := PARAMS.size()
+	for id in COUNT:
+		if w[id] <= 0.0: continue
+		color += tint_values[id] * w[id]
+		surface.r += table_values[id * count + Param.ROCKINESS] * w[id]
+		surface.g += table_values[id * count + Param.LITTER] * w[id]
+		surface.b += table_values[id * count + Param.SAND] * w[id]
+		surface.a -= table_values[id * count + Param.BLIGHT] * w[id]
+		debug.r += DEBUG_COLORS[id].r * w[id]
+		debug.g += DEBUG_COLORS[id].g * w[id]
+		debug.b += DEBUG_COLORS[id].b * w[id]
+	texels[0].set_pixel(i, j, color)
+	texels[1].set_pixel(i, j, surface)
+	texels[2].set_pixel(i, j, debug)
+
+## Fills the whole streaming maps from coarse ones (texels `step` m apart, from the origin).
+func prime_maps(coarse: Array[Image], step: int) -> void:
+	var targets := [tint_image, surface_image, debug_image]
+	var scale := int(step / spacing)
+	for m in 3:
+		var side := coarse[m].get_width()
+		# resize() centers texels on half pixels: the image is scaled whole, then shifted so
+		# that coarse texel i lands on fine texel i * scale.
+		coarse[m].resize(side * scale, side * scale, Image.INTERPOLATE_BILINEAR)
+		var shift := scale / 2
+		(targets[m] as Image).blit_rect(coarse[m], Rect2i(shift, shift, size, size), Vector2i.ZERO)
+	maps_dirty = true
+
+var debug_dirty := false
+
+## Uploads the streaming maps if a patch arrived since the last flush. The debug map only
+## goes up while the biome view (`with_debug`) shows it.
+func flush_maps(with_debug := true) -> void:
+	if maps_dirty:
+		maps_dirty = false
+		debug_dirty = true
+		tint_map.update(tint_image)
+		surface_map.update(surface_image)
+	if with_debug and debug_dirty:
+		debug_dirty = false
+		debug_map.update(debug_image)
 
 func _index(x: float, z: float) -> int:
 	return clampi(roundi(z / spacing), 0, size - 1) * size + clampi(roundi(x / spacing), 0, size - 1)
@@ -349,7 +408,7 @@ func surface_texture() -> ImageTexture:
 	for j in size:
 		for i in size:
 			var k := (j * size + i) * count
-			image.set_pixel(i, j, Color(param_grid[k + Param.ROCKINESS], param_grid[k + Param.LITTER], 0.0, 1.0))
+			image.set_pixel(i, j, Color(param_grid[k + Param.ROCKINESS], param_grid[k + Param.LITTER], param_grid[k + Param.SAND], 1.0 - param_grid[k + Param.BLIGHT]))
 	return ImageTexture.create_from_image(image)
 
 ## Blended debug colors, so transitions show as gradients between the flat biome colors.

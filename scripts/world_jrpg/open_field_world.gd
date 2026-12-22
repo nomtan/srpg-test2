@@ -339,6 +339,22 @@ var biome_flush_wait := 0.0
 ## RIDGES (start, end, half width, crest), PEAKS (position, height, radius), WOODS (start,
 ## end, radius), SIGHTLINES (from, to, half widths), PLAZAS (center, radius), FIELDS
 ## (center, half extents), and the spots kept open (center, radius): CLEARINGS and SHOTS.
+## The tables themselves are read through these, so a world built on this one swaps or
+## extends them in _init instead of overriding the builders that read them.
+var mesa_specs: Array = MESAS
+var river_specs: Array = RIVERS
+var path_specs: Array = PATHS
+var label_specs: Array = LABELS
+var landmark_areas: Array = LANDMARK_AREAS
+var shots: Dictionary = SHOTS
+## Mesas and ramps by MESA_CELL cell (see _index_mesas): a point only looks at its own.
+var mesa_cells: Dictionary = {}
+var ramp_cells: Dictionary = {}
+## Colors the far terrain by its biome before its tiles have streamed in (see
+## _prime_biome_maps). A field no larger than the plan ring does not need it.
+var prime_far_biomes := false
+## Beyond this distance (m) a far block draws its trees as low-poly crowns.
+var far_proxy_from := INF
 var mesa_rows := _rows(MESAS)
 var ramp_rows := _rows(RAMPS)
 var ridge_rows := _rows(RIDGES)
@@ -407,7 +423,7 @@ func _ready() -> void:
 		if arg == "--view=village": _preset(2)
 		if arg == "--view=castle": _preset(3)
 		if arg == "--view=ruins": _preset(4)
-		if arg.begins_with("--view=") and SHOTS.has(arg.get_slice("=", 1)): _shot(arg.get_slice("=", 1))
+		if arg.begins_with("--view=") and shots.has(arg.get_slice("=", 1)): _shot(arg.get_slice("=", 1))
 		if arg.begins_with("--spawn="):
 			# --spawn=x,z puts the explorer there (e.g. to check wading in the shallows).
 			var at := arg.get_slice("=", 1).split_floats(",")
@@ -479,6 +495,7 @@ func _start_streaming(args: PackedStringArray) -> void:
 		if arg.begins_with("--startup-radius="): startup_radius = float(value)
 	streamed = true
 	extent = ceili(maxf(field_size, CHUNK) / FAR_STEP) * FAR_STEP
+	_index_mesas()
 	_build_paths()
 	_build_rivers()
 	biome.init_maps(extent)
@@ -530,13 +547,43 @@ func _expanded_height(x: float, z: float) -> float:
 func _landform_height(x: float, z: float) -> float:
 	var p := Vector2(x, z)
 	var h := _base(p)
-	for i in mesa_rows.size() / 5:
+	var cell := Vector2i(floori(x / MESA_CELL), floori(z / MESA_CELL))
+	for i: int in mesa_cells.get(cell, NO_ROWS):
 		var m := _mesa_mask(p, i)
 		if m > 0.0:
 			h = maxf(h, lerpf(h, mesa_rows[i * 5 + 4] + noise.get_noise_2d(x * 3.0, z * 3.0) * 0.6, m))
-	for i in ramp_rows.size() / 6:
+	for i: int in ramp_cells.get(cell, NO_ROWS):
 		h = _apply_ramp(p, h, i)
 	return h
+
+const MESA_CELL := 64.0
+const NO_ROWS: PackedInt32Array = []
+
+## Files every mesa and ramp under the cells its shape (outline wobble and cliff band
+## included) can reach, in table order, so the height field costs the same however many
+## there are.
+func _index_mesas() -> void:
+	mesa_cells.clear()
+	ramp_cells.clear()
+	for i in mesa_rows.size() / 5:
+		var k := i * 5
+		var center := Vector2(mesa_rows[k], mesa_rows[k + 1])
+		var reach := Vector2(mesa_rows[k + 2], mesa_rows[k + 3]) + Vector2(10, 10)
+		_file_cells(mesa_cells, i, center - reach, center + reach)
+	for i in ramp_rows.size() / 6:
+		var k := i * 6
+		var a := Vector2(ramp_rows[k], ramp_rows[k + 1])
+		var b := Vector2(ramp_rows[k + 2], ramp_rows[k + 3])
+		var reach := Vector2.ONE * (ramp_rows[k + 4] + 6.0)
+		_file_cells(ramp_cells, i, a.min(b) - reach, a.max(b) + reach)
+
+func _file_cells(cells: Dictionary, index: int, lo: Vector2, hi: Vector2) -> void:
+	for cz in range(floori(lo.y / MESA_CELL), floori(hi.y / MESA_CELL) + 1):
+		for cx in range(floori(lo.x / MESA_CELL), floori(hi.x / MESA_CELL) + 1):
+			var key := Vector2i(cx, cz)
+			var list: PackedInt32Array = cells.get(key, PackedInt32Array())
+			list.append(index)
+			cells[key] = list
 
 ## Ground with the lake carved out and the town slope laid in, before mesas and ramps.
 func _base(p: Vector2) -> float:
@@ -837,7 +884,7 @@ func _apply_lake(p: Vector2, h: float) -> float:
 ## across the whole bed) sits in the middle of the longest reach. The samples are then
 ## split into segments for the valley carving (_index_rivers).
 func _build_rivers() -> void:
-	for spec: Array in RIVERS:
+	for spec: Array in river_specs:
 		var points := _resample(_smooth(spec[0]), 1.0)
 		var count := points.size()
 		var step: float = spec[5]
@@ -866,13 +913,23 @@ func _build_rivers() -> void:
 				longest = i - start
 				ford = start + longest * 0.5
 			start = i if usable else -1
+		# Roads that cross the river name more fords (an optional last column).
+		var fords := PackedFloat32Array([ford])
+		if spec.size() > 8:
+			for at: Vector2 in spec[8]:
+				var nearest := 0
+				for i in count:
+					if (points[i] as Vector2).distance_squared_to(at) < (points[nearest] as Vector2).distance_squared_to(at): nearest = i
+				fords.append(nearest)
 		var depths := PackedFloat32Array()
 		var foams := PackedFloat32Array()
 		var fades := PackedFloat32Array()
 		var foam := 0.0
 		for i in count:
 			var c: Vector2 = points[i]
-			depths.append(lerpf(2.4, 0.6, 1.0 - smoothstep(3.0, 6.0, absf(i - ford))))
+			var near := INF
+			for f in fords: near = minf(near, absf(i - f))
+			depths.append(lerpf(2.4, 0.6, 1.0 - smoothstep(3.0, 6.0, near)))
 			if i > 0: foam = maxf(foam - 0.14, clampf((levels[i - 1] - levels[i]) / 3.0, 0.0, 1.0))
 			foams.append(foam)
 			# Fade in at the spring and out where the river runs into the lake or the sea.
@@ -1093,7 +1150,7 @@ func _obstacle_at(p: Vector2) -> bool:
 ## Smooths the roads and splits them into segments, each with the box of grid points whose
 ## road distance it may lower (6 m around it), bucketed per tile for _path_query.
 func _build_paths() -> void:
-	for path: Array in PATHS:
+	for path: Array in path_specs:
 		var half: float = path[0]
 		var dense := _smooth(path[1])
 		path_points.append(dense)
@@ -1196,6 +1253,7 @@ func _build_world() -> void:
 	_build_village(landmarks)
 	_build_ruins(landmarks)
 	_build_roadside(landmarks)
+	_build_outlands(landmarks)
 	_index_obstacles()
 	# Trees and bushes keep clear of the landmarks' obstacles, so they wait for them.
 	obstacles_ready = true
@@ -1232,9 +1290,13 @@ func _preload_vegetation() -> void:
 	for v in 4: Props.mesh("rock", v)
 	dummy.free()
 
+## Landmarks of a world built on this one; they register their obstacles here too.
+func _build_outlands(_parent: Node3D) -> void:
+	pass
+
 func _landmark_tiles() -> Array[Vector2i]:
-	var areas: Array = LANDMARK_AREAS.duplicate()
-	for entry: Array in LABELS: areas.append(Rect2(entry[1], Vector2.ONE))
+	var areas: Array = landmark_areas.duplicate()
+	for entry: Array in label_specs: areas.append(Rect2(entry[1], Vector2.ONE))
 	var keys: Array[Vector2i] = []
 	for area: Rect2 in areas:
 		for kz in range(floori(area.position.y / CHUNK), floori(area.end.y / CHUNK) + 1):
@@ -1261,6 +1323,7 @@ func _build_far_terrain() -> void:
 	for bz in side:
 		for bx in side: blocks.append({"key": Vector2i(bx, bz)})
 	_parallel(blocks.size(), func(i: int) -> void: _far_block_arrays(blocks[i]))
+	if prime_far_biomes: _prime_biome_maps(blocks)
 	for block in blocks:
 		var key: Vector2i = block.key
 		var terrain := MeshInstance3D.new()
@@ -1276,6 +1339,19 @@ func _build_far_terrain() -> void:
 		block.forest_dirty = false
 		far_blocks[key] = block
 	_update_far()
+
+## Fills the shader's biome maps from the far blocks' FAR_STEP grid, so ground no tile has
+## reached yet already shows its biome; a tile's own 2 m patch replaces it on arrival.
+func _prime_biome_maps(blocks: Array[Dictionary]) -> void:
+	var side := extent / FAR_STEP + 1
+	var maps: Array[Image] = []
+	for m in 3: maps.append(Image.create_empty(side, side, false, Image.FORMAT_RGBA8))
+	for block in blocks:
+		var at: Vector2i = block.key * (FAR_BLOCK * CHUNK / FAR_STEP)
+		var texels: Array = block.texels
+		for m in 3: maps[m].blit_rect(texels[m], Rect2i(Vector2i.ZERO, texels[m].get_size()), at)
+		block.erase("texels")
+	biome.prime_maps(maps, FAR_STEP)
 
 ## Coarse hills and ranges beyond the field, so the horizon is never empty. Like the
 ## blocks it samples the gameplay heights; it reaches one FAR_STEP into the field, 0.4 m
@@ -1352,6 +1428,10 @@ func _far_block_arrays(block: Dictionary) -> void:
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
+	var texels: Array[Image] = []
+	if prime_far_biomes:
+		for m in 3: texels.append(Image.create_empty(nx, nz, false, Image.FORMAT_RGBA8))
+		block.texels = texels
 	for j in nz:
 		for i in nx:
 			var x := x0 + i * FAR_STEP
@@ -1363,7 +1443,9 @@ func _far_block_arrays(block: Dictionary) -> void:
 			normals.append(normal.normalized())
 			var above := h - _water_from(x, z, _river_hit(x, z, _bucket_at(river_buckets, x, z)))
 			var road := 1.0 - smoothstep(-0.4, 1.0, _path_query(x, z, _bucket_at(path_buckets, x, z)) + noise.get_noise_2d(x * 5.0, z * 5.0) * 0.8)
-			var shore := Biomes.compose(_biome_signals(x, z, h))[Biomes.Biome.LAKESHORE] * (1.0 - smoothstep(1.2, 3.0, above)) * 0.85
+			var weights := Biomes.compose(_biome_signals(x, z, h))
+			var shore := weights[Biomes.Biome.LAKESHORE] * (1.0 - smoothstep(1.2, 3.0, above)) * 0.85
+			if prime_far_biomes: biome.paint_texel(texels, i, j, weights)
 			# Same steepness measure as the 1 m tiles (height change over 2 m).
 			var steep := smoothstep(1.4, 2.4, Vector2(normal.x, normal.z).length() / FAR_STEP)
 			var sand := maxf(1.0 - smoothstep(0.4, 1.6, above), shore) * (1.0 - road) * (1.0 - steep)
@@ -1432,7 +1514,9 @@ func _rebuild_far_forest(block: Dictionary) -> void:
 			var key := bkey * FAR_BLOCK + Vector2i(tx, tz)
 			var t: Chunks.Tile = chunks.tiles.get(key)
 			if t == null or not t.planned or forest_excluded.has(key): continue
-			for entry: Array in t.trees: (groups.get_or_add(entry[0], []) as Array).append(entry[1])
+			for entry: Array in t.trees:
+				if _plant_range((entry[0] as String).get_slice("_", 0)) == 0.0: (groups.get_or_add(entry[0], []) as Array).append(entry[1])
+	if block.get("proxy", false): groups = Vegetation.add_far_crowns(root, groups)
 	for mesh_key: String in groups:
 		if Vegetation.has_asset(mesh_key):
 			Vegetation.add_far_trees(root, mesh_key, groups[mesh_key])
@@ -1521,11 +1605,27 @@ func _mark_far(key: Vector2i, terrain: bool, forest: bool) -> void:
 ## and one forest per frame unless `all`.
 func _update_far(all := false) -> void:
 	var forests := 1
+	if far_proxy_from < INF: _sort_far_blocks()
 	for block: Dictionary in far_blocks.values():
 		if block.terrain_dirty: _rebuild_far_terrain(block)
 		if block.forest_dirty and (all or forests > 0):
 			_rebuild_far_forest(block)
 			forests -= 1
+
+## Switches the far blocks between trees and low-poly crowns by their distance from the
+## camera, with a margin so a block on the line does not flip back and forth.
+func _sort_far_blocks() -> void:
+	if camera == null: return
+	var eye := Vector2(camera.position.x, camera.position.z)
+	var span := float(FAR_BLOCK * CHUNK)
+	for block: Dictionary in far_blocks.values():
+		var lo := Vector2(block.key) * span
+		var d := eye.distance_to(eye.clamp(lo, lo + Vector2.ONE * span))
+		var proxy: bool = block.get("proxy", true)
+		var wanted := d > far_proxy_from - (24.0 if proxy else -24.0)
+		if wanted == proxy and block.has("proxy"): continue
+		block.proxy = wanted
+		block.forest_dirty = true
 
 ## Depth below `level` and river-ribbon fade on the grid lo + (i, j) * step, worked out on
 ## the worker pool from the gameplay heights: the lake and sea surfaces' vertex data.
@@ -2098,14 +2198,15 @@ func _multimesh(parent: Node3D, mesh: Mesh, transforms: Array, material: Materia
 
 ## Crags stacked along the mesa cliffs, leaving the ramps open.
 func _build_cliffs() -> void:
-	_crag_cliffs(MESAS)
+	_crag_cliffs(mesa_specs)
 
 ## Cut-stone crags ring each mesa ([center, half extents, top]): tall ones against the edge,
 ## lower ones stepping down in front of them.
 func _crag_cliffs(mesas: Array) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = world_seed + 17
-	var transforms: Array = [[], [], [], []]
+	# Per CLIFF_CELL cell, so cliffs out of view cost nothing and far ones draw their low mesh.
+	var cells := {}
 	for index in mesas.size():
 		var mesa: Array = mesas[index]
 		var lo: Vector2 = mesa[0] - mesa[1] - Vector2(8, 8)
@@ -2127,12 +2228,20 @@ func _crag_cliffs(mesas: Array) -> void:
 				if top - low < 2.0: continue
 				var height := (top - low) * (lerpf(0.45, 0.99, smoothstep(0.05, 0.5, m)) - share) + 1.2
 				var basis := Basis.from_scale(Vector3(radius, height, radius)) * Basis(Vector3.UP, turn)
-				transforms[variant].append(Transform3D(basis, Vector3(p.x, low - 1.0, p.y)))
+				var key := Vector3i(floori(p.x / CLIFF_CELL), floori(p.y / CLIFF_CELL), variant)
+				(cells.get_or_add(key, []) as Array).append(Transform3D(basis, Vector3(p.x, low - 1.0, p.y)))
 			z += 2.6
 	var root := Node3D.new()
 	root.name = "Cliffs"
 	add_child(root)
-	for v in 4: _multimesh(root, Props.mesh("crag", v), transforms[v], Props.cliff_material(), "Crag_%d" % v)
+	for key: Vector3i in cells:
+		_multimesh(root, Props.mesh("crag", key.z), cells[key], Props.cliff_material(), "Crag_%d_%d_%d" % [key.x, key.y, key.z], true, CLIFF_LOD_FROM)
+		_multimesh(root, Props.mesh("cragfar", key.z), cells[key], Props.cliff_material(), "CragFar_%d_%d_%d" % [key.x, key.y, key.z], false)
+		(root.get_child(-1) as GeometryInstance3D).visibility_range_begin = CLIFF_LOD_FROM
+
+const CLIFF_CELL := 64.0
+## From here on (m, to a cell's middle) the crags draw with a ninth of their triangles.
+const CLIFF_LOD_FROM := 150.0
 
 func _near_ramp(p: Vector2, margin: float) -> bool:
 	for k in range(0, ramp_rows.size(), 6):
@@ -2358,6 +2467,10 @@ func _plan_trees(t: Chunks.Tile) -> void:
 					rects.append(Rect2(p - Vector2(0.85, 0.85) * size, Vector2(1.7, 1.7) * size).grow(0.3))
 			else:
 				continue
+			var native := _native_plant(b, p, kind, pick)
+			if native != "":
+				kind = native
+				variant = int(pick * 40.0) % 4
 			var mesh_key := kind if Vegetation.has_asset(kind) else "%s_%d" % [kind, variant]
 			var tall := lerpf(0.6, 0.9, stretch) if kind == "rock" else lerpf(0.9, 1.1, stretch) if kind == "tripo-rock" else lerpf(0.95, 1.05, stretch) if Vegetation.has_asset(kind) else lerpf(0.9, 1.15, stretch)
 			tall *= rise
@@ -2365,9 +2478,24 @@ func _plan_trees(t: Chunks.Tile) -> void:
 			var sink := 0.35 * size if kind == "rock" else 0.15 * size * tall if kind == "tripo-rock" else 0.1
 			trees.append([mesh_key, Transform3D(basis, Vector3(p.x, h - sink, p.y))])
 		z += spacing
+	_plan_extras(t, trees, rects, cover)
 	t.trees = trees
 	t.rects = rects
 	t.cover = cover
+
+## Hooks for a world with plants of its own (worker threads; read only fixed layout).
+## The kind that grows instead of `kind` at p (drawn by _plant_mesh / _plant_material), or "".
+func _native_plant(_b: Biomes.Patch, _p: Vector2, _kind: String, _pick: float) -> String:
+	return ""
+
+## How far (m) an undergrowth kind is drawn: it casts no shadow and never joins the far
+## forest. 0 for everything that keeps its place in the view at any distance.
+func _plant_range(_kind: String) -> float:
+	return 0.0
+
+## Adds a tile's extra plants to its plan: [mesh key, Transform3D], obstacles and SRPG cover.
+func _plan_extras(_t: Chunks.Tile, _trees: Array, _rects: Array[Rect2], _cover: Dictionary) -> void:
+	pass
 
 ## The tree asset drawn for a Phase 2 tree kind under the seed / toon / card / solid styles.
 ## `roll` (0-1) picks one of the seed trees at random.
@@ -2531,7 +2659,8 @@ func _attach_trees(t: Chunks.Tile, result: Dictionary) -> void:
 			Vegetation.add_tree_chunk(forest, mesh_key, groups[mesh_key])
 			continue
 		var kind := mesh_key.get_slice("_", 0)
-		_multimesh(forest, _plant_mesh(mesh_key), groups[mesh_key], _plant_material(kind), mesh_key)
+		var reach := _plant_range(kind)
+		_multimesh(forest, _plant_mesh(mesh_key), groups[mesh_key], _plant_material(kind), mesh_key, reach == 0.0, reach)
 	forest_excluded[t.key] = true
 	_mark_far(t.key, false, true)
 
@@ -2692,7 +2821,7 @@ func _field_materials() -> Array[ShaderMaterial]:
 const LABELS := [["ルミエール城", CRAG, 44.0], ["城下町", TOWN_PLAZA, 16.0], ["鏡の湖", Vector2(150, 160), 6.0], ["風車の丘", VILLAGE, 20.0], ["白霧の遺跡", RUINS, 16.0], ["見晴らしの丘", SPAWN_HILL, 9.0], ["北嶺 アルヴァ", Vector2(300, 30), 22.0], ["白瀬川", Vector2(265, 58), 10.0], ["碧瀬川", Vector2(340, 194), 8.0], ["碧の海", Vector2(430, 290), 8.0]]
 
 func _build_labels(parent: Node3D) -> void:
-	for entry: Array in LABELS:
+	for entry: Array in label_specs:
 		var label := Label3D.new()
 		label.text = entry[0]
 		var p: Vector2 = entry[1]
@@ -2979,10 +3108,12 @@ func _preset(index: int) -> void:
 ## Frames a named SHOTS view. The orbit focus sits 20 m along the line of sight so the
 ## distance-scaled fog matches what the explorer sees in play.
 func _shot(shot_name: String) -> void:
-	var shot: Array = SHOTS[shot_name]
-	var from: Vector3 = shot[0]
+	_frame_view(shots[shot_name][0], shots[shot_name][1])
+
+## Stands the camera `from.y` above the ground (or water) at `from`, looking at `target`.
+func _frame_view(from: Vector3, target: Vector3) -> void:
 	from.y += maxf(_height(from.x, from.z), _water_level(from.x, from.z))
-	var direction := ((shot[1] as Vector3) - from).normalized()
+	var direction := (target - from).normalized()
 	overview = true
 	distance = 20.0
 	focus = from + direction * distance
@@ -3277,7 +3408,7 @@ func _process(delta: float) -> void:
 		_update_far()
 		biome_flush_wait -= delta
 		if biome_flush_wait <= 0.0:
-			biome.flush_maps()
+			biome.flush_maps(biome_debug)
 			biome_flush_wait = 0.25
 		chunks.counters.max_far_ms = maxf(chunks.counters.max_far_ms, (Time.get_ticks_usec() - started) / 1000.0)
 	for hub in spinning: hub.rotation.z += delta * 0.55
