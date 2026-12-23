@@ -16,7 +16,8 @@ const VEIL := preload("res://scripts/magic/fx/fx_veil.gdshader")
 const ZONE := preload("res://scripts/magic/fx/fx_zone.gdshader")
 const CURTAIN := preload("res://scripts/magic/fx/fx_curtain.gdshader")
 const CORE := preload("res://scripts/magic/fx/fx_core.gdshader")
-const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE]
+const AURA := preload("res://scripts/magic/fx/fx_aura.gdshader")
+const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE, AURA]
 
 const BLAST := preload("res://assets/fx/magic/blast.png")
 const FLAME := preload("res://assets/fx/magic/flame.png")

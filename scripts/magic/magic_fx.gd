@@ -92,7 +92,7 @@ static func cast(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector
 	fx._begin()
 	return fx
 
-## The circle that opens under a caster while the staff winds up, `seconds` long.
+## The aura that wells up round a caster while the weapon winds up, `seconds` long.
 static func charge(parent: Node, cast_spell: Dictionary, at: Vector3, seconds: float, ground_height := Callable(), size := 1.0) -> Node3D:
 	var fx = _make(parent, cast_spell, at, at, 1.0, ground_height, size)
 	fx._gather(seconds)
@@ -888,12 +888,20 @@ func _arrow_hit(t: float, hit: Vector3, foot: Vector3, size: float) -> void:
 
 # --- What spells are made of -------------------------------------------------------------------------------------
 
-## The circle under a caster and the element gathering at it.
+## The clear aura of the element welling up from a caster's feet, points of light rising in it.
 func _gather(seconds: float) -> void:
-	_ground(0.0, seconds + 0.5, Ground.SIGIL, _to, 1.35, {"color": _look.glow, "hot": _look.hot})
-	_ground(0.0, seconds + 0.5, Ground.POOL, _to, 1.7, {"color": _look.glow, "hot": _look.hot, "strength": 0.6})
-	_motes(0.0, _to, 26, 1.1, seconds + 0.45, _look.light)
-	_draw_in(0.0, seconds, _to + Vector3.UP * 1.3 * unit, 1.5, 22, _look.light)
+	# As large round the caster whatever the spell.
+	var size := 1.0 if _area or SpellBook.is_arrow(spell) else 1.0 / SINGLE_SIZE
+	var last := seconds + 0.55
+	for layer in 2:
+		var node := _part(0.0, last, Kit.cylinder(), Kit.AURA, {"color": _look.glow, "hot": _look.hot, "seed": _rng.randf(), "gather": seconds,
+			"strength": 1.0 - 0.3 * layer, "cover": 0.8 if spell.element == "dark" else 0.12, "stroke_life": 0.8 + 0.15 * layer})
+		node.position = _to
+		node.scale = Vector3(1.05 + 0.4 * layer, 2.3 - 0.7 * layer, 1.05 + 0.4 * layer) * size * unit
+		node.extra_cull_margin = unit
+	_ground(0.0, last, Ground.POOL, _to, 1.5 * size, {"color": _look.glow, "hot": _look.glow, "strength": 0.45})
+	_motes(0.0, _to, 24, 0.95 * size, last, _look.light)
+	_draw_in(0.0, seconds, _to + Vector3.UP * 1.3 * size * unit, 1.5 * size, 16, _look.light)
 
 ## Sets the flight of a projectile from the staff to the target's chest, and the flash it leaves with.
 func _throw() -> Vector3:

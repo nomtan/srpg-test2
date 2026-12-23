@@ -1,9 +1,10 @@
 extends Node3D
 ## Every staff spell, domain and magic arrow on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
 ## ←/→ choose, Space / Enter cast, A plays them all, Q/E turn, W/S tilt, wheel zooms, N night, T slow motion.
+## C shows the aura of the chosen spell's casting, round the goblin in the middle.
 ## F and R bring back the ground and the element of the domains (陣, 宝珠), off in the game for now.
 ## Contact sheets: godot --path . scenes/dev/magic_fx_stage.tscn -- --capture-dir=<dir> [--spells=a,b]
-##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night] [--floor] [--element]
+##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night] [--charge (the casting instead)] [--floor] [--element]
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const MagicFx := preload("res://scripts/magic/magic_fx.gd")
 const MagicZone := preload("res://scripts/magic/magic_zone.gd")
@@ -89,7 +90,7 @@ func _look() -> void:
 	var focus := Vector3(-0.5, 0.9, 0)
 	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.look_at(focus)
-	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー   F 陣の床   R 陣の演出)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
+	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー   C 詠唱   F 陣の床   R 陣の演出)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
 
 func _cast(at: int) -> Node3D:
 	var spell: Dictionary = SpellBook.all()[at]
@@ -98,6 +99,9 @@ func _cast(at: int) -> Node3D:
 	if SpellBook.is_zone(spell):
 		return MagicZone.deploy(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), (spell.radius + 0.5) * 2.0, func(_x: float, _z: float) -> float: return 0.0)
 	return MagicFx.cast(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0, func(_x: float, _z: float) -> float: return 0.0, 1.0, PackedVector3Array(MARKS.slice(0, spell.get("arrows", 0)))) if not heals else MagicFx.cast(self, spell, CASTER, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0)
+
+func _charge(at: int) -> Node3D:
+	return MagicFx.charge(self, SpellBook.all()[at], Vector3(0, 0.02, 0), 0.75)
 
 func _process(delta: float) -> void:
 	var turn := Input.get_axis("ui_page_up", "ui_page_down") + float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
@@ -117,6 +121,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_look()
 	if not (event is InputEventKey and event.pressed and not event.echo): return
 	match event.keycode:
+		KEY_C: _charge(index)
 		KEY_LEFT, KEY_RIGHT:
 			index = posmod(index + (1 if event.keycode == KEY_RIGHT else -1), SpellBook.all().size())
 			_look()
@@ -145,7 +150,7 @@ func _capture(options: Dictionary) -> void:
 		var spell: Dictionary = SpellBook.all()[at]
 		if not wanted.is_empty() and spell.id not in wanted: continue
 		seed(at)
-		var shown := _cast(at)
+		var shown := _cast(at) if not options.has("charge") else _charge(at)
 		shown.set_process(false)
 		var land: float = shown._land_time
 		if options.has("film"):
