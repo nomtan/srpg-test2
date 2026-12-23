@@ -11,11 +11,11 @@ func _ready() -> void: $VBox/CancelButton.pressed.connect(func() -> void: cancel
 func open(unit: BattleUnit, skills: Array[SkillData]) -> void:
 	for child in list.get_children(): child.queue_free()
 	var first: Button = null
-	# A staff's spells make the list long: two columns keep it on screen.
+	# A staff's spells or a bow's arrows make the list long: columns keep it on screen.
 	var holder: Container = list
 	if skills.size() > 7:
 		holder = GridContainer.new()
-		(holder as GridContainer).columns = 2
+		(holder as GridContainer).columns = 3 if skills.size() > 20 else 2
 		list.add_child(holder)
 	for skill in skills:
 		var button := Button.new()

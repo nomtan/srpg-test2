@@ -117,13 +117,13 @@ func begin(field: Node3D) -> void:
 	var stats := EXPLORER_STATS.duplicate()
 	var ranged: bool = player.sword_combat != null and player.sword_combat.is_ranged()
 	if ranged: stats[0] = ARCHER_JOB
-	var mage: bool = player.has_magic()
-	if mage:
+	var spells: Array = player.magic_list()
+	if not ranged and not spells.is_empty():
 		stats[0] = MAGE_JOB
 		stats[3] = MAGE_MP
 	var hero := _add_unit(player, player.model, player.model.display_name, stats, false, 1)
 	hero.reach = BOW_RANGE if ranged else 1
-	if mage: hero.spells = SpellBook.SPELLS
+	hero.spells = spells
 	var partner: Node3D = world.sparring_partner
 	if partner:
 		_add_unit(partner, partner, partner.display_name, PARTNER_STATS, false, 1)
@@ -421,7 +421,7 @@ func _enabled(index: int) -> bool:
 	match index:
 		MOVE: return not active.moved
 		ATTACK: return not active.acted
-		SKILL: return not active.acted and active.mp >= (SKILL_COST if active.spells.is_empty() else SpellBook.cheapest())
+		SKILL: return not active.acted and active.mp >= (SKILL_COST if active.spells.is_empty() else SpellBook.cheapest(active.spells))
 		ITEM: return not active.acted and potions > 0 and active.hp < active.max_hp
 	return true
 
@@ -434,7 +434,7 @@ func _open_menu() -> void:
 	var items := []
 	for index in COMMANDS.size():
 		var label: String = COMMANDS[index][0]
-		if index == SKILL and not active.spells.is_empty(): label = "魔法"
+		if index == SKILL and not active.spells.is_empty(): label = _magic_name()
 		if index == ITEM: label += "  ×%d" % potions
 		items.append({"label": label, "icon": COMMANDS[index][1], "enabled": _enabled(index)})
 	hud.set_commands(items)
@@ -442,6 +442,10 @@ func _open_menu() -> void:
 	_place_menu()
 	_paint()
 	_refresh_hud()
+
+## What the 魔法 command is called: the bow's is マジックアロー.
+func _magic_name() -> String:
+	return "マジックアロー" if SpellBook.is_arrow(active.spells[0]) else "魔法"
 
 ## The 魔法 list: every spell with its MP cost, those beyond the unit's MP grayed out.
 func _open_spells() -> void:
@@ -451,13 +455,13 @@ func _open_spells() -> void:
 	focus_target = active.body.position + Vector3.UP
 	if active.mp < active.spells[spell_index].mp: spell_index = _next_spell(1)
 	hud.set_commands(active.spells.map(func(entry: Dictionary) -> Dictionary:
-		return {"label": "%s  MP%d" % [entry.name, entry.mp], "icon": SpellBook.glyph(entry), "color": SpellBook.glow(entry), "enabled": active.mp >= entry.mp}), "魔法")
+		return {"label": "%s  MP%d" % [entry.name, entry.mp], "icon": SpellBook.glyph(entry), "color": SpellBook.glow(entry), "enabled": active.mp >= entry.mp}), _magic_name(), SpellBook.columns(active.spells))
 	hud.highlight_command(spell_index)
 	_place_menu()
 	_paint()
 	_refresh_hud()
 
-## The next spell down (1) or up (-1) the list that the unit has the MP for.
+## The next spell `step` places on in the list, round and round, that the unit has the MP for.
 func _next_spell(step: int) -> int:
 	var index := spell_index
 	for i in active.spells.size():
@@ -781,6 +785,9 @@ func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
 	follow = caster.body
 	var at := _block_center(cell, 1)
 	var targets := _spell_targets(caster, cast, cell)
+	if SpellBook.is_arrow(cast):
+		targets.sort_custom(func(a: Unit, b: Unit) -> bool: return _distance(cell, 1, a.corner, a.size) < _distance(cell, 1, b.corner, b.size))
+		targets = targets.slice(0, cast.arrows)
 	# A single spell goes for the middle of whoever stands there, however big.
 	if cast.radius == 0: at = targets[0].body.position
 	if cell != caster.corner: _face(caster, at)
@@ -800,15 +807,17 @@ func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
 	if ended: return
 	follow = null
 	focus_target = at + Vector3.UP
-	var fx = MagicFx.cast(world, cast, player.staff_tip(), at, (cast.radius + 0.5) * _span(), world._surface)
+	var fx = MagicFx.cast(world, cast, player.magic_tip(), at, (cast.radius + 0.5) * _span(), world._surface, 1.0,
+		PackedVector3Array(targets.map(func(target: Unit) -> Vector3: return target.body.position)) if SpellBook.is_arrow(cast) else PackedVector3Array())
 	waited = 0.0
 	while is_instance_valid(fx) and not fx.has_landed and waited < 3.0:
 		await get_tree().process_frame
 		if ended: return
 		waited += get_process_delta_time()
-	for target in targets:
+	for index in targets.size():
+		var target := targets[index]
 		if SpellBook.heals(cast): _heal(target, mini(int(cast.power), target.max_hp - target.hp))
-		else: _hit(caster, target, _spell_damage(caster, target, cast))
+		else: _hit(caster, target, _spell_damage(caster, target, cast) * SpellBook.hits(cast, index, targets.size()))
 	# The worst of the effect plays out before the next command.
 	await _wait(1.1)
 	waited = 0.0
@@ -971,8 +980,8 @@ func _direction(step: Vector2i) -> void:
 			hud.highlight_command(command)
 			_paint()
 		"spells":
-			if step.y == 0: return
-			spell_index = _next_spell(step.y)
+			# Up and down keep to the column, left and right run through the list.
+			spell_index = _next_spell(step.y * SpellBook.columns(active.spells) if step.y != 0 else step.x)
 			hud.highlight_command(spell_index)
 			_paint()
 		"move", "attack", "free":

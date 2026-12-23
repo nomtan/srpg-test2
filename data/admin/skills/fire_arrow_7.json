@@ -1,0 +1,17 @@
+{
+  "id": "fire_arrow_7",
+  "name": "ファイアアロー ×7",
+  "type": "attack",
+  "targetType": "ENEMY",
+  "rangeType": "MAGIC",
+  "element": "FIRE",
+  "apCost": 15,
+  "power": 12,
+  "accuracyModifier": 0,
+  "minRange": 1,
+  "maxRange": 6,
+  "areaRadius": 2,
+  "requiresLineOfSight": false,
+  "scalingType": "MAGICAL",
+  "criticalModifier": 0
+}

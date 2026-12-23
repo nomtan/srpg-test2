@@ -1,5 +1,5 @@
 extends Node3D
-## Plays one staff spell (spell_book.gd) from the staff's tip to its target. `landed` tells the caller when the blow
+## Plays one staff spell or volley of magic arrows (spell_book.gd) from the weapon to its target. `landed` tells the caller when the blow
 ## (or the healing) arrives; the node frees itself after the last part has died away.
 ## Shared by the field, the SRPG battle and the tactics battle: it knows nothing of units or grids.
 ##
@@ -11,10 +11,10 @@ signal landed
 
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
-enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS}
+enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS, LEAF}
 enum Ground {SIGIL, CRACKS, SHOCK, SCORCH, FROST, RIPPLE, ABYSS, POOL, WHIRL}
 enum Ribbon {BOLT, TENDRIL, THREAD}
-enum Beam {LIGHT, WATER}
+enum Beam {LIGHT, WATER, WIND}
 enum Orb {FIRE, WATER, VOID, BUBBLE, LIGHT}
 ## Projectile speed (m/s) and the bounds of its flight time.
 const SPEED := 15.0
@@ -35,10 +35,15 @@ const COLORS := {
 	"thunder": {"light": Color("c9ccff"), "glow": Color("6a6cff"), "hot": Color("fff3c4")},
 	"earth": {"light": Color("ffb86a"), "glow": Color("e0791e"), "hot": Color("ffdf9e")},
 	"water": {"light": Color("7fc4ff"), "glow": Color("2f8cf0"), "hot": Color("e2f6ff")},
+	"wind": {"light": Color("d2fff2"), "glow": Color("4fe0c0"), "hot": Color("f4fffb")},
 	"heal": {"light": Color("9cffb4"), "glow": Color("3fdc7c"), "hot": Color("eaffdc")},
 	"light": {"light": Color("fff0c0"), "glow": Color("ffc653"), "hot": Color("fffbea")},
-	"dark": {"light": Color("a04cff"), "glow": Color("7a1fe0"), "hot": Color("ff8ae0")},
+	"dark": {"light": Color("a04cff"), "glow": Color("7a1fe0"), "hot": Color("ff8ae0"),
+		"arrow": {"color": Color("8a2be8"), "hot": Color("c070ff"), "heart": Color("08000e"), "solid": 1.0}},
 }
+## Arrows are drawn this large, by how many a volley has.
+const ARROW_SIZE := {1: 1.15, 3: 0.95, 7: 0.82}
+const ARROW_LENGTH := 1.2
 
 static var _warm := false
 
@@ -51,6 +56,10 @@ var has_landed := false
 var _from: Vector3
 var _to: Vector3
 var _reach := 1.0
+## Sized in meters of ground rather than for the one unit struck.
+var _area := false
+## Ground points a volley's arrows are shared out among.
+var _marks := PackedVector3Array()
 var _time := 0.0
 var _land_time := 0.0
 var _last := 0.0
@@ -69,9 +78,10 @@ var _rng := RandomNumberGenerator.new()
 
 
 ## Lets `cast_spell` loose from `from` (the staff's tip) at the ground point `to`; `reach` is how far around it
-## an area spell strikes (m).
-static func cast(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector3, reach: float, ground_height := Callable(), size := 1.0) -> Node3D:
+## an area spell strikes (m). A volley's arrows are shared out among `marks`, or scattered in reach without any.
+static func cast(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector3, reach: float, ground_height := Callable(), size := 1.0, marks := PackedVector3Array()) -> Node3D:
 	var fx = _make(parent, cast_spell, from, to, reach, ground_height, size)
+	fx._marks = marks
 	fx._schedule_spell()
 	fx._begin()
 	return fx
@@ -90,7 +100,9 @@ static func _make(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vecto
 	fx.name = "MagicFx"
 	fx.spell = cast_spell
 	fx.ground = ground_height
-	fx.unit = size * (1.0 if cast_spell.radius > 0 else SINGLE_SIZE)
+	var volley := SpellBook.is_arrow(cast_spell)
+	fx._area = cast_spell.radius > 0 and not volley
+	fx.unit = size * (1.0 if fx._area or volley else SINGLE_SIZE)
 	fx._from = from
 	fx._to = to
 	fx._reach = reach
@@ -104,7 +116,7 @@ func _ready() -> void:
 	global_transform = Transform3D.IDENTITY
 	_light = OmniLight3D.new()
 	_light.light_color = _look.light
-	_light.omni_range = LIGHT_RANGE * unit + (_reach if spell.radius > 0 else 0.0)
+	_light.omni_range = LIGHT_RANGE * unit + (_reach if _area else 0.0)
 	_light.light_energy = 0.0
 	_light.shadow_enabled = false
 	add_child(_light)
@@ -151,7 +163,7 @@ func _shine() -> void:
 	else: _light.light_energy = (5.5 * exp(-after * 6.0) + 1.6 * clampf(1.0 - after / maxf(_light_hold, 0.01), 0.0, 1.0)) * tremble
 
 func _is_thrown() -> bool:
-	return spell.id in ["fireball", "blizzard", "water", "dark"]
+	return spell.id in ["fireball", "blizzard", "water", "wind", "dark"] or SpellBook.is_arrow(spell)
 
 ## The veil closes as the spell begins, bursts white with the blow and lifts before the last part goes.
 func _darken() -> void:
@@ -197,8 +209,11 @@ func _warm_up(at: Vector3) -> void:
 # --- Spells ---------------------------------------------------------------------------------------------------
 
 func _schedule_spell() -> void:
-	var area: bool = spell.radius > 0
+	var area := _area
 	var heals := SpellBook.heals(spell)
+	if SpellBook.is_arrow(spell):
+		_volley()
+		area = spell.arrows > 3
 	match spell.id:
 		"fireball": _fireball()
 		"fire_area": _fire_area()
@@ -210,6 +225,8 @@ func _schedule_spell() -> void:
 		"stone_area": _stone_area()
 		"water": _water()
 		"water_area": _water_area()
+		"wind": _wind()
+		"wind_area": _wind_area()
 		"holy": _holy()
 		"holy_area": _holy_area()
 		"dark": _dark()
@@ -484,6 +501,49 @@ func _water_area() -> void:
 	_ground(t + 0.1, 2.4, Ground.RIPPLE, _to, _reach * 1.5, {"color": Color("2f7fd0"), "hot": Color("d8f2ff"), "seed": _rng.randf()})
 	_light_hold = 1.0
 
+func _wind() -> void:
+	var hit := _throw()
+	var t := _land_time
+	# Three blades of air cross on the target, one close behind the other.
+	for index in 3: _blade(0.05 * index, t - 0.02, _from, hit, 1.0 + 0.14 * index, [0.5, -0.65, 0.05][index])
+	var lines: Array[Dictionary] = []
+	for thread in 3: lines.append({"points": _helix(_from, hit, 0.42, 1.8, TAU * thread / 3.0), "width": 0.045 * unit, "delay": thread * 0.02, "taper": 0.9})
+	_ribbon(0.0, t + 0.25, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": t + 0.18, "tail": 0.5, "strength": 0.8})
+	# They cut as they meet, and the air closes behind them in a whirl.
+	_slashes(t, hit, 6, 1.3)
+	_beam(t, 0.95, Beam.WIND, _to, 1.05, 2.9, {"color": Color("7fd8c4"), "hot": _look.hot, "falling": 0.0, "open_time": 0.14, "seed": _rng.randf()})
+	_beam(t + 0.03, 0.8, Beam.WIND, _to, 0.65, 2.4, {"color": Color("a8f0e0"), "hot": Color.WHITE, "falling": 0.0, "open_time": 0.12, "seed": _rng.randf()})
+	_whirl_threads(t, 0.75, _to, 0.95, 2.4, 6)
+	_mist(t, _to, 9, 1.0, 0.85, Color("d8cfae"), 0.5)
+	_leaves(t, _to, 34, 0.9, 0.95)
+	_flare(t, hit, 1.5, 0.2, _look.glow, false)
+	_orb(t, 0.34, Orb.BUBBLE, hit, 1.8, {"color": _look.glow, "hot": Color.WHITE}, _swell(0.2))
+	_ground(t, 0.5, Ground.SHOCK, _to, 2.6, {"color": Color("9fe8d8"), "hot": Color.WHITE})
+	_light_hold = 0.6
+
+func _wind_area() -> void:
+	_land_time = AREA_STRIKE
+	var t := _land_time
+	_sigil(1.4)
+	# Dust and leaves are drawn round, then the whirlwind stands up out of the circle and throws its blades.
+	_swirl(0.05, t + 0.7, _to, _reach * 1.05, 110, Color("d8fff4"))
+	_leaves(0.1, _to, 40, _reach * 0.8 / unit, 0.9)
+	_beam(t - 0.05, 1.55, Beam.WIND, _to, _reach * 0.62 / unit, 6.4, {"color": Color("7fd8c4"), "hot": _look.hot, "falling": 0.0, "open_time": 0.2, "seed": 0.1})
+	_beam(t - 0.05, 1.45, Beam.WIND, _to, _reach * 0.42 / unit, 5.8, {"color": Color("a8f0e0"), "hot": Color.WHITE, "falling": 0.0, "open_time": 0.16, "seed": 0.6})
+	_beam(t, 1.3, Beam.WIND, _to, _reach * 0.95 / unit, 2.6, {"color": Color("c4bfa0"), "hot": Color("efe8cf"), "falling": 0.0, "open_time": 0.2, "seed": 0.35})
+	_whirl_threads(t, 1.15, _to, _reach * 0.6 / unit, 5.6, 12)
+	for index in 9:
+		var out := _spoke(index, 9, 1.0).normalized()
+		var from := _to + out * _reach * 0.25 + Vector3.UP * _rng.randf_range(0.4, 1.7) * unit
+		_blade(t + index * 0.055, 0.34, from, from + out * _reach * 1.05, 1.3, _rng.randf_range(-0.7, 0.7))
+	_slashes(t, _to + Vector3.UP * 0.9 * unit, 12, _reach * 0.7 / unit)
+	_leaves(t, _to, 90, _reach * 0.75 / unit, 1.4)
+	_mist(t, _to, 22, _reach / unit, 1.35, Color("d8cfae"), 0.55)
+	_flare(t, _to + Vector3.UP * unit, 2.6, 0.24, _look.glow, false)
+	_ground(t, 0.6, Ground.SHOCK, _to, _reach * 1.7, {"color": Color("9fe8d8"), "hot": Color.WHITE, "strength": 1.2})
+	_ground(t + 0.18, 0.6, Ground.SHOCK, _to, _reach * 1.4, {"color": Color("9fe8d8"), "hot": Color.WHITE})
+	_light_hold = 1.1
+
 func _holy() -> void:
 	_land_time = 0.55
 	var t := _land_time
@@ -629,6 +689,195 @@ func _heal_on(at: Vector3, size: float) -> void:
 	_light_hold = maxf(_light_hold, 1.1)
 
 
+# --- Magic arrows -----------------------------------------------------------------------------------------------
+
+## One arrow straight at its mark, three fanning out and closing in, or seven loosed high to rain down.
+func _volley() -> void:
+	var count: int = spell.arrows
+	var size: float = ARROW_SIZE[count]
+	var level := (_to - _from) * Vector3(1, 0, 1)
+	var away := maxf(level.length(), 0.5)
+	var ahead := level.normalized() if level.length() > 0.01 else Vector3.RIGHT
+	var right := ahead.cross(Vector3.UP)
+	var flight := 0.68
+	if count == 1: flight = clampf(away / (24.0 * unit), 0.16, 0.45)
+	elif count == 3: flight = clampf(away / (15.0 * unit), 0.32, 0.6)
+	var paths: Array[Dictionary] = []
+	for index in count:
+		var side := 0.0 if count == 1 else (index - (count - 1) * 0.5) / ((count - 1) * 0.5)
+		var foot := _marks[index % _marks.size()] if not _marks.is_empty() else _to
+		# Arrows after a mark's first come down round it.
+		if index >= maxi(_marks.size(), 1): foot += _around(0.2, 0.55) if not _marks.is_empty() else _around(0.3, _reach * 0.8 / unit)
+		foot.y = _height(foot)
+		var rise := Vector3.UP * unit
+		var hit := foot + rise * (CHEST if count < 7 else _rng.randf_range(0.35, 0.95))
+		var a := _from.lerp(hit, 0.35) + rise * 0.12
+		var b := _from.lerp(hit, 0.7) + rise * 0.1
+		if count == 3:
+			a = _from + ahead * away * 0.3 + right * side * 1.7 * unit + rise * (0.25 if side == 0.0 else 0.8)
+			b = hit - ahead * away * 0.28 + right * side * 1.5 * unit + rise * 0.35
+		elif count == 7:
+			a = _from + ahead * away * 0.12 + right * side * 1.5 * unit + rise * (away * 0.25 + 3.0)
+			b = hit - ahead * away * 0.1 + right * side * 0.7 * unit + rise * (away * 0.2 + 3.4)
+		paths.append({"points": PackedVector3Array([_from, a, b, hit]), "start": 0.0 if count < 7 else 0.045 * ((index * 3) % count), "hit": hit, "foot": foot})
+	for path in paths: _land_time = maxf(_land_time, path.start + flight)
+	_loose(ahead, count)
+	var length := ARROW_LENGTH * size * unit
+	for path in paths:
+		var node := _part(path.start, flight, Kit.arrow(), Kit.ARROW, _look.get("arrow", {"color": _look.glow, "hot": _look.hot}), func(arrow: Node3D, k: float) -> void:
+			var way := (_along(path, minf(k + 0.03, 1.03)) - _along(path, k - 0.01)).normalized()
+			var turned := Basis(Quaternion(Vector3.UP, way)) if way.y > -0.999 else Basis(Vector3.RIGHT, PI)
+			arrow.transform = Transform3D(turned.scaled(Vector3.ONE * length), _along(path, k) - way * length))
+		node.extra_cull_margin = unit
+	_wake(paths, flight, size)
+	for path in paths: _arrow_hit(path.start + flight, path.hit, path.foot, size)
+	_light_hold = 0.5
+
+func _along(path: Dictionary, k: float) -> Vector3:
+	var p: PackedVector3Array = path.points
+	return p[0].bezier_interpolate(p[1], p[2], p[3], k)
+
+## The bow's own burst: circles standing in the line of fire that the arrows break through.
+func _loose(ahead: Vector3, count: int) -> void:
+	_flare(0.0, _from, 0.8, 0.2, _look.light, count > 1)
+	_spatter(0.0, _from, 10 + count * 2, 3.0, _look.light)
+	var way := ahead if count < 7 else (ahead + Vector3.UP * 0.9).normalized()
+	var side := Vector3.UP.cross(way).normalized()
+	for ring in (1 if count == 1 else 2):
+		var node := _part(0.04 * ring, 0.5, Kit.drape(Vector3.ZERO, (0.62 + 0.16 * mini(count, 4)) * (1.0 - 0.35 * ring) * unit, Callable()), Kit.GROUND,
+			{"kind": Ground.SIGIL, "color": _look.glow, "hot": _look.hot, "lift": 0.0, "quick": 3.5})
+		node.transform = Transform3D(Basis(side, way, side.cross(way)), _from + way * (0.35 + 0.4 * ring) * unit)
+
+## Light drawn out behind every arrow, and what its element sheds on the way.
+func _wake(paths: Array[Dictionary], flight: float, size: float) -> void:
+	const TAIL := 0.55
+	var lines: Array[Dictionary] = []
+	for path in paths:
+		var points := PackedVector3Array()
+		for step in 25: points.append(_along(path, step / 24.0))
+		lines.append({"points": points, "width": 0.13 * size * unit, "delay": path.start, "taper": 1.0})
+	_ribbon(0.0, _land_time + 0.35, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot if spell.element != "dark" else Color("b060ff"), "draw_time": flight * (1.0 + TAIL), "tail": TAIL, "strength": 0.95})
+	var count := paths.size()
+	var each := 26 if count == 1 else 18 if count == 3 else 13
+	var total := each * count
+	# Something left hanging at a point of the way, from the moment the arrow passed it.
+	var shed := func(i: int, spread: float, more: Dictionary) -> Dictionary:
+		var path: Dictionary = paths[i % count]
+		var k := minf((i / count + _rng.randf()) / each, 1.0)
+		var one := {"at": _along(path, k) + _jitter(spread), "delay": path.start + flight * k, "v": _jitter(0.5) / unit}
+		one.merge(more, true)
+		return one
+	match spell.element:
+		"fire":
+			_sprites(0.0, _land_time + 0.5, Sprite.GAS, total, func(i: int) -> Dictionary: return shed.call(i, 0.04, {"size": _rng.randf_range(0.26, 0.42) * size, "life": _rng.randf_range(0.22, 0.4), "gravity": -1.5, "grow": 1.7, "spin": 1.5, "color": Color(0.26, 0.2, 0.17)}),
+				{"sheet": Kit.BLAST, "frames": Vector2(9, 44), "heat": 5.0, "cover": 0.4, "soft": 0.1})
+			_shed_sparks(shed, total, Color("ff8a30"))
+		"ice":
+			_sprites(0.0, _land_time + 0.6, Sprite.GLINT, total, func(i: int) -> Dictionary: return shed.call(i, 0.12, {"size": _rng.randf_range(0.08, 0.2), "life": _rng.randf_range(0.25, 0.55), "gravity": 1.0, "color": Color("a8e0ff"), "bright": 1.4}))
+			_shed_gas(shed, total / 2, Color("dff2ff"), 0.45, size)
+		"thunder":
+			var strokes := []
+			for path in paths:
+				for piece in 3: strokes.append(_stroke(_along(path, piece / 3.0), _along(path, (piece + 1) / 3.0), 0.09 * size, path.start + flight * (piece + 0.7) / 3.0, 1, 30))
+			_bolts(0.0, _land_time + 0.3, strokes, 1.0, 0.03)
+			_shed_sparks(shed, total, Color("ffe6a0"))
+		"earth":
+			_rubble(0.0, _land_time + 0.8, total, func(i: int) -> Dictionary: return shed.call(i, 0.08, {"size": _rng.randf_range(0.02, 0.055) * size, "life": 0.7, "gravity": 9.0, "spin": _rng.randf_range(4, 12)}), 1.6)
+			_shed_gas(shed, total / 2, Color("c4a884"), 0.5, size)
+		"water":
+			_drops(0.0, _land_time + 0.6, total * 2, func(i: int) -> Dictionary: return shed.call(i % total, 0.08, {"size": _rng.randf_range(0.016, 0.045), "life": _rng.randf_range(0.3, 0.55), "gravity": 7.0}))
+			_wound(paths, flight, 2, 0.13 * size, Color("e0f5ff"))
+		"wind":
+			_wound(paths, flight, 3, 0.2 * size, Color.WHITE)
+			_sprites(0.0, _land_time + 0.5, Sprite.SPARK, total, func(i: int) -> Dictionary: return shed.call(i, 0.2, {"size": 0.02, "life": 0.3, "stretch": 2.0, "v": _jitter(2.2) / unit, "color": Color("d2fff2")}))
+		"light":
+			_sprites(0.0, _land_time + 0.8, Sprite.GLOW, total * 2, func(i: int) -> Dictionary: return shed.call(i % total, 0.12, {"size": _rng.randf_range(0.05, 0.11), "life": _rng.randf_range(0.4, 0.8), "gravity": 0.5, "color": Color("ffe08a"), "bright": 1.8}))
+			_sprites(0.0, _land_time + 0.5, Sprite.GLINT, total / 2, func(i: int) -> Dictionary: return shed.call(i, 0.1, {"size": _rng.randf_range(0.16, 0.32), "life": 0.4, "color": Color("fff0c0"), "bright": 1.3}))
+		"dark":
+			_sprites(0.0, _land_time + 0.6, Sprite.GAS, total, func(i: int) -> Dictionary: return shed.call(i, 0.05, {"size": _rng.randf_range(0.28, 0.46) * size, "life": _rng.randf_range(0.3, 0.5), "grow": 1.6, "spin": 2.0, "color": Color(0.05, 0.012, 0.09, 0.9)}),
+				_shadow_fire({"sheet": Kit.BLAST, "frames": Vector2(9, 48), "soft": 0.1}))
+			_shed_sparks(shed, total, Color("c070ff"))
+
+func _shed_sparks(shed: Callable, count: int, color: Color) -> void:
+	_sprites(0.0, _land_time + 0.6, Sprite.SPARK, count, func(i: int) -> Dictionary: return shed.call(i, 0.06, {"v": _jitter(1.6) / unit, "size": 0.022, "life": _rng.randf_range(0.2, 0.5), "gravity": 3.0, "stretch": 1.6, "color": color, "bright": 1.6}))
+
+func _shed_gas(shed: Callable, count: int, color: Color, opacity: float, size: float) -> void:
+	_sprites(0.0, _land_time + 0.6, Sprite.GAS, count, func(i: int) -> Dictionary: return shed.call(i, 0.05, {"size": _rng.randf_range(0.16, 0.28) * size, "life": _rng.randf_range(0.35, 0.6), "grow": 1.9, "spin": 1.0, "color": Color(color, opacity)}),
+		{"sheet": Kit.PUFF, "frames": Vector2(8, 60), "heat": 0.0, "soft": 0.1})
+
+## Threads wound about every arrow's way.
+func _wound(paths: Array[Dictionary], flight: float, threads: int, r: float, hot: Color) -> void:
+	var lines: Array[Dictionary] = []
+	for path in paths:
+		for thread in threads:
+			var points := PackedVector3Array()
+			for step in 33:
+				var k := step / 32.0
+				var way := (_along(path, k + 0.02) - _along(path, k - 0.02)).normalized()
+				var side := way.cross(Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT).normalized()
+				var angle := TAU * (thread / float(threads) + k * 3.0)
+				points.append(_along(path, k) + (side * cos(angle) + side.cross(way) * sin(angle)) * r * smoothstep(0.0, 0.15, k) * unit)
+			lines.append({"points": points, "width": 0.032 * unit, "delay": path.start, "taper": 1.0})
+	_ribbon(0.0, _land_time + 0.35, Ribbon.THREAD, lines, {"color": _look.glow, "hot": hot, "draw_time": flight * 1.5, "tail": 0.5, "strength": 0.9})
+
+## What one arrow does where it strikes: its element's blow, small enough for seven of them.
+func _arrow_hit(t: float, hit: Vector3, foot: Vector3, size: float) -> void:
+	var lone: bool = spell.arrows == 1
+	var few: bool = spell.arrows < 7
+	_flare(t, hit, 0.95 * size, 0.2, _look.glow, few)
+	_spatter(t, hit, 18 if lone else 9, 4.6 * size, _look.light)
+	if few: _ground(t, 0.4, Ground.SHOCK, foot, 1.5 * size, {"color": _look.glow, "hot": _look.hot, "strength": 0.9})
+	match spell.element:
+		"fire":
+			_explode(t, hit, 1.05 * size, false)
+			if few: _explode(t + 0.04, hit + _jitter(0.3), 0.75 * size, false)
+			_flames(t + 0.05, foot, 3 if lone else 2, 0.05, 0.4, 0.75 * size, 0.7)
+			_ground(t, 1.8, Ground.SCORCH, foot, 0.95 * size, {"color": Color("ff5a10"), "hot": Color("ffd080")})
+		"ice":
+			var list: Array[Dictionary] = []
+			_cluster(list, foot, 1.85 * size, t, 7 if lone else 5, 1.3)
+			_crystals(0.0, list, 0.7)
+			_melt(t + 0.7, list)
+			_mist(t, foot, 6 if lone else 3, 0.6, 0.7 * size)
+			_ground(t, 1.7, Ground.FROST, foot, 1.15 * size, {"color": Color("7cc6f5"), "hot": Color("e8f8ff"), "seed": _rng.randf()})
+		"thunder":
+			_strike(t, hit + (Vector3.UP * 4.2 + _jitter(0.8)) * size, foot, 0.2 * size, 4)
+			_ground_arcs(t, foot, 1.1 * size, 5 if lone else 3)
+			_ground(t, 1.3, Ground.SCORCH, foot, 0.8 * size, {"color": Color("8a8cff"), "hot": Color.WHITE})
+		"earth":
+			var list: Array[Dictionary] = []
+			var stones := 6 if lone else 4
+			for index in stones:
+				var at := foot + _spoke(index, stones, 0.3 * size)
+				at.y = _height(at)
+				list.append({"at": at, "way": (Vector3.UP * 1.3 + (at - foot).normalized() * _rng.randf_range(0.3, 0.9)).normalized(), "height": _rng.randf_range(0.6, 1.15) * size * unit, "radius": _rng.randf_range(0.13, 0.22) * size * unit, "delay": t + _rng.randf_range(0.0, 0.03)})
+			_slabs(list, 0.6)
+			_rubble(t, 1.2, 14 if lone else 8, func(_i: int) -> Dictionary:
+				var out := _around(1.0, 1.0).normalized()
+				return {"at": hit, "v": out * _rng.randf_range(0.8, 2.8) + Vector3.UP * _rng.randf_range(1.5, 4.5), "size": _rng.randf_range(0.03, 0.1) * size, "life": _rng.randf_range(0.8, 1.2), "gravity": 13.0, "spin": _rng.randf_range(4, 14)})
+			_mist(t, foot, 7 if lone else 4, 0.7, 0.8 * size, Color("c4a884"), 0.85)
+		"water":
+			_splash(t, foot, 1.55 * size, 0.8)
+			_gush(t, hit, 22 if lone else 12, 3.8 * size)
+			_mist(t, foot, 4 if lone else 2, 0.5, 0.6 * size, Color("bfe0ff"), 0.5)
+			_ground(t, 1.5, Ground.RIPPLE, foot, 1.4 * size, {"color": Color("2f7fd0"), "hot": Color("d8f2ff"), "seed": _rng.randf()})
+		"wind":
+			_slashes(t, hit, 5 if lone else 3, 0.95 * size)
+			_beam(t, 0.7, Beam.WIND, foot, 0.7 * size, 2.1 * size, {"color": Color("8fe2d0"), "hot": Color.WHITE, "falling": 0.0, "open_time": 0.1, "seed": _rng.randf()})
+			_leaves(t, foot, 14 if lone else 7, 0.6 * size, 0.8)
+			_mist(t, foot, 4 if lone else 2, 0.6, 0.6 * size, Color("d8cfae"), 0.45)
+		"light":
+			_beam(t - 0.03, 0.65, Beam.LIGHT, foot, 0.36 * size, 5.5, {"color": Color("ffc24a"), "hot": Color("fffdf2"), "strength": 1.1, "flare": 0.7, "open_time": 0.06})
+			_star(t, hit, 1.5 * size, 0.45, Color("fff0c0"))
+			_ground(t, 0.9, Ground.POOL, foot, 1.4 * size, {"color": Color("ffc653"), "hot": Color("fffbe8")})
+			_motes(t, foot, 16 if lone else 9, 0.6 * size, 0.9, Color("ffe08a"))
+		"dark":
+			_orb(t, 0.3, Orb.VOID, hit, 0.6 * size, {"color": Color("8a2be8"), "hot": Color("ffb0ec"), "bend": 0.08, "strength": 1.2}, func(node: Node3D, k: float) -> void: node.scale = Vector3.ONE * 0.6 * size * unit * maxf(sin(minf(k * 1.15, 1.0) * PI), 0.01))
+			_shadow_burst(t + 0.12, hit, 1.1 * size, false)
+			_ground(t, 1.2, Ground.ABYSS, foot, 1.1 * size, {"color": Color("8a2be8"), "hot": Color("ff9ae8")})
+			_tendrils(t, 0.7, foot, 4 if lone else 3, 0.55 * size, 1.2 * size)
+
+
 # --- What spells are made of -------------------------------------------------------------------------------------
 
 ## The circle under a caster and the element gathering at it.
@@ -658,7 +907,7 @@ func _explode(t: float, at: Vector3, size: float, whole := true) -> void:
 		{"sheet": Kit.BLAST, "frames": Vector2(4, 48), "heat": 3.4, "lift": 0.6 * size * unit, "soft": 0.5})
 	if whole:
 		_sprites(t, 1.0, Sprite.GAS, 6, func(i: int) -> Dictionary:
-			var out := _spoke(i, 6, 1.0) / (1.0 if spell.radius > 0 else unit)
+			var out := _spoke(i, 6, 1.0) / (1.0 if _area else unit)
 			return {"at": at + out * 0.35 * size * unit, "v": out * size * 1.3 + Vector3.UP * _rng.randf_range(0.1, 0.9), "size": size * _rng.randf_range(0.5, 0.72), "life": _rng.randf_range(0.6, 0.9), "delay": 0.02 + i * 0.012, "drag": 3.0, "grow": 1.3, "spin": _rng.randf_range(-0.5, 0.5), "color": Color(0.3, 0.26, 0.24)},
 			{"sheet": Kit.BLAST, "frames": Vector2(3, 48), "heat": 3.2, "soft": 0.5})
 		_orb(t, 0.3, Orb.BUBBLE, at, size * 1.35, {"color": Color("ff9a50"), "hot": Color("fff0d0")}, _swell(0.25))
@@ -669,7 +918,7 @@ func _explode(t: float, at: Vector3, size: float, whole := true) -> void:
 ## Darkness going up the same way, its fire violet over black smoke.
 func _shadow_burst(t: float, at: Vector3, size: float, whole := true) -> void:
 	_sprites(t, 1.3, Sprite.GAS, 6 if whole else 1, func(i: int) -> Dictionary:
-		var out := (_spoke(i, 5, 1.0) / (1.0 if spell.radius > 0 else unit)) if i > 0 else Vector3.ZERO
+		var out := (_spoke(i, 5, 1.0) / (1.0 if _area else unit)) if i > 0 else Vector3.ZERO
 		return {"at": at + out * 0.3 * size * unit, "v": out * size * 1.3, "size": size * (1.0 if i == 0 else _rng.randf_range(0.5, 0.72)), "life": _rng.randf_range(0.9, 1.2), "delay": i * 0.012, "drag": 3.0, "grow": 1.25, "spin": 0.0 if i == 0 else 0.5, "color": Color(0.05, 0.012, 0.09)},
 		_shadow_fire({"sheet": Kit.BLAST, "frames": Vector2(4, 48), "lift": 0.5 * size * unit}))
 	_flare(t, at, size * 1.3, 0.26, Color("a050ff"), false)
@@ -694,7 +943,7 @@ func _smoke(t: float, at: Vector3, count: int, spread: float, color: Color, opac
 ## Cold fog or dust rolling out over the ground.
 func _mist(t: float, at: Vector3, count: int, spread: float, size: float, color := Color("e4f3ff"), opacity := 0.8) -> void:
 	_sprites(t, 1.7, Sprite.GAS, count, func(i: int) -> Dictionary:
-		var out := _spoke(i, count, 1.0) / (1.0 if spell.radius > 0 else unit)
+		var out := _spoke(i, count, 1.0) / (1.0 if _area else unit)
 		return {"at": at + out * spread * 0.4 * unit + Vector3.UP * 0.18 * size * unit, "v": out * spread * _rng.randf_range(1.2, 2.6) + Vector3.UP * _rng.randf_range(0.1, 0.5), "size": size * _rng.randf_range(0.6, 0.95), "life": _rng.randf_range(0.9, 1.6), "drag": 2.8, "grow": 1.9, "spin": _rng.randf_range(-0.5, 0.5), "color": Color(color, opacity)},
 		{"sheet": Kit.PUFF, "frames": Vector2(8, 63), "heat": 0.0, "soft": 0.8})
 
@@ -740,7 +989,7 @@ func _motes(t: float, at: Vector3, count: int, spread: float, life: float, color
 func _draw_in(t: float, until: float, at: Vector3, spread: float, count: int, color: Color) -> void:
 	var span := maxf(until - t, 0.1)
 	_sprites(t, span, Sprite.SPARK, count, func(_i: int) -> Dictionary:
-		var out := Vector3(_rng.randfn(), _rng.randfn() * 0.6 + 0.2, _rng.randfn()).normalized() * spread * _rng.randf_range(0.6, 1.1) * (1.0 if spell.radius > 0 else unit)
+		var out := Vector3(_rng.randfn(), _rng.randfn() * 0.6 + 0.2, _rng.randfn()).normalized() * spread * _rng.randf_range(0.6, 1.1) * (1.0 if _area else unit)
 		var delay := span * _rng.randf_range(0.0, 0.62)
 		var own := minf(span - delay, _rng.randf_range(0.22, 0.4))
 		return {"at": at + out, "v": -out / own / unit * 0.94, "size": _rng.randf_range(0.02, 0.04), "life": own, "delay": delay, "stretch": 1.5, "color": color, "bright": 1.5})
@@ -766,6 +1015,45 @@ func _drops(t: float, life: float, count: int, each: Callable) -> void:
 		var drop: Dictionary = each.call(i)
 		drop.merge({"stretch": 0.32, "color": Color("9ad4ff"), "bright": 1.1})
 		return drop, {"floor_y": _to.y + 0.02, "soft": 0.0})
+
+## A crescent of air flying from `from` to `to`, `lean` (radians) out of level.
+func _blade(t: float, life: float, from: Vector3, to: Vector3, size: float, lean: float) -> void:
+	var way := (to - from).normalized()
+	var right := (Vector3.UP if absf(way.y) < 0.98 else Vector3.RIGHT).cross(way).normalized()
+	var turned := Basis(way, lean) * Basis(right, way.cross(right), way)
+	_part(t, life, Kit.blade(), Kit.BLADE, {"color": _look.glow, "hot": _look.hot, "seed": _rng.randf(), "strength": 1.2}, func(node: Node3D, k: float) -> void:
+		var wide := size * unit * (0.55 + 0.45 * smoothstep(0.0, 0.5, k))
+		node.transform = Transform3D(turned.scaled(Vector3.ONE * wide), from.lerp(to, k) - way * wide * 0.8))
+
+## Cuts flashing through a point in all directions.
+func _slashes(t: float, at: Vector3, count: int, size: float) -> void:
+	for index in count:
+		var way := Vector3(_rng.randfn(), _rng.randf_range(-0.5, 0.5), _rng.randfn()).normalized() * size * unit
+		_blade(t + index * 0.028, 0.2, at - way * 0.55 + _jitter(0.15 * size), at + way * 0.75, size * _rng.randf_range(0.5, 0.8), _rng.randf_range(-1.3, 1.3))
+
+## Threads of air wound up a whirlwind's funnel.
+func _whirl_threads(t: float, life: float, at: Vector3, r: float, tall: float, count: int) -> void:
+	var lines: Array[Dictionary] = []
+	for thread in count:
+		var phase := _rng.randf() * TAU
+		var base := _rng.randf_range(0.0, 0.35)
+		var points := PackedVector3Array()
+		for step in 41:
+			var k := step / 40.0
+			var up := minf(base + 0.65 * k, 1.0)
+			var wide := r * lerpf(0.32, 1.05, up) * unit
+			var angle := phase - TAU * 1.6 * k
+			points.append(at + Vector3(cos(angle) * wide, up * tall * unit, sin(angle) * wide))
+		lines.append({"points": points, "width": _rng.randf_range(0.03, 0.07) * unit, "delay": _rng.randf_range(0.0, life * 0.45), "taper": 0.7})
+	_ribbon(t, life, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": life * 0.55, "tail": 0.45, "strength": 0.85})
+
+## Torn leaves carried round and up.
+func _leaves(t: float, at: Vector3, count: int, r: float, life: float) -> void:
+	const GREENS := [Color("6f9a3c"), Color("93b552"), Color("b9a24a"), Color("557f35")]
+	_sprites(t, life, Sprite.LEAF, count, func(_i: int) -> Dictionary:
+		var out := _around(r * 0.3, r)
+		var own := life * _rng.randf_range(0.5, 0.95)
+		return {"at": at + out + Vector3.UP * _rng.randf_range(0.1, 0.8) * unit, "v": Vector3(-out.z, 0, out.x).normalized() * _rng.randf_range(1.5, 4.5) + Vector3.UP * _rng.randf_range(1.0, 4.5), "size": _rng.randf_range(0.035, 0.075), "life": own, "delay": _rng.randf_range(0.0, life - own), "gravity": 2.5, "drag": 1.4, "spin": _rng.randf_range(-11, 11), "color": GREENS[_rng.randi() % 4]}, {"soft": 0.05})
 
 ## A tall crystal and smaller ones leaning away round its foot. `size` is its height.
 func _cluster(list: Array[Dictionary], foot: Vector3, size: float, delay: float, around: int, girth := 1.0, lean := Vector3.ZERO) -> void:
@@ -922,7 +1210,7 @@ func _ground(t: float, life: float, kind: int, at: Vector3, size: float, paramet
 	parameters.kind = kind
 	parameters.lift = 0.3 * unit
 	# Single spells are sized for a unit; area spells in meters.
-	var r := size * (1.0 if spell.radius > 0 and size > _reach * 0.9 else unit)
+	var r := size * (1.0 if _area and size > _reach * 0.9 else unit)
 	var node := _part(t, life, Kit.drape(middle, r, ground), Kit.GROUND, parameters)
 	node.position = middle
 	# Burns and holes under the light that lies on them.
@@ -982,11 +1270,11 @@ func _height(at: Vector3) -> float:
 func _stage(dim: float, shake: float) -> void:
 	_dim = dim
 	_shake = shake * unit
-	_flash = 0.0 if SpellBook.heals(spell) else 0.3 if spell.radius > 0 else 0.16
+	_flash = 0.0 if SpellBook.heals(spell) else 0.3 if _area else 0.16
 	for part in _parts:
 		_dim_end = maxf(_dim_end, part.born + part.life)
 		if part.material.shader in [Kit.ORB, Kit.CRYSTAL]: part.material.set_shader_parameter("dimmed", dim * 0.65)
-	_dim_end = minf(_dim_end, _land_time + (1.9 if spell.radius > 0 else 1.5))
+	_dim_end = minf(_dim_end, _land_time + (1.9 if _area else 1.5))
 	var node := _part(0.0, _dim_end, Kit.quad(), Kit.VEIL, {})
 	node.extra_cull_margin = 16384.0
 	_veil = node.material_override
@@ -1000,7 +1288,7 @@ func _around(inner: float, outer: float) -> Vector3:
 ## Point `index` of `count` round a circle of `r`, a little off its place.
 func _spoke(index: int, count: int, r: float) -> Vector3:
 	var angle := TAU * (index + _rng.randf_range(-0.25, 0.25)) / count
-	return Vector3(cos(angle), 0, sin(angle)) * r * (1.0 if spell.radius > 0 else unit)
+	return Vector3(cos(angle), 0, sin(angle)) * r * (1.0 if _area else unit)
 
 func _jitter(amount: float) -> Vector3:
 	return Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * amount * unit

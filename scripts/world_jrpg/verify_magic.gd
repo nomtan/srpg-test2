@@ -1,6 +1,6 @@
 extends SceneTree
-## The staff's spells (scripts/magic): cast out in the field from the staff in hand, through the SRPG battle's 魔法
-## list, and granted to staff bearers in the tactics battle's SkillDatabase.
+## The staff's spells and the bow's magic arrows (scripts/magic): cast out in the field from the weapon in hand,
+## through the SRPG battle's 魔法 / マジックアロー list, and granted to their bearers in the tactics battle's SkillDatabase.
 ## godot --headless --fixed-fps 60 --path . --script scripts/world_jrpg/verify_magic.gd
 ## Rendered frames: drop --headless and append -- --capture-dir=<dir>.
 const SAMPLE = preload("res://samples/JRPGWorldSample2.tscn")
@@ -48,7 +48,12 @@ func run() -> void:
 		if arg.begins_with("--capture-dir="): capture_dir = arg.get_slice("=", 1)
 	# Only the frames kept are drawn: a software renderer gets through them in minutes.
 	if not capture_dir.is_empty(): RenderingServer.render_loop_enabled = false
-	check(SpellBook.SPELLS.size() == 16, "Sixteen spells")
+	check(SpellBook.SPELLS.size() == 18, "Eighteen spells")
+	check(SpellBook.arrows().size() == 24 and not SpellBook.arrows().any(SpellBook.heals), "Eight elements of arrows by one, three and seven, none healing")
+	for volley in SpellBook.VOLLEYS:
+		for count in range(1, volley.arrows + 1):
+			var shares := range(count).map(func(index: int) -> int: return SpellBook.hits(volley, index, count))
+			check(shares.reduce(func(sum: int, share: int) -> int: return sum + share) == volley.arrows and shares.min() > 0, "%d arrows shared among %d" % [volley.arrows, count])
 	_check_tactics()
 	var world := SAMPLE.instantiate()
 	var lineup: Array[PackedScene] = []
@@ -64,15 +69,30 @@ func run() -> void:
 	world._on_weapon_selected("sword_shield")
 	check(not player.has_magic() and not world.spell_panel.visible and not player.cast("fireball"), "No magic with a sword in hand")
 	world._on_weapon_selected("staff")
-	check(player.has_magic() and world.spell_panel.visible, "The staff brings the spell panel")
+	check(player.has_magic() and world.spell_panel.visible and world.spell_buttons.size() == 18, "The staff brings the spell panel")
+	check(not player.cast("fire_arrow_1"), "The staff looses no arrows")
 	world._choose_spell(0)
 	world._unhandled_input(key(KEY_O))
 	check(world.spell_index == 1, "O chooses the next spell")
 	world._unhandled_input(key(KEY_U))
 	check(world.spell_index == 0, "U chooses the one before")
+	await _check_field(world, SpellBook.SPELLS)
+	world._on_weapon_selected("bow")
+	check(world.spell_panel.visible and world.spell_buttons.size() == 24 and not player.cast("fireball"), "The bow brings its arrows instead")
+	await _check_field(world, SpellBook.arrows())
+	world._on_weapon_selected("staff")
+	await _check_battle(world, SpellBook.SPELLS)
+	world._on_weapon_selected("bow")
+	await _check_battle(world, SpellBook.arrows())
+	print("MAGIC: ", "FAILED" if failed else "PASSED")
+	quit(1 if failed else 0)
+
+func _check_field(world: Node3D, spells: Array[Dictionary]) -> void:
+	var player: Node3D = world.player
 	var target: Node3D = world.enemies[0]
-	for index in SpellBook.SPELLS.size():
-		var spell: Dictionary = SpellBook.SPELLS[index]
+	for index in spells.size():
+		var spell := spells[index]
+		var arrow := SpellBook.is_arrow(spell)
 		await wait_until(func() -> bool: return target.can_take_hit() and effects(world).is_empty())
 		target.hp = target.max_hp
 		var away: Vector3 = (world.sparring_partner.position - target.position) * Vector3(1, 0, 1)
@@ -90,35 +110,35 @@ func run() -> void:
 		world._choose_spell(index)
 		world._unhandled_input(key(KEY_I))
 		check(player.attacking and player.casting == spell.id, "%s: the explorer casts" % spell.name)
-		check(player._staff_prop().accent == SpellBook.glow(spell), "%s: the staff takes its color" % spell.name)
+		if arrow: check(player._bow_shot()._spirits.size() == mini(spell.arrows, 3), "%s: arrows of light on the string" % spell.name)
+		else: check(player._staff_prop().accent == SpellBook.glow(spell), "%s: the staff takes its color" % spell.name)
 		await wait_until(func() -> bool: return released[0] != "", 3.0)
 		var fx: Node = effects(world).back()
-		check(released[0] == spell.id and not fx.has_landed, "%s leaves the staff" % spell.name)
+		check(released[0] == spell.id and not fx.has_landed, "%s leaves the weapon" % spell.name)
+		if arrow: check(player._bow_shot()._flights.is_empty(), "%s: no wooden arrow flies" % spell.name)
 		await wait_until(func() -> bool: return fx.has_landed, 3.0)
 		await process_frame
 		check(struck[0] > 0, "%s lands on %d target(s)" % [spell.name, struck[0]])
 		await create_timer(0.12).timeout
 		await shot("field_" + spell.id)
 		check(await wait_until(func() -> bool: return not player.attacking and effects(world).is_empty(), 5.0), "%s clears away" % spell.name)
-		check(player.casting == "" and player._staff_prop().accent == StaffProp.GEMS.staff, "%s: the staff is itself again" % spell.name)
+		if arrow: check(player.casting == "" and player._bow_shot()._spirits.is_empty(), "%s: the bow is itself again" % spell.name)
+		else: check(player.casting == "" and player._staff_prop().accent == StaffProp.GEMS.staff, "%s: the staff is itself again" % spell.name)
 		player.spell_released.disconnect(on_release)
 		world.child_entered_tree.disconnect(count)
 
-	await _check_battle(world)
-	print("MAGIC: ", "FAILED" if failed else "PASSED")
-	quit(1 if failed else 0)
-
-func _check_battle(world: Node3D) -> void:
+func _check_battle(world: Node3D, spells: Array[Dictionary]) -> void:
+	var title := "マジックアロー" if SpellBook.is_arrow(spells[0]) else "魔法"
 	world._set_srpg_mode(true)
 	var battle: Node = world.srpg_battle
 	check(await wait_until(func() -> bool: return battle.state == "menu"), "The battle opens")
 	var hero = battle.active
-	check(hero.spells.size() == 16 and battle.hud.menu_rows[2].text.contains("魔法"), "スキル is 魔法 with the staff")
+	check(hero.spells.size() == spells.size() and battle.hud.menu_rows[2].text.contains(title), "スキル is %s" % title)
 	var foe = battle.units.filter(func(unit) -> bool: return unit.enemy)[0]
 	foe.max_hp = 9999
 	foe.hp = 9999
-	for index in SpellBook.SPELLS.size():
-		var spell: Dictionary = SpellBook.SPELLS[index]
+	for index in spells.size():
+		var spell := spells[index]
 		var heals := SpellBook.heals(spell)
 		hero.acted = false
 		hero.moved = false
@@ -130,18 +150,18 @@ func _check_battle(world: Node3D) -> void:
 		battle._select(hero)
 		battle.command = battle.SKILL
 		battle._decide()
-		check(battle.state == "spells" and battle.hud.menu_rows.size() == 16, "%s: the 魔法 list opens" % spell.name)
+		check(battle.state == "spells" and battle.hud.menu_rows.size() == spells.size() and battle.hud.menu.get_combined_minimum_size().y < 620.0, "%s: the list opens and fits" % spell.name)
 		battle.spell_index = index
 		battle.hud.highlight_command(index)
 		battle._paint()
 		if index == 1:
 			await create_timer(0.6).timeout
-			await shot("srpg_list")
+			await shot("srpg_list_" + spell.id)
 		battle._decide()
 		check(battle.state == "attack" and battle.cursor == (hero.corner if heals else foe.corner), "%s: the cursor starts on its target" % spell.name)
 		if index == 1:
 			await create_timer(0.8).timeout
-			await shot("srpg_aim")
+			await shot("srpg_aim_" + spell.id)
 		var foe_hp: int = foe.hp
 		battle._decide()
 		check(hero.mp == hero.max_mp - spell.mp, "%s costs MP %d" % [spell.name, spell.mp])
@@ -152,13 +172,20 @@ func _check_battle(world: Node3D) -> void:
 		check(await wait_until(func() -> bool: return battle.state == "menu", 6.0) and hero.acted, "%s uses up the action" % spell.name)
 	# Out of MP: nothing to cast.
 	hero.acted = false
-	hero.mp = 5
+	hero.mp = SpellBook.cheapest(spells) - 1
 	battle._select(hero)
 	check(not battle._enabled(battle.SKILL), "魔法 is closed without the MP")
-	hero.mp = 6
+	hero.mp = SpellBook.cheapest(spells)
 	battle.spell_index = 1
 	battle._open_spells()
-	check(hero.spells[battle.spell_index].mp <= 6, "Spells beyond the MP left are skipped")
+	check(hero.spells[battle.spell_index].mp <= hero.mp, "Spells beyond the MP left are skipped")
+	hero.mp = hero.max_mp
+	battle.spell_index = 0
+	var columns := SpellBook.columns(spells)
+	battle._direction(Vector2i(0, 1))
+	check(battle.spell_index == columns, "Down keeps to the column")
+	battle._direction(Vector2i(1, 0))
+	check(battle.spell_index == columns + 1, "Right goes to the next")
 	battle._cancel()
 	check(battle.state == "menu", "Cancel goes back to the commands")
 	world._set_srpg_mode(false)
@@ -171,10 +198,12 @@ func _check_tactics() -> void:
 	skills.equipment_database = equipment
 	var unit := BattleUnit.new()
 	unit.equipped_weapon_id = "wooden_staff"
-	check(skills.get_skills_for_unit(unit).size() == 16, "Tactics battle: a staff grants the spells")
+	check(skills.get_skills_for_unit(unit).size() == 18, "Tactics battle: a staff grants the spells")
+	unit.equipped_weapon_id = "short_bow"
+	check(skills.get_skills_for_unit(unit).size() == 24, "Tactics battle: a bow grants its arrows")
 	unit.equipped_weapon_id = "iron_sword"
 	check(skills.get_skills_for_unit(unit).is_empty(), "Tactics battle: a sword does not")
-	for spell in SpellBook.SPELLS:
+	for spell in SpellBook.all():
 		var record: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/admin/skills/%s.json" % spell.id))
 		var skill := skills.get_skill(spell.id)
 		check(record.name == skill.skill_name and int(record.power) == skill.power and int(record.apCost) == skill.ap_cost and int(record.maxRange) == skill.max_range and int(record.areaRadius) == skill.area_radius,

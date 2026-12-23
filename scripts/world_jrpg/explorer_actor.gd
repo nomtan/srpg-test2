@@ -20,7 +20,7 @@ const GAIT_BLEND := 0.25
 const SIT_SWITCH_BLEND := 0.6
 ## The attack clip just reached its contact moment (the arrow's release for the bow).
 signal attack_impact(clip: String)
-## The staff's clip reached the moment its spell (a SpellBook id) leaves it. attack_impact stays silent for spells.
+## The staff's or bow's clip reached the moment its spell (a SpellBook id) leaves it. attack_impact stays silent for spells.
 signal spell_released(id: String)
 @export var model_scene: PackedScene = MODEL
 ## The starting model is a roster scene (faces +Z, carries a name label); set before entering the tree.
@@ -306,32 +306,47 @@ func attack(overhead := false) -> bool:
 func skill() -> bool:
 	return _can_attack() and _start_attack(sword_combat.skill_clip)
 
-## Whether spells can be cast: the staff is in hand.
-func has_magic() -> bool:
-	return sword_combat != null and not sword_combat.stowed and sword_combat.loadout == SpellBook.LOADOUT
+## What the weapon in hand can cast: the staff's spells, the bow's magic arrows, else nothing.
+func magic_list() -> Array[Dictionary]:
+	if sword_combat == null or sword_combat.stowed: return []
+	return SpellBook.of_loadout(sword_combat.loadout)
 
-## Casts a spell of the SpellBook with the staff (single spells thrust it, area spells raise and plant it);
-## spell_released follows at the clip's contact. False without the staff in hand or while busy.
+func has_magic() -> bool:
+	return not magic_list().is_empty()
+
+## Casts a spell of magic_list: the staff thrusts single spells and is raised and planted for area ones, the bow
+## shoots straight and looses its seven arrows high. spell_released follows at the clip's contact.
+## False without the weapon in hand or while busy.
 func cast(id: String) -> bool:
 	var spell := SpellBook.find(id)
-	if spell.is_empty() or not has_magic() or not _can_attack(): return false
-	var clip: String = sword_combat.overhead_clip if spell.radius > 0 else sword_combat.slash_clip
+	if spell not in magic_list() or not _can_attack(): return false
+	var high: bool = spell.arrows > 3 if SpellBook.is_arrow(spell) else spell.radius > 0
+	var clip: String = sword_combat.overhead_clip if high else sword_combat.slash_clip
 	if not _start_attack(clip): return false
 	casting = id
 	_tint_staff(SpellBook.glow(spell))
+	var shot := _bow_shot()
+	if shot: shot.enchant(MagicFx.COLORS[spell.element], spell.arrows)
 	MagicFx.charge(get_parent(), spell, global_position, sword_combat.impact_time(clip))
 	return true
 
-## Where a spell leaves the staff.
-func staff_tip() -> Vector3:
+## Where a spell leaves the weapon: the staff's head, or the bow's arrow rest.
+func magic_tip() -> Vector3:
+	var shot := _bow_shot()
+	if shot: return shot.rest_point()
 	var prop := _staff_prop()
 	if prop == null: return global_position + Vector3.UP * 1.3
 	return prop.global_transform * (Vector3.UP * prop.reach)
 
 func _staff_prop() -> StaffProp:
-	if not has_magic(): return null
+	if sword_combat == null or sword_combat.stowed or sword_combat.loadout != "staff": return null
 	if mini: return mini.staff
 	return sword_combat.staff_caster.props[0] if sword_combat.staff_caster else null
+
+## The bow's string and arrows (BowShotFx), null for other weapons.
+func _bow_shot() -> Node3D:
+	if sword_combat == null or sword_combat.stowed or not sword_combat.is_ranged(): return null
+	return model.find_child("BowShotFx", true, false)
 
 ## The staff's own light, wake and rings take the color of the spell in it.
 func _tint_staff(color: Color) -> void:
@@ -345,6 +360,8 @@ func _tint_staff(color: Color) -> void:
 func _end_cast() -> void:
 	if casting.is_empty(): return
 	casting = ""
+	var shot := _bow_shot()
+	if shot: shot.enchant({}, 0)
 	_tint_staff(StaffProp.GEMS.staff)
 
 ## An attack by its field in attack_list.

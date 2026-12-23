@@ -1,0 +1,17 @@
+{
+  "id": "thunder_arrow_7",
+  "name": "サンダーアロー ×7",
+  "type": "attack",
+  "targetType": "ENEMY",
+  "rangeType": "MAGIC",
+  "element": "THUNDER",
+  "apCost": 15,
+  "power": 12,
+  "accuracyModifier": 0,
+  "minRange": 1,
+  "maxRange": 6,
+  "areaRadius": 2,
+  "requiresLineOfSight": false,
+  "scalingType": "MAGICAL",
+  "criticalModifier": 0
+}

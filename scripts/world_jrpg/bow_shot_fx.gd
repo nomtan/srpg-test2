@@ -9,6 +9,7 @@ const STRING_COLOR := Color(0.95, 0.9, 0.78)
 const STRING_RADIUS := 0.0035
 # The released string rings for a moment: amplitude (bow units), frequency (rad/s) and damping (1/s).
 const TWANG := Vector3(0.05, 75.0, 12.0)
+const MagicKit = preload("res://scripts/magic/magic_fx_kit.gd")
 const FLIGHT_TIME := 0.8
 const TRAIL_SAMPLES := 9
 const TRAIL_WIDTH := 0.05
@@ -30,6 +31,9 @@ var _flash: MeshInstance3D
 var _last_time := -1.0
 var _last_clip := ""
 var _since_release := INF
+# Arrows of light on the string instead of the wooden one while a magic arrow is shot; magic_fx.gd flies them on.
+var _spirits: Array[MeshInstance3D] = []
+var _age := 0.0
 
 ## bow_node is the bow model in its authored frame (string side +X); nock_node sits at the drawing hand's palm.
 ## arrow_factory returns a new arrow pivot: nock at its origin, pointing along +Y at unit scale.
@@ -90,6 +94,25 @@ func _ready() -> void:
 	_flash.visible = false
 	add_child(_flash)
 
+## Puts `count` magic arrows (up to three show) of a MagicFx.COLORS look on the string; an empty look takes them off.
+func enchant(look: Dictionary, count: int) -> void:
+	for spirit in _spirits: spirit.queue_free()
+	_spirits.clear()
+	if look.is_empty(): return
+	_age = 0.0
+	for index in mini(count, 3):
+		var spirit := MeshInstance3D.new()
+		spirit.mesh = MagicKit.arrow()
+		spirit.material_override = MagicKit.material(MagicKit.ARROW, look.get("arrow", {"color": look.glow, "hot": look.hot}))
+		spirit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spirit.visible = false
+		add_child(spirit)
+		_spirits.append(spirit)
+
+## Where an arrow leaves the bow.
+func rest_point() -> Vector3:
+	return bow.global_transform * arrow_rest
+
 ## Whether an arrow is nocked at this point of the given clip.
 func is_nocked(clip: String, time: float) -> bool:
 	var timing: Dictionary = timings.get(clip, {})
@@ -107,9 +130,20 @@ func _process(delta: float) -> void:
 	_since_release += delta
 	var drawing := is_nocked(clip, time)
 	_update_string(drawing)
-	_held.visible = drawing
+	_held.visible = drawing and _spirits.is_empty()
 	if drawing:
 		_held.global_transform = _arrow_transform()
+	_age += delta
+	for index in _spirits.size():
+		var spirit := _spirits[index]
+		spirit.visible = drawing
+		if not drawing: continue
+		# Three lie fanned on the string.
+		var aim := _arrow_transform()
+		var side := aim.basis.y.cross(Vector3.UP).normalized()
+		var fan := Basis(side.cross(aim.basis.y).normalized(), (index - (_spirits.size() - 1) * 0.5) * 0.16)
+		spirit.global_transform = Transform3D(fan * aim.basis, aim.origin)
+		(spirit.material_override as ShaderMaterial).set_shader_parameter("time", _age)
 	_fly(delta)
 
 ## Nock at the drawing hand, pointing at the arrow rest on the grip.
@@ -144,6 +178,7 @@ func _update_string(drawing: bool) -> void:
 ## Release the nocked arrow along its aim, with the clip's speed and drop.
 func _loose(timing: Dictionary) -> void:
 	_since_release = 0.0
+	if not _spirits.is_empty(): return
 	var start := _arrow_transform()
 	var arrow: Node3D = make_arrow.call()
 	arrow.name = "LoosedArrow"

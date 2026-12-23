@@ -10,8 +10,10 @@ const ROCK := preload("res://scripts/magic/fx/fx_rock.gdshader")
 const RIBBON := preload("res://scripts/magic/fx/fx_ribbon.gdshader")
 const BEAM := preload("res://scripts/magic/fx/fx_beam.gdshader")
 const ORB := preload("res://scripts/magic/fx/fx_orb.gdshader")
+const ARROW := preload("res://scripts/magic/fx/fx_arrow.gdshader")
+const BLADE := preload("res://scripts/magic/fx/fx_blade.gdshader")
 const VEIL := preload("res://scripts/magic/fx/fx_veil.gdshader")
-const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, VEIL]
+const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL]
 
 const BLAST := preload("res://assets/fx/magic/blast.png")
 const FLAME := preload("res://assets/fx/magic/flame.png")
@@ -28,6 +30,8 @@ const SLAB_RINGS := [Vector2(0.0, 1.15), Vector2(0.2, 1.0), Vector2(0.42, 0.9), 
 static var _quad: QuadMesh
 static var _cylinder: ArrayMesh
 static var _sphere: SphereMesh
+static var _arrow: ArrayMesh
+static var _blade: ArrayMesh
 static var _boulders: Array[ArrayMesh] = []
 
 
@@ -74,6 +78,55 @@ static func cylinder() -> ArrayMesh:
 			for index in [a, b, a + 1, a + 1, b, b + 1]: tool.add_index(index)
 	_cylinder = tool.commit()
 	return _cylinder
+
+## An arrow along +Y, its nock at the origin and its tip at y 1.
+static func arrow() -> ArrayMesh:
+	if _arrow: return _arrow
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring := func(y: float, r: float, side: int) -> Vector3: return Vector3(cos(TAU * side / 6.0) * r, y, sin(TAU * side / 6.0) * r)
+	# Shaft, then a long barbed head: each step as (y, radius).
+	var steps := [Vector2(0.0, 0.008), Vector2(0.12, 0.014), Vector2(0.7, 0.014), Vector2(0.64, 0.062), Vector2(0.78, 0.036), Vector2(1.0, 0.0)]
+	for step in steps.size() - 1:
+		for side in 6:
+			var corners := [ring.call(steps[step].x, steps[step].y, side), ring.call(steps[step].x, steps[step].y, side + 1),
+				ring.call(steps[step + 1].x, steps[step + 1].y, side), ring.call(steps[step + 1].x, steps[step + 1].y, side + 1)]
+			var out: Vector3 = ((corners[0] + corners[1] + corners[2] + corners[3]) * Vector3(1, 0, 1)).normalized()
+			for corner in [0, 1, 2, 1, 3, 2]:
+				tool.set_normal(out)
+				tool.set_uv(Vector2(corners[corner].y, 1.0 if step > 1 else 0.0))
+				tool.add_vertex(corners[corner])
+	for feather in 3:
+		var out := Vector3(cos(TAU * feather / 3.0), 0, sin(TAU * feather / 3.0))
+		var corners := [out * 0.012 + Vector3.UP * 0.27, out * 0.085 + Vector3.UP * 0.12, out * 0.085 + Vector3.DOWN * 0.03, out * 0.01 + Vector3.UP * 0.03]
+		for corner in [0, 1, 2, 0, 2, 3]:
+			tool.set_normal(out.cross(Vector3.UP))
+			tool.set_uv(Vector2(clampf(corners[corner].y, 0.0, 1.0), 1.0))
+			tool.add_vertex(corners[corner])
+	_arrow = tool.commit()
+	return _arrow
+
+## A crescent in the xz plane, its cutting edge the outer arc of radius 1 toward +z.
+static func blade() -> ArrayMesh:
+	if _blade: return _blade
+	const STEPS := 28
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_normal(Vector3.UP)
+	for step in STEPS + 1:
+		var k := float(step) / STEPS
+		var angle := lerpf(-1.25, 1.25, k)
+		var way := Vector3(sin(angle), 0, cos(angle))
+		var deep := 0.52 * pow(sin(k * PI), 0.8)
+		tool.set_uv(Vector2(k, 0))
+		tool.add_vertex(way)
+		tool.set_uv(Vector2(k, 1))
+		tool.add_vertex(way - Vector3(0, 0, deep) - way * 0.02)
+	for step in STEPS:
+		var a := step * 2
+		for index in [a, a + 1, a + 2, a + 1, a + 3, a + 2]: tool.add_index(index)
+	_blade = tool.commit()
+	return _blade
 
 ## A sheet of half side `r` round `middle`, following the ground; its vertices are relative to `middle`.
 static func drape(middle: Vector3, r: float, ground: Callable) -> ArrayMesh:
