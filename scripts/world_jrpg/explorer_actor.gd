@@ -53,6 +53,8 @@ var sheathed := false
 var body := ""
 # Face part worn instead of the character's own (a CharacterDefinition face_id); "" keeps it.
 var face := ""
+# Idle stances picked here for the mini body, by loadout (MiniWeaponStances ids, "" the loadout's own); others keep the recipe's.
+var stances := {}
 var _roster_layout := false
 var can_sit := false
 var posture := ""
@@ -84,6 +86,7 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	var switching := scene != model_scene
 	if switching:
 		weapon = ""
+		stances = {}
 		sheathed = false
 		body = ""
 		face = ""
@@ -163,6 +166,7 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	set_3d_enabled(use_3d)
 	if phase >= 0.0 and animation_player and animation_player.current_animation in [walk_clip, run_clip]:
 		animation_player.seek(phase * animation_player.current_animation_length, true)
+	if mini and stances.has(current_weapon()): mini.stance = stances[current_weapon()]
 	if horse:
 		if can_ride(): _take_saddle()
 		else:
@@ -235,6 +239,23 @@ func set_weapon(loadout: String) -> void:
 	set_model_scene(model_scene, _roster_layout)
 	# A weapon that cannot be sheathed is in hand; the next one starts drawn too.
 	if sheathed and not is_sheathed(): sheathed = false
+
+## The idle stances of the weapon in hand as [label, id], the loadout's own ("") first; empty when there is no choice.
+func stance_list() -> Array:
+	if mini == null or sword_combat == null or sword_combat.stowed: return []
+	var ids: Array = mini.Stances.of(sword_combat.loadout)
+	if ids.is_empty(): return []
+	return [["標準", ""]] + ids.map(func(id: String) -> Array: return [mini.Stances.STANCES[id].label, id])
+
+func current_stance() -> String:
+	if mini == null: return ""
+	return mini.stance if mini.Stances.STANCES.get(mini.stance, {}).get("weapon", "") == current_weapon() else ""
+
+## Takes a stance of stance_list; it stays with the weapon until the character changes.
+func set_stance(id: String) -> void:
+	if not stance_list().any(func(entry: Array) -> bool: return entry[1] == id): return
+	stances[current_weapon()] = id
+	mini.stance = id
 
 ## Sheathes the weapon onto the back, or draws it back into the hands; only for loadouts that can (can_sheathe).
 func set_sheathed(enabled: bool) -> void:

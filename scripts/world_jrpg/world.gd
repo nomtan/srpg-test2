@@ -68,6 +68,9 @@ var sheathe_row: HBoxContainer
 var sheathe_buttons: Dictionary = {}
 ## An edited character's attacks, the buttons of its edit screen (ExplorerActor.attack_list).
 var attack_grid: GridContainer
+## Idle stances of a mini character's weapon in hand (ExplorerActor.stance_list), each item's metadata its id.
+var stance_row: HBoxContainer
+var stance_menu: OptionButton
 ## What the staff or bow in hand can cast, along the bottom of the screen; spell_index is the chosen one of spell_list.
 var spell_panel: PanelContainer
 var spell_label: Label
@@ -841,6 +844,22 @@ func _setup_weapon_panel() -> void:
 		button.pressed.connect(_on_sheathe_selected.bind(state[0]))
 		sheathe_row.add_child(button)
 		sheathe_buttons[state[0]] = button
+	stance_row = HBoxContainer.new()
+	stance_row.hide()
+	box.add_child(stance_row)
+	var stance_label := Label.new()
+	stance_label.text = "構え"
+	stance_row.add_child(stance_label)
+	stance_menu = OptionButton.new()
+	# The names are longer than the panel is wide: the open menu shows them in full.
+	stance_menu.fit_to_longest_item = false
+	stance_menu.clip_text = true
+	stance_menu.custom_minimum_size.y = 34
+	stance_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stance_menu.add_theme_font_size_override("font_size", 13)
+	stance_menu.focus_mode = Control.FOCUS_NONE
+	stance_menu.item_selected.connect(_on_stance_selected)
+	stance_row.add_child(stance_menu)
 	attack_grid = GridContainer.new()
 	attack_grid.columns = 2
 	attack_grid.hide()
@@ -1038,6 +1057,10 @@ func _on_sheathe_selected(sheathed: bool) -> void:
 		player.set_sheathed(sheathed)
 	_sync_weapon_buttons()
 
+func _on_stance_selected(index: int) -> void:
+	if mode == "explore" and player: player.set_stance(stance_menu.get_item_metadata(index))
+	_sync_weapon_buttons()
+
 func _on_attack_selected(field: String) -> void:
 	if mode == "explore" and player: player.play_attack(field)
 
@@ -1067,6 +1090,14 @@ func _sync_weapon_buttons() -> void:
 			button.pressed.connect(_on_attack_selected.bind(entry[1]))
 			attack_grid.add_child(button)
 		attack_grid.visible = attack_grid.get_child_count() > 0
+	if stance_menu and player.has_method("stance_list"):
+		stance_menu.clear()
+		for entry: Array in player.stance_list():
+			stance_menu.add_item(entry[0])
+			stance_menu.set_item_metadata(stance_menu.item_count - 1, entry[1])
+			if entry[1] == player.current_stance(): stance_menu.select(stance_menu.item_count - 1)
+		stance_row.visible = stance_menu.item_count > 0
+		stance_menu.tooltip_text = stance_menu.text
 	_sync_spell_panel()
 	if sheathe_row and player.has_method("can_sheathe"):
 		sheathe_row.visible = player.can_sheathe()
