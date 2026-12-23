@@ -54,6 +54,9 @@ uniform vec3 rig_shoulder_l;
 uniform vec3 rig_elbow_l;
 uniform mat3 rig_upper_l;
 uniform mat3 rig_fore_l;
+uniform vec4 rig_joint_r = vec4(0.,0.,0.,1.); // the upper arm's turn from the chest
+uniform vec4 rig_joint_l = vec4(0.,0.,0.,1.);
+uniform float rig_round = 0.; // how far the shoulder seams turn with the arms instead of being blended straight
 uniform vec3 rig_hip_r;
 uniform vec3 rig_knee_r;
 uniform vec3 rig_ankle_r;
@@ -584,8 +587,19 @@ void vertex() {
 				l += 2.*cross(rot.xyz,cross(rot.xyz,offset)+rot.w*offset);
 				n += 2.*cross(rot.xyz,cross(rot.xyz,n)+rot.w*n);
 			}
-			r = mix(r,mix(s+u*l,e+f*(l-axis*arm_landmarks.x*arms),fore_w),arm);
-			rn = mix(rn,mix(u*n,f*n,fore_w),arm);
+			vec3 straight_r = mix(r,mix(s+u*l,e+f*(l-axis*arm_landmarks.x*arms),fore_w),arm);
+			vec3 straight_n = mix(rn,mix(u*n,f*n,fore_w),arm);
+			// The seam turns about the shoulder part of the way: a straight blend caves in under an arm across the chest.
+			vec4 joint = side<0. ? rig_joint_r : rig_joint_l;
+			float half_turn = acos(clamp(joint.w,-1.,1.));
+			joint = half_turn < .001 ? vec4(0.,0.,0.,1.)
+				: vec4(joint.xyz*(sin(half_turn*arm)/sin(half_turn)),cos(half_turn*arm));
+			vec3 hung = mat3(rig_chest)*l;
+			vec3 turned = hung+2.*cross(joint.xyz,cross(joint.xyz,hung)+joint.w*hung);
+			vec3 upper_r = mix(r-hung,s,arm)+turned;
+			vec3 upper_n = rn+2.*cross(joint.xyz,cross(joint.xyz,rn)+joint.w*rn);
+			r = mix(straight_r,mix(upper_r,straight_r,fore_w),rig_round);
+			rn = mix(straight_n,mix(upper_n,straight_n,fore_w),rig_round);
 		}
 		if (leg>0.) {
 			// Thigh from the hip, shin from the knee, foot from the ankle (mini_combat.gd: HIP, KNEE, ANKLE).

@@ -15,6 +15,8 @@ extends RefCounted
 ## stance is chosen; edge: the way its cutting edge looks.
 ## shrug: the shoulder carried along with a raised arm, in arm lengths; at is then from where it ends up.
 ## planted: the staff stands on the ground, however long the arms and legs are; the greatsword is stuck into it.
+## round: the shoulders turned with the arms (mini.gdshader, rig_round), for an arm drawn far across the chest. Only for
+##   poses that keep the upper arms well under half a turn from where they rest.
 ## breath: seconds per breath.
 const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana"]
 const STANCES := {
@@ -153,12 +155,13 @@ const STANCES := {
 		"label": "上段の構え（火の構え）",
 		"weapon": "katana",
 		"breath": 3.,
-		"body": {"hip": Vector3(0, -.08, 0), "stance": .32, "yaw": -54., "hip_yaw": -4., "pitch": 3., "look": 1., "nod": -7., "tilt": -7.,
+		"round": true,
+		"body": {"hip": Vector3(0, -.08, 0), "stance": .32, "yaw": -54., "hip_yaw": -4., "pitch": 3., "look": 1.,
 			"step": Vector3(0, 0, -.16), "back": Vector3(0, 0, .16)},
 		"turn": {"R": 52., "L": -12.},
 		"hands": {
-			"R": {"at": Vector3(-.40, .66, .66), "shrug": Vector3(-.04, .12, .10), "elbow": Vector3(-1, -.5, -.1), "blade": Vector3(.80, .54, .25), "edge": Vector3(-.5, .8, -.15)},
-			"L": {"handle": true, "shrug": Vector3(-.05, .10, .05), "elbow": Vector3(.1, -1, .3)},
+			"R": {"at": Vector3(-.54, .42, .68), "elbow": Vector3(-1, -.7, -.3), "blade": Vector3(-.10, 1, -.14), "edge": Vector3(.1, 0, 1)},
+			"L": {"handle": true, "elbow": Vector3(.3, -1, .3)},
 		},
 	},
 }

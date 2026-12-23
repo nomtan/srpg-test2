@@ -80,7 +80,7 @@ const HAND_ON_HIP := Vector3(.126, .105, .0)
 const DRAW_REACH := .2
 const DRAW_LEAVE := .22
 # Pose values only the weapon stances have, and what the other poses mean without them.
-const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0.}
+const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0., "round": 0.}
 const DIRECTIONS := ["bend_R", "bend_L", "upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
 # ATTACKS field -> clip, per loadout.
 const CLIPS := {
@@ -1098,6 +1098,7 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 	var still := _body(spec.body)
 	key.hip = key.get("hip", Vector3.ZERO) + Vector3(.010 * sin(at * .5), .008 * breath, 0)
 	var pose := _body(key)
+	if spec.get("round", false): pose.round = 1.
 	for side: String in ["R", "L"]:
 		if spec.hands[side].has("shrug"): pose["shrug_" + side] = spec.hands[side].shrug * _arm_length()
 	for side: String in ["R", "L"]:
@@ -1350,7 +1351,8 @@ func _staff_light() -> void:
 # --- Shader ----------------------------------------------------------------------------------------------------
 
 func _apply(pose: Dictionary) -> void:
-	var values := {"rig_hips": pose.hips, "rig_chest": pose.chest, "rig_head": pose.head, "rig_legs": pose.legs}
+	var values := {"rig_hips": pose.hips, "rig_chest": pose.chest, "rig_head": pose.head, "rig_legs": pose.legs,
+		"rig_round": pose.get("round", 0.)}
 	var chosen := not _stance().is_empty()
 	if kind in Stances.WEAPONS:
 		# A stance may bend a wrist the next pose leaves straight.
@@ -1374,6 +1376,9 @@ func _apply(pose: Dictionary) -> void:
 		values["rig_shoulder" + suffix] = joints[0]
 		values["rig_elbow" + suffix] = joints[1]
 		values["rig_upper" + suffix] = upper
+		var joint := (upper * (pose.chest as Transform3D).basis.transposed()).get_rotation_quaternion()
+		if joint.w < 0.: joint = -joint
+		values["rig_joint" + suffix] = Vector4(joint.x, joint.y, joint.z, joint.w)
 		values["rig_fore" + suffix] = fore
 		if kind == "dual_daggers":
 			# Align the finger curl with the handle, choosing the nearer of its two directions.
