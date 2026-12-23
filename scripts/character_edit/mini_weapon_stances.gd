@@ -147,7 +147,7 @@ const STANCES := {
 			"step": Vector3(0, 0, .06), "back": Vector3(0, 0, -.06)},
 		"turn": {"R": 20., "L": 34.},
 		"hands": {
-			"R": {"at": Vector3(.42, -.60, .58), "elbow": Vector3(-1, -.6, -.1), "blade": Vector3(.25, .58, .77), "edge": Vector3(.1, -1, .6)},
+			"R": {"at": Vector3(.40, -.32, .84), "elbow": Vector3(-1, -.6, -.1), "blade": Vector3(.32, .66, .70), "edge": Vector3(.1, -1, .6)},
 			"L": {"handle": true, "elbow": Vector3(1, -.7, -.2)},
 		},
 	},
@@ -156,12 +156,12 @@ const STANCES := {
 		"weapon": "katana",
 		"breath": 3.,
 		"round": true,
-		"body": {"hip": Vector3(0, -.08, 0), "stance": .32, "yaw": -54., "hip_yaw": -4., "pitch": 3., "look": 1.,
+		"body": {"hip": Vector3(0, -.08, 0), "stance": .32, "yaw": -28., "hip_yaw": -4., "pitch": 3., "look": 1.,
 			"step": Vector3(0, 0, -.16), "back": Vector3(0, 0, .16)},
 		"turn": {"R": 52., "L": -12.},
 		"hands": {
-			"R": {"at": Vector3(-.54, .42, .68), "elbow": Vector3(-1, -.7, -.3), "blade": Vector3(-.10, 1, -.14), "edge": Vector3(.1, 0, 1)},
-			"L": {"handle": true, "elbow": Vector3(.3, -1, .3)},
+			"R": {"at": Vector3(-.34, .32, .86), "shrug": Vector3(0, 0, .12), "elbow": Vector3(-1, -.7, -.3), "blade": Vector3(-.10, 1, -.14), "edge": Vector3(.1, 0, 1)},
+			"L": {"handle": true, "shrug": Vector3(-.08, 0, .10), "elbow": Vector3(1, -1, 0)},
 		},
 	},
 }
