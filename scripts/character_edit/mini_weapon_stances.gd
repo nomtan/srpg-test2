@@ -83,8 +83,8 @@ const STANCES := {
 		"body": {"hip": Vector3(0, -.01, 0), "stance": .06, "nod": 2.},
 		"turn": {"R": 14., "L": 14.},
 		"hands": {
-			"R": {"at": Vector3(-.34, -.88, .12), "elbow": Vector3(-1, 0, -.5), "blade": Vector3(-.36, -.75, -.48)},
-			"L": {"at": Vector3(.34, -.88, .12), "elbow": Vector3(1, 0, -.5), "blade": Vector3(.36, -.75, -.48)},
+			"R": {"at": Vector3(-.34, -.88, .12), "elbow": Vector3(-1, 0, -.5), "blade": Vector3(0, 0, -1)},
+			"L": {"at": Vector3(.34, -.88, .12), "elbow": Vector3(1, 0, -.5), "blade": Vector3(0, 0, -1)},
 		},
 	},
 	"staff_planted": {
