@@ -35,6 +35,13 @@ const LOOKS := {
 	"heal": {"element": Element.HEAL, "curtain": {"flow": 0.18, "grain": 8.0}, "core": {"vein": Color("0a4a1e"), "flow": 0.08, "veins": 0.6}},
 }
 
+## Turned off for now, both ready to come back by setting them to true (F and R switch them on the magic_fx_stage):
+## what lies on the ground inside the border (the element's pattern and the magic circle), and what the element
+## sends up in the domain (flames, ice, rocks, water, bolts, tendrils and the like).
+## The border, the dome, the orb and the waves running outward are always there.
+static var show_floor := false
+static var show_element := false
+
 var hold := HOLD
 var _placed := false
 var _hub: Vector3
@@ -138,7 +145,7 @@ func _stand(t: float, mesh: Resource, shader: Shader, parameters: Dictionary, mo
 func _domain() -> void:
 	var look: Dictionary = LOOKS[spell.element]
 	var node := _stand(_opens, Kit.drape(_to, _reach * SHEET, ground), Kit.ZONE, _look_with({"element": look.element, "lift": 0.3 * unit,
-		"first_beat": _land_time - _opens, "beat": BEAT}))
+		"first_beat": _land_time - _opens, "beat": BEAT, "floor_amount": 1.0 if show_floor else 0.0}))
 	node.position = _to
 	node.material_override.render_priority = -3
 	var curtain := _look_with(look.curtain)
@@ -206,6 +213,7 @@ func _pour(t: float, count: int, life: float) -> void:
 
 ## What of the element stands in the domain the whole time.
 func _raise_element() -> void:
+	if not show_element: return
 	var t := _opens + 0.3
 	var stay := _end - t - 0.5
 	var list: Array[Dictionary] = []
@@ -233,6 +241,7 @@ func _raise_element() -> void:
 
 ## A second of the element's own stirring.
 func _breathe(t: float) -> void:
+	if not show_element: return
 	var wide := _reach / unit
 	match spell.element:
 		"fire":
@@ -278,6 +287,7 @@ func _surge(t: float) -> void:
 	if _placed:
 		_flare(t, _hub, 1.5, 0.35, _look.glow, false)
 		_pour(t, 8, 0.7)
+	if not show_element: return
 	match spell.element:
 		"fire":
 			_flames(t, _to, 16, _reach * 0.15 / unit, _reach * 0.85 / unit, 1.15, 0.6)

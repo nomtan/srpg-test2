@@ -1,8 +1,9 @@
 extends Node3D
 ## Every staff spell, domain and magic arrow on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
 ## ←/→ choose, Space / Enter cast, A plays them all, Q/E turn, W/S tilt, wheel zooms, N night, T slow motion.
+## F and R bring back the ground and the element of the domains (陣, 宝珠), off in the game for now.
 ## Contact sheets: godot --path . scenes/dev/magic_fx_stage.tscn -- --capture-dir=<dir> [--spells=a,b]
-##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night]
+##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night] [--floor] [--element]
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const MagicFx := preload("res://scripts/magic/magic_fx.gd")
 const MagicZone := preload("res://scripts/magic/magic_zone.gd")
@@ -28,6 +29,8 @@ func _ready() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--"): options[argument.get_slice("=", 0).trim_prefix("--")] = argument.get_slice("=", 1)
 	if options.has("night"): _night(true)
+	if options.has("floor"): MagicZone.show_floor = true
+	if options.has("element"): MagicZone.show_element = true
 	if options.has("distance"): distance = float(options.distance)
 	_look()
 	if options.has("capture-dir"): _capture(options)
@@ -86,7 +89,7 @@ func _look() -> void:
 	var focus := Vector3(-0.5, 0.9, 0)
 	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.look_at(focus)
-	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
+	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー   F 陣の床   R 陣の演出)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
 
 func _cast(at: int) -> Node3D:
 	var spell: Dictionary = SpellBook.all()[at]
@@ -119,6 +122,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_look()
 		KEY_SPACE, KEY_ENTER: fx = _cast(index)
 		KEY_A: play_all = not play_all
+		KEY_F: MagicZone.show_floor = not MagicZone.show_floor
+		KEY_R: MagicZone.show_element = not MagicZone.show_element
 		KEY_N: _night(sun.light_energy > 0.5)
 		KEY_T: Engine.time_scale = 1.0 if Engine.time_scale < 1.0 else 0.25
 

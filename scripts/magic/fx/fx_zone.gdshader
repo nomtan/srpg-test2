@@ -23,6 +23,7 @@ uniform vec3 hot : source_color = vec3(1.0);
 uniform float seed = 0.0;
 uniform float lift = 0.35;
 uniform float open_time = 0.5;
+uniform float floor_amount = 1.0; // 0 leaves the ground bare but for the border and the waves
 uniform float close_time = 0.8;
 uniform float first_beat = 0.4; // when the first wave runs out, and how long after one the next does
 uniform float beat = 2.0;
@@ -113,13 +114,13 @@ void fragment() {
 		body = 0.36;
 		light = shine(color * (0.24 + 0.3 * n + petals * 0.6)) + hot * petals * 0.22 + hot * exp(-q * 5.0) * 0.35;
 	}
-	light *= inside;
-	body *= inside;
+	light *= inside * floor_amount;
+	body *= inside * floor_amount;
 
 	// The circle written into it, turning: it fades as soon as the dome stands.
 	float written = 1.0 - smoothstep(open_time, open_time + 0.45, time);
 	vec2 c = turn(p / (at * 1.13), time * (q > 0.72 ? 0.16 : -0.24));
-	vec4 m = texture(ground_map, c * 0.5 + 0.5) * step(max(abs(c.x), abs(c.y)), 1.0) * written;
+	vec4 m = texture(ground_map, c * 0.5 + 0.5) * step(max(abs(c.x), abs(c.y)), 1.0) * written * floor_amount;
 	light += (mix(color, hot, 0.6) * m.g * 0.72 + color * m.b * 0.34) * inside;
 	body = clamp(body + m.g * 0.4 * inside, 0.0, 1.0);
 
