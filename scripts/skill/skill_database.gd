@@ -3,7 +3,7 @@ extends Node
 
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const SPELL_ELEMENTS := {"fire": BattleUnit.ElementType.FIRE, "ice": BattleUnit.ElementType.ICE, "thunder": BattleUnit.ElementType.THUNDER,
-	"earth": BattleUnit.ElementType.EARTH, "water": BattleUnit.ElementType.WATER, "heal": BattleUnit.ElementType.LIGHT}
+	"earth": BattleUnit.ElementType.EARTH, "water": BattleUnit.ElementType.WATER, "light": BattleUnit.ElementType.LIGHT, "dark": BattleUnit.ElementType.DARK, "heal": BattleUnit.ElementType.LIGHT}
 
 var skills: Dictionary = {}
 ## Tells whether a unit's weapon is a staff, which brings the SpellBook's spells; null for battles without equipment.

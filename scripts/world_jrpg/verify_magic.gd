@@ -22,8 +22,10 @@ func _initialize() -> void:
 
 func shot(name: String) -> void:
 	if capture_dir.is_empty(): return
-	await RenderingServer.frame_post_draw
+	RenderingServer.render_loop_enabled = true
+	for frame in 2: await RenderingServer.frame_post_draw
 	root.get_viewport().get_texture().get_image().save_png(capture_dir.path_join("magic_%s.png" % name))
+	RenderingServer.render_loop_enabled = false
 
 func wait_until(done: Callable, seconds := 20.0) -> bool:
 	var waited := 0.0
@@ -44,7 +46,9 @@ func key(code: Key) -> InputEventKey:
 func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture-dir="): capture_dir = arg.get_slice("=", 1)
-	check(SpellBook.SPELLS.size() == 12, "Twelve spells")
+	# Only the frames kept are drawn: a software renderer gets through them in minutes.
+	if not capture_dir.is_empty(): RenderingServer.render_loop_enabled = false
+	check(SpellBook.SPELLS.size() == 16, "Sixteen spells")
 	_check_tactics()
 	var world := SAMPLE.instantiate()
 	var lineup: Array[PackedScene] = []
@@ -109,7 +113,7 @@ func _check_battle(world: Node3D) -> void:
 	var battle: Node = world.srpg_battle
 	check(await wait_until(func() -> bool: return battle.state == "menu"), "The battle opens")
 	var hero = battle.active
-	check(hero.spells.size() == 12 and battle.hud.menu_rows[2].text.contains("魔法"), "スキル is 魔法 with the staff")
+	check(hero.spells.size() == 16 and battle.hud.menu_rows[2].text.contains("魔法"), "スキル is 魔法 with the staff")
 	var foe = battle.units.filter(func(unit) -> bool: return unit.enemy)[0]
 	foe.max_hp = 9999
 	foe.hp = 9999
@@ -126,7 +130,7 @@ func _check_battle(world: Node3D) -> void:
 		battle._select(hero)
 		battle.command = battle.SKILL
 		battle._decide()
-		check(battle.state == "spells" and battle.hud.menu_rows.size() == 12, "%s: the 魔法 list opens" % spell.name)
+		check(battle.state == "spells" and battle.hud.menu_rows.size() == 16, "%s: the 魔法 list opens" % spell.name)
 		battle.spell_index = index
 		battle.hud.highlight_command(index)
 		battle._paint()
@@ -167,7 +171,7 @@ func _check_tactics() -> void:
 	skills.equipment_database = equipment
 	var unit := BattleUnit.new()
 	unit.equipped_weapon_id = "wooden_staff"
-	check(skills.get_skills_for_unit(unit).size() == 12, "Tactics battle: a staff grants the spells")
+	check(skills.get_skills_for_unit(unit).size() == 16, "Tactics battle: a staff grants the spells")
 	unit.equipped_weapon_id = "iron_sword"
 	check(skills.get_skills_for_unit(unit).is_empty(), "Tactics battle: a sword does not")
 	for spell in SpellBook.SPELLS:

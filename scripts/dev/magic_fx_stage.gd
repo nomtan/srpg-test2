@@ -1,0 +1,163 @@
+extends Node3D
+## Every staff spell on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
+## ←/→ choose, Space / Enter cast, A plays them all, Q/E turn, W/S tilt, wheel zooms, N night, T slow motion.
+## Contact sheets: godot --path . scenes/dev/magic_fx_stage.tscn -- --capture-dir=<dir> [--spells=a,b]
+##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night]
+const SpellBook := preload("res://scripts/magic/spell_book.gd")
+const MagicFx := preload("res://scripts/magic/magic_fx.gd")
+const GRASS := preload("res://assets/texture/grass/grass_top_01_1.png")
+const REACH := 3.0
+const CASTER := Vector3(-4.2, 0, 1.6)
+
+var index := 0
+var yaw := 0.45
+var pitch := 0.46
+var distance := 8.8
+var play_all := false
+var camera: Camera3D
+var sun: DirectionalLight3D
+var environment: Environment
+var label: Label
+var fx: Node3D
+
+func _ready() -> void:
+	_build()
+	var options := {}
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--"): options[argument.get_slice("=", 0).trim_prefix("--")] = argument.get_slice("=", 1)
+	if options.has("night"): _night(true)
+	if options.has("distance"): distance = float(options.distance)
+	_look()
+	if options.has("capture-dir"): _capture(options)
+
+func _build() -> void:
+	environment = Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	var world := WorldEnvironment.new()
+	world.environment = environment
+	add_child(world)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-38, -55, 0)
+	sun.shadow_enabled = true
+	add_child(sun)
+	_night(false)
+	var floor_mesh := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(70, 70)
+	floor_mesh.mesh = plane
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = GRASS
+	material.uv1_scale = Vector3(24, 24, 1)
+	material.albedo_color = Color(0.62, 0.55, 0.5)
+	material.roughness = 1.0
+	floor_mesh.material_override = material
+	add_child(floor_mesh)
+	for spot: Array in [["goblin", Vector3.ZERO], ["goblin", Vector3(1.9, 0, 0.9)], ["skeleton", Vector3(1.6, 0, -3.2)]]:
+		var body: Node3D = load("res://scenes/characters/enemies/%s.tscn" % spot[0]).instantiate()
+		body.position = spot[1]
+		body.rotation.y = -1.2
+		add_child(body)
+		body.process_mode = Node.PROCESS_MODE_DISABLED
+	camera = Camera3D.new()
+	camera.fov = 52
+	add_child(camera)
+	get_viewport().msaa_3d = Viewport.MSAA_2X
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	label = Label.new()
+	label.position = Vector2(24, 18)
+	label.add_theme_font_size_override("font_size", 22)
+	label.add_theme_constant_override("outline_size", 8)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	layer.add_child(label)
+	_look()
+
+func _night(on: bool) -> void:
+	environment.background_color = Color("18233a") if on else Color("c9c3ad")
+	environment.ambient_light_color = Color("6b80aa") if on else Color("aeb9c6")
+	environment.ambient_light_energy = 0.24 if on else 0.36
+	sun.light_color = Color("b2c9f3") if on else Color("ffd19a")
+	sun.light_energy = 0.22 if on else 0.95
+
+func _look() -> void:
+	var focus := Vector3(-0.5, 0.9, 0)
+	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
+	camera.look_at(focus)
+	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー)" % [SpellBook.glyph(SpellBook.SPELLS[index]), SpellBook.SPELLS[index].name]
+
+func _cast(at: int) -> Node3D:
+	var spell: Dictionary = SpellBook.SPELLS[at]
+	var heals := SpellBook.heals(spell)
+	return MagicFx.cast(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0, func(_x: float, _z: float) -> float: return 0.0) if not heals else MagicFx.cast(self, spell, CASTER, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0)
+
+func _process(delta: float) -> void:
+	var turn := Input.get_axis("ui_page_up", "ui_page_down") + float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
+	var tilt := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
+	if turn or tilt:
+		yaw += turn * delta * 1.6
+		pitch = clampf(pitch + tilt * delta, 0.08, 1.4)
+		_look()
+	if play_all and not is_instance_valid(fx):
+		fx = _cast(index)
+		_look()
+		index = (index + 1) % SpellBook.SPELLS.size()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		distance = clampf(distance * (0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1), 4.0, 40.0)
+		_look()
+	if not (event is InputEventKey and event.pressed and not event.echo): return
+	match event.keycode:
+		KEY_LEFT, KEY_RIGHT:
+			index = posmod(index + (1 if event.keycode == KEY_RIGHT else -1), SpellBook.SPELLS.size())
+			_look()
+		KEY_SPACE, KEY_ENTER: fx = _cast(index)
+		KEY_A: play_all = not play_all
+		KEY_N: _night(sun.light_energy > 0.5)
+		KEY_T: Engine.time_scale = 1.0 if Engine.time_scale < 1.0 else 0.25
+
+func _film(shown: Node3D, path: String) -> void:
+	for frame in 100:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s_%03d.jpg" % [path, frame], 0.92)
+		shown._process(1.0 / 30.0)
+		if shown.is_queued_for_deletion(): break
+	await get_tree().process_frame
+
+func _capture(options: Dictionary) -> void:
+	label.hide()
+	var size := Vector2i(640, 360)
+	if options.has("size"): size = Vector2i(int(options.size.get_slice("x", 0)), int(options.size.get_slice("x", 1)))
+	get_window().size = size
+	var wanted: PackedStringArray = options.get("spells", "").split(",", false)
+	for at in SpellBook.SPELLS.size():
+		var spell: Dictionary = SpellBook.SPELLS[at]
+		if not wanted.is_empty() and spell.id not in wanted: continue
+		seed(at)
+		var shown := _cast(at)
+		shown.set_process(false)
+		var land: float = shown._land_time
+		if options.has("film"):
+			await _film(shown, String(options["capture-dir"]).path_join("%02d" % at))
+			continue
+		var times: Array = [land * 0.6, land + 0.04, land + 0.14, land + 0.35, land + 0.75, land + 1.35]
+		if options.has("times"): times = Array(options.times.split_floats(","))
+		var shots: Array[Image] = []
+		var before := 0.0
+		for time: float in times:
+			shown._process(time - before)
+			before = time
+			for frame in 2: await RenderingServer.frame_post_draw
+			var shot := get_viewport().get_texture().get_image()
+			shot.convert(Image.FORMAT_RGB8)
+			shots.append(shot)
+			if not is_instance_valid(shown) or shown.is_queued_for_deletion(): break
+		var columns := mini(shots.size(), 3)
+		var sheet := Image.create(shots[0].get_width() * columns, shots[0].get_height() * int(ceil(shots.size() / float(columns))), false, Image.FORMAT_RGB8)
+		for number in shots.size():
+			sheet.blit_rect(shots[number], Rect2i(Vector2i.ZERO, shots[number].get_size()), Vector2i(number % columns, number / columns) * shots[number].get_size())
+		sheet.save_png(String(options["capture-dir"]).path_join(spell.id + ".png"))
+		if is_instance_valid(shown): shown.queue_free()
+		await get_tree().process_frame
+	get_tree().quit()

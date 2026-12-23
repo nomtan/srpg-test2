@@ -27,7 +27,7 @@ http://127.0.0.1:5173/ を開きます。ローカルVite開発サーバーが `
 ## Phase 2: 管理画面用JSONマスターデータ（実装中）
 
 - `data/admin/jobs/`: 現行31ジョブをJSON化
-- `data/admin/skills/`: 現行8スキル＋杖の魔法12種（`scripts/magic/spell_book.gd` と同値）をJSON化
+- `data/admin/skills/`: 現行8スキル＋杖の魔法16種（`scripts/magic/spell_book.gd` と同値）をJSON化
 - `data/admin/equipment/`: 現行17装備をJSON化
 - Godot本体への読み込み接続は**未実装**。後日別ブランチで実装するタスクとして管理
 - 管理画面用JSONは現状ゲーム側から参照されない

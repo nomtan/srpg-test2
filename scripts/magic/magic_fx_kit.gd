@@ -1,0 +1,244 @@
+extends RefCounted
+## Meshes and materials the staff's spells (magic_fx.gd) are put together from. The meshes are made here, each with
+## all its crystals, rocks or bolts in one draw call; the shaders in fx/ move them.
+## The textures come out of tools/magic_fx/bake.py.
+
+const SPRITE := preload("res://scripts/magic/fx/fx_sprite.gdshader")
+const GROUND := preload("res://scripts/magic/fx/fx_ground.gdshader")
+const CRYSTAL := preload("res://scripts/magic/fx/fx_crystal.gdshader")
+const ROCK := preload("res://scripts/magic/fx/fx_rock.gdshader")
+const RIBBON := preload("res://scripts/magic/fx/fx_ribbon.gdshader")
+const BEAM := preload("res://scripts/magic/fx/fx_beam.gdshader")
+const ORB := preload("res://scripts/magic/fx/fx_orb.gdshader")
+const VEIL := preload("res://scripts/magic/fx/fx_veil.gdshader")
+const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, VEIL]
+
+const BLAST := preload("res://assets/fx/magic/blast.png")
+const FLAME := preload("res://assets/fx/magic/flame.png")
+const PUFF := preload("res://assets/fx/magic/puff.png")
+const SPLASH := preload("res://assets/fx/magic/splash.png")
+const NOISE := preload("res://assets/fx/magic/noise.png")
+const GROUND_MAP := preload("res://assets/fx/magic/ground.png")
+const ROCK_MAP := preload("res://assets/fx/magic/rock.png")
+
+## Rings of a crystal and of a slab of rock: height along it, and width there.
+const CRYSTAL_RINGS := [Vector2(0.0, 0.8), Vector2(0.14, 1.0), Vector2(0.56, 0.74), Vector2(0.84, 0.36)]
+const SLAB_RINGS := [Vector2(0.0, 1.15), Vector2(0.2, 1.0), Vector2(0.42, 0.9), Vector2(0.64, 0.66), Vector2(0.84, 0.42)]
+
+static var _quad: QuadMesh
+static var _cylinder: ArrayMesh
+static var _sphere: SphereMesh
+static var _boulders: Array[ArrayMesh] = []
+
+
+static func quad() -> QuadMesh:
+	if _quad == null: _quad = QuadMesh.new()
+	return _quad
+
+static func sphere() -> SphereMesh:
+	if _sphere == null:
+		_sphere = SphereMesh.new()
+		_sphere.radius = 1.0
+		_sphere.height = 2.0
+		_sphere.radial_segments = 40
+		_sphere.rings = 20
+	return _sphere
+
+static func material(shader: Shader, parameters: Dictionary) -> ShaderMaterial:
+	var made := ShaderMaterial.new()
+	made.shader = shader
+	made.set_shader_parameter("noise_map", NOISE)
+	if shader == GROUND: made.set_shader_parameter("ground_map", GROUND_MAP)
+	if shader == ROCK: made.set_shader_parameter("rock_map", ROCK_MAP)
+	for key in parameters: made.set_shader_parameter(key, parameters[key])
+	return made
+
+## Open cylinder of radius 1 standing on y 0..1, UV y 0 at its foot.
+static func cylinder() -> ArrayMesh:
+	if _cylinder: return _cylinder
+	const SIDES := 36
+	const ROWS := 6
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in ROWS + 1:
+		for side in SIDES + 1:
+			var angle := TAU * side / SIDES
+			var y := pow(float(row) / ROWS, 1.6)
+			tool.set_normal(Vector3(cos(angle), 0, sin(angle)))
+			tool.set_uv(Vector2(float(side) / SIDES, y))
+			tool.add_vertex(Vector3(cos(angle), y, sin(angle)))
+	for row in ROWS:
+		for side in SIDES:
+			var a := row * (SIDES + 1) + side
+			var b := a + SIDES + 1
+			for index in [a, b, a + 1, a + 1, b, b + 1]: tool.add_index(index)
+	_cylinder = tool.commit()
+	return _cylinder
+
+## A sheet of half side `r` round `middle`, following the ground; its vertices are relative to `middle`.
+static func drape(middle: Vector3, r: float, ground: Callable) -> ArrayMesh:
+	var steps := 14 if ground.is_valid() else 1
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for z in steps + 1:
+		for x in steps + 1:
+			var uv := Vector2(x, z) / steps * 2.0 - Vector2.ONE
+			var at := Vector3(uv.x * r, 0.0, uv.y * r)
+			if ground.is_valid():
+				# A cliff beside the target is not climbed: the sheet bends with the ground, within reason.
+				at.y = clampf(float(ground.call(middle.x + at.x, middle.z + at.z)) - middle.y, -r * 0.6, r * 0.6)
+			at.y += 0.03
+			tool.set_uv(uv)
+			tool.add_vertex(at)
+	for z in steps:
+		for x in steps:
+			var a := z * (steps + 1) + x
+			var b := a + steps + 1
+			for index in [a, a + 1, b, a + 1, b + 1, b]: tool.add_index(index)
+	return tool.commit()
+
+## Crystals or slabs standing out of the ground, all in one mesh. Each: at (its foot), way (unit vector it points
+## along), height, radius, delay.
+static func spikes(list: Array[Dictionary], slabs: bool, rng: RandomNumberGenerator) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
+	var rings: Array = SLAB_RINGS if slabs else CRYSTAL_RINGS
+	for spike in list:
+		var sides: int = rng.randi_range(5, 6) if slabs else rng.randi_range(5, 7)
+		var way: Vector3 = spike.way
+		var right := way.cross(Vector3(0.31, 0.2, 0.93)).normalized()
+		var front := right.cross(way)
+		var foot: Vector3 = spike.at
+		var height: float = spike.height
+		var spike_seed := rng.randf()
+		var turned := rng.randf() * TAU
+		var spread: Array[float] = []
+		var reach: Array[float] = []
+		for side in sides:
+			spread.append(turned + TAU * (side + rng.randf_range(-0.3, 0.3)) / sides)
+			reach.append(rng.randf_range(0.72, 1.18))
+		# Points of every ring, then the tip, a little off the axis.
+		var points: Array[PackedVector3Array] = []
+		for ring: Vector2 in rings:
+			var row := PackedVector3Array()
+			var rough := 0.2 if slabs else 0.07
+			for side in sides:
+				var r: float = spike.radius * ring.y * reach[side] * rng.randf_range(1.0 - rough, 1.0 + rough)
+				var up := height * (ring.x + (rng.randf_range(-0.07, 0.07) if ring.x > 0.0 else -0.12))
+				row.append(foot + way * up + (right * cos(spread[side]) + front * sin(spread[side])) * r)
+			points.append(row)
+		var tip: Vector3 = foot + way * height + (right * rng.randf_range(-1, 1) + front * rng.randf_range(-1, 1)) * spike.radius * (0.4 if slabs else 0.18)
+		tool.set_custom(0, Color(foot.x, foot.y, foot.z, spike.delay))
+		for row in rings.size():
+			for side in sides:
+				var next := (side + 1) % sides
+				var a := points[row][side]
+				var b := points[row][next]
+				if row == rings.size() - 1:
+					_facet(tool, [a, b, tip], foot, way, height, spike_seed)
+				else:
+					var c := points[row + 1][side]
+					var d := points[row + 1][next]
+					# Each face is split along either diagonal, which gives the facets their irregular cut.
+					if rng.randf() < 0.5:
+						_facet(tool, [a, b, c], foot, way, height, spike_seed)
+						_facet(tool, [b, d, c], foot, way, height, spike_seed)
+					else:
+						_facet(tool, [a, d, c], foot, way, height, spike_seed)
+						_facet(tool, [a, b, d], foot, way, height, spike_seed)
+	return tool.commit()
+
+static func _facet(tool: SurfaceTool, corners: Array, foot: Vector3, way: Vector3, height: float, spike_seed: float) -> void:
+	var normal: Vector3 = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalized()
+	var middle: Vector3 = (corners[0] + corners[1] + corners[2]) / 3.0 - foot
+	# Outward, away from the axis; Godot's front faces wind clockwise.
+	if normal.dot(middle - way * middle.dot(way)) < 0.0: normal = -normal
+	else: corners = [corners[0], corners[2], corners[1]]
+	for corner: Vector3 in corners:
+		tool.set_normal(normal)
+		tool.set_uv(Vector2(clampf((corner - foot).dot(way) / height, 0.0, 1.0), spike_seed))
+		tool.set_uv2(Vector2(height, 0.0))
+		tool.add_vertex(corner)
+
+## One of three chipped stones of radius about 1: a ball with flat pieces struck off it.
+static func boulder(index: int) -> ArrayMesh:
+	if _boulders.is_empty():
+		for made in 3: _boulders.append(_chip_boulder(made))
+	return _boulders[index % 3]
+
+static func _chip_boulder(index: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 91 + index
+	var ball := SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 2.0
+	ball.radial_segments = 18
+	ball.rings = 10
+	var faces := ball.get_faces()
+	var cuts: Array[Plane] = []
+	for cut in 13:
+		cuts.append(Plane(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.6, 0.86)))
+	var stretch := Vector3(rng.randf_range(0.85, 1.15), rng.randf_range(0.75, 0.95), rng.randf_range(0.9, 1.15))
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for face in faces.size() / 3:
+		var corners := PackedVector3Array()
+		for corner in 3:
+			var at := faces[face * 3 + corner]
+			for cut in cuts:
+				var over := cut.distance_to(at)
+				if over > 0.0: at -= cut.normal * over
+			corners.append(at * stretch)
+		var normal := (corners[2] - corners[0]).cross(corners[1] - corners[0])
+		if normal.length() < 1e-5: continue
+		for corner in corners:
+			tool.set_normal(normal.normalized())
+			tool.add_vertex(corner)
+	return tool.commit()
+
+## Lines in one mesh. Each: points (PackedVector3Array), width (half, m), delay, taper (how thin the far end gets).
+static func ribbons(lines: Array[Dictionary]) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var first := 0
+	for line in lines:
+		var points: PackedVector3Array = line.points
+		var count := points.size()
+		for index in count:
+			var along := (points[mini(index + 1, count - 1)] - points[maxi(index - 1, 0)]).normalized()
+			var k := float(index) / (count - 1)
+			var width: float = line.width * lerpf(1.0, line.get("taper", 0.35), k) * smoothstep(-0.02, line.get("root", 0.0), k)
+			for side in [-1.0, 1.0]:
+				tool.set_normal(along)
+				tool.set_uv(Vector2(side, k))
+				tool.set_uv2(Vector2(width, line.delay))
+				tool.add_vertex(points[index])
+		for index in count - 1:
+			var a := first + index * 2
+			for corner in [a, a + 1, a + 2, a + 1, a + 3, a + 2]: tool.add_index(corner)
+		first += count * 2
+	return tool.commit()
+
+## A stroke of lightning from `from` to `to` and its branches, broken up finer and finer about the straight way
+## until it has `fine` points.
+static func bolt(from: Vector3, to: Vector3, width: float, delay: float, branches: int, rng: RandomNumberGenerator, sway := 0.13, fine := 60) -> Array[Dictionary]:
+	var points := PackedVector3Array([from, to])
+	var throw := from.distance_to(to) * sway
+	while points.size() < fine:
+		var finer := PackedVector3Array()
+		for index in points.size() - 1:
+			finer.append(points[index])
+			finer.append((points[index] + points[index + 1]) * 0.5 + Vector3(rng.randfn(), rng.randfn() * 0.4, rng.randfn()) * throw * 0.5)
+		finer.append(points[-1])
+		points = finer
+		throw *= 0.53
+	var lines: Array[Dictionary] = [{"points": points, "width": width, "delay": delay, "taper": 0.75}]
+	for branch in branches:
+		var start := rng.randi_range(6, points.size() - 14)
+		var way := (to - from) * rng.randf_range(0.14, 0.36) * (1.0 - float(start) / points.size() * 0.5)
+		way += Vector3(rng.randfn(), rng.randfn() * 0.25, rng.randfn()) * way.length() * 0.62
+		for line in bolt(points[start], points[start] + way, width * rng.randf_range(0.3, 0.55), delay + 0.012, 0, rng, 0.17, 15):
+			line.taper = 0.1
+			lines.append(line)
+	return lines
