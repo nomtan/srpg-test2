@@ -405,7 +405,6 @@ func _change(key: String, value: Variant) -> void:
 			models[1].material_override.set_shader_parameter("ear_reach", FEMALE_EAR_REACHES.get(cut_name, EAR_REACHES.get(cut_name, Vector3.ZERO)))
 			return
 		"outfit":
-			combat.armored = value >= 3
 			scarf.visible = value == 2
 			for piece in armor:
 				piece.visible = value == 3

@@ -67,14 +67,10 @@ func _run() -> void:
 						_check((weapon[1] as Vector3).y > -.001, at + ": tip in the ground")
 				if rig.kind == "sword_shield":
 					_check((rig.hands.L.transform * Vector3(0, -rig.SHIELD_FOOT, 0)).y > -.001, at + ": shield in the ground")
-				if rig.kind == "bow":
-					_check(rig.quiver.visible and (rig.quiver.transform * Vector3(0, -.31, 0)).y > .02, at + ": quiver missing or in the ground")
 				if rig.kind == "katana":
 					_check(rig.blade_out, at + ": blade not drawn")
 					var low: Vector3 = rig.hands.R.transform * Vector3(0, -rig.Gear.GS_HAND_SPACING, 0)
 					_check(rig.hands.L.position.distance_to(low) < .006, at + ": left hand off the handle %.3f" % rig.hands.L.position.distance_to(low))
-				if editor.Stances.STANCES[id].hands.R.has("quiver"):
-					_check(rig.hands.R.position.distance_to(rig.quiver.position) < .09, at + ": hand off the quiver")
 				if rig.kind == "staff":
 					var local: Vector3 = rig.staff.transform.affine_inverse() * rig.hands.R.position
 					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")
@@ -103,9 +99,6 @@ func _run() -> void:
 		_settle(id, "stand", 60, 0)
 		if id == "greatsword_shoulder": _check(rig.blade_mesh.material_override == null, id + ": blade still cut off")
 		_check(rig.state == "idle" and is_equal_approx(rig.hands.L.scale.x, size) and (rig.kind == "bow" or is_equal_approx(size, 1.)), id + ": does not come back")
-		if rig.kind == "bow":
-			editor._select_stance(0)
-			_check(not rig.quiver.visible, id + ": quiver stays without the stance")
 	# The recipe keeps the stance by id, and an old recipe opens without one.
 	_pick("staff_point")
 	var path := Store.path_for("mini", "構え確認_%d" % Time.get_ticks_usec())

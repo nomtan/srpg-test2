@@ -9,9 +9,8 @@ extends RefCounted
 ## turn: how far each foot points outwards, degrees.
 ## hands: at, the palm from its own shoulder in arm lengths (+Z forward, -X the character's right); elbow, the way the
 ##   elbow points; blade, where the weapon points; optionally roll, the forearm about its own axis (degrees, mirrored on
-##   the left), and bend, where the fingers of an empty hand point. shield instead of blade: where its face looks. hip instead of at: the palm on the hip. quiver
-##   instead of at: the palm over the quiver's mouth, off its middle by this much.
-## The bow is the left hand's; its blade is the upper limb. quiver: it hangs at the right hip while the stance is chosen.
+##   the left), and bend, where the fingers of an empty hand point. shield instead of blade: where its face looks. hip instead of at: the palm on the hip.
+## The bow is the left hand's; its blade is the upper limb.
 ## handle instead of at: the left hand on the handle below the right one. The katana is out of its scabbard while a
 ## stance is chosen; edge: the way its cutting edge looks.
 ## shrug: the shoulder carried along with a raised arm, in arm lengths; at is then from where it ends up.
@@ -119,7 +118,6 @@ const STANCES := {
 		"label": "弓を前に構えて警戒",
 		"weapon": "bow",
 		"breath": 3.2,
-		"quiver": true,
 		"body": {"hip": Vector3(.02, -.08, 0), "stance": .24, "yaw": 5., "hip_yaw": -8., "pitch": 4., "look": 1., "nod": 1.,
 			"step": Vector3(0, 0, -.16), "back": Vector3(0, 0, .16)},
 		"turn": {"R": 50., "L": -10.},
@@ -129,14 +127,13 @@ const STANCES := {
 		},
 	},
 	"bow_quiver": {
-		"label": "弓を縦に構えて矢筒に手をかける",
+		"label": "弓を縦に構えて腰に手を当てる",
 		"weapon": "bow",
 		"breath": 3.8,
-		"quiver": true,
 		"body": {"hip": Vector3(0, -.015, 0), "stance": .07, "yaw": 4., "look": 1.},
 		"turn": {"R": 12., "L": 32.},
 		"hands": {
-			"R": {"quiver": Vector3(-.004, .056, .010), "elbow": Vector3(-1, -.1, -.35), "bend": Vector3(.42, -1, -.12)},
+			"R": {"hip": true},
 			"L": {"at": Vector3(.80, -.24, .48), "elbow": Vector3(.6, -1, -.2), "blade": Vector3(.09, 1, -.03)},
 		},
 	},

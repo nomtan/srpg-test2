@@ -21,7 +21,6 @@ const StaffClips := preload("res://scripts/character_edit/attack_clips.gd")
 const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
 const StandPoses := preload("res://scripts/character_edit/mini_stand_poses.gd")
 const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
-const Quiver := preload("res://scripts/character_edit/mini_quiver.gd")
 const BURIED := preload("res://scripts/character_edit/buried_blade.gdshader")
 
 # The mini body's joints at rest (mini.gdshader bends about the same points). Shoulder and hip for the left side
@@ -68,13 +67,6 @@ const TIPS := {"sword_only": Gear.GRIP.y * Gear.SWORD_SCALE, "sword_shield": Gea
 	"katana": Gear.KT_GRIP.y * Gear.KT_SCALE}
 # From the bow's grip to the end of its lower limb.
 const BOW_FOOT := Gear.BOW_GRIP.y * Gear.BOW_SCALE
-# The quiver's mouth from the pelvis (y in leg lengths) and the way its body hangs.
-const QUIVER_MOUTH := Vector3(-.172, .24, -.07)
-const QUIVER_WAY := Vector3(.68, -.70, -.26)
-# Under a cloak it hangs straight down the side instead of behind; over armour, clear of the belt's pouches.
-const QUIVER_MOUTH_CLOAKED := Vector3(-.180, .24, .005)
-const QUIVER_WAY_CLOAKED := Vector3(.10, -1, -.08)
-const QUIVER_ARMOR_OUT := Vector3(-.026, 0, -.022)
 # The bow set back in a stance's fist, so that the stud on its grip stays inside the hand.
 const BOW_SEAT := .014
 const STAFF_FOOT := .45
@@ -109,7 +101,6 @@ var stance := "":
 		if value == stance: return
 		stance = value
 		if state == "idle": state = ""
-		_show_quiver()
 ## Body sliders: build (shoulder width), arm length and leg length.
 var body := 1.
 var reach := 1.
@@ -118,8 +109,6 @@ var legs := 1.
 var torso_offset := 0.0
 ## A cloak is worn: a shield on the back goes over it.
 var cloaked := false
-## An outfit with a belt and pouches is worn: the quiver hangs further out.
-var armored := false
 ## The materials of the mini's meshes, posed through their rig uniforms.
 var materials: Array = []
 var field_toon := false
@@ -163,7 +152,6 @@ var state_time := 0.
 var sheath_rest := Transform3D.IDENTITY
 var sheath_drawn := Transform3D.IDENTITY
 var bow_model: Node3D
-var quiver: Quiver
 # Staff (preview_arsenal.gd's motion): the prop, its wake and spells, the casting light and the timing curves.
 var staff: Prop
 ## The greatsword's mesh and its material cut off at the ground, null in the field, where the terrain hides the point.
@@ -208,7 +196,6 @@ func equip(id: String) -> void:
 	blade_out = false
 	via_hilt = false
 	bow_model = null
-	quiver = null
 	staff = null
 	staff_fx = null
 	blade_mesh = null
@@ -280,11 +267,6 @@ func equip(id: String) -> void:
 			shot.setup(bow_model, hands.R, player, Gear.BW_FX, _make_arrow, Gear.BOW_STRING_TOP, Gear.BOW_STRING_BOTTOM, Gear.BOW_ARROW_REST)
 			for clip: String in Gear.BW_FX: gear.impacts[clip] = {"impact": Gear.BW_FX[clip].release}
 			_fx(shot)
-			quiver = Quiver.new()
-			if field_toon: _toon_quiver()
-			rig.add_child(quiver)
-			fx_nodes.append(quiver)
-			_show_quiver()
 		"staff":
 			_equip_staff()
 	_describe()
@@ -304,18 +286,6 @@ func equip(id: String) -> void:
 	_uniform("sword_wrist", Vector4(0, 0, 0, 1))
 	_uniform("left_wrist", Vector4(0, 0, 0, 1))
 	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_dual_daggers", "stowed_bow", "stowed_staff"])
-
-
-func _show_quiver() -> void:
-	if quiver != null: quiver.visible = _stance().get("quiver", false)
-
-
-func _toon_quiver() -> void:
-	var holder := Node3D.new()
-	holder.add_child(quiver)
-	Gear.apply_weapon_toon(holder, true)
-	holder.remove_child(quiver)
-	holder.free()
 
 
 ## The bow's stances leave the drawing hand open.
@@ -1144,10 +1114,8 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			continue
 		var from := _shoulder(still if planted else pose, side)
 		var drift := Vector3.ZERO if planted else Vector3(0, .012 * sin(at - .9), 0)
-		var target: Vector3
-		if not hand.has("at") and not hand.has("quiver"): continue
-		if hand.has("quiver"): target = _quiver_frame(pose) * ((hand.quiver as Vector3) + drift * .15)
-		else: target = from + (hand.at + drift) * _arm_length()
+		if not hand.has("at"): continue
+		var target: Vector3 = from + (hand.at + drift) * _arm_length()
 		if spec.hands.L.has("handle"):
 			if side == "R": _two_hands(pose, hand, spec.hands.L, target)
 			continue
@@ -1181,16 +1149,6 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		pose.slide_R = STAFF_FOOT - height if kind == "staff" else GREATSWORD_SLIDE
 	if kind == "staff": pose.wrist_R = 1.
 	return pose
-
-
-## The quiver on the pelvis: its mouth and the way it hangs.
-func _quiver_frame(pose: Dictionary) -> Transform3D:
-	var mouth := QUIVER_MOUTH_CLOAKED if cloaked else QUIVER_MOUTH
-	if armored: mouth += QUIVER_ARMOR_OUT * (Vector3(1, 1, 0) if cloaked else Vector3.ONE)
-	var at := _pelvis() + mouth * Vector3(1, _leg_length(), 1)
-	var up := -(QUIVER_WAY_CLOAKED if cloaked else QUIVER_WAY).normalized()
-	var side := up.cross(Vector3.BACK).normalized()
-	return (pose.hips as Transform3D) * Transform3D(Basis(side, up, side.cross(up)), at)
 
 
 ## An open hand laid flat: where its fingers point and its palm faces. The forearm takes the turn, the wrist only bends.
@@ -1468,7 +1426,6 @@ func _apply(pose: Dictionary) -> void:
 		# Attacks and the loadout's own stance place the staff themselves (_staff_arms).
 		var held: Basis = pose.grip_R
 		staff.transform = Transform3D(held, hands.R.position + held.y * pose.get("slide_R", 0.))
-	if quiver != null: quiver.transform = _quiver_frame(pose)
 	if kind in ["stowed_greatsword", "stowed_bow", "stowed_staff"]:
 		var tip := Gear.GS_BACK_TIP.normalized()
 		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16)
