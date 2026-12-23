@@ -19,6 +19,8 @@ var dragging := false
 var pitch := 0.0
 var sheathe_button := CheckButton.new()
 var weapon_index := 0
+var stance_menu := OptionButton.new()
+var stances := {} # the stance picked for each weapon while editing
 static var GESTURES := {"laugh":"笑う", "cross":"腕を組む", "kneel":"ひざまずく", "pray":"祈る", "down":"うつむく", "talk":"話す（手振り）"}.merged(
 	preload("res://scripts/character_edit/mini_stand_poses.gd").labels())
 var gesture_menu := OptionButton.new()
@@ -77,6 +79,7 @@ func _change(key: String, value: Variant) -> void:
 	var id: String = Reference.WARDROBE.weapon.keys()[value]
 	combat.materials = materials
 	weapon_index = value
+	_fill_stances(id)
 	sheathe_button.visible = id != ""
 	if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
 	if sheathe_button.button_pressed:
@@ -104,6 +107,19 @@ func _change(key: String, value: Variant) -> void:
 		actions.add_child(button)
 	_layout()
 	return
+
+## The idle stances of the weapon, each with its index in Stances.ids() as the item's id.
+func _fill_stances(weapon: String) -> void:
+	stance_menu.clear()
+	stance_menu.add_item("標準", 0)
+	for id: String in Stances.of(weapon): stance_menu.add_item(Stances.STANCES[id].label, Stances.ids().find(id))
+	_select_stance(stances.get(weapon, 0))
+	stance_menu.get_parent().visible = stance_menu.item_count > 1
+
+func _select_stance(index: int) -> void:
+	# Another weapon's stance, from a recipe edited by hand: the loadout's own.
+	stance_menu.select(maxi(0, stance_menu.get_item_index(index)))
+	_change("stance", stance_menu.get_selected_id())
 
 func _label(parent: Control, caption: String, size := 16, color := Color.WHITE) -> Label:
 	var label := Label.new()
@@ -278,7 +294,14 @@ func _ui() -> void:
 	_color("マントの色","cloak_color","315db0")
 	_color_reset()
 	_category("武器・攻撃プレビュー")
+	# The menu follows the weapon, so it has to be there before the first one is picked.
+	fields.stance = stance_menu
+	_row("待機の構え", stance_menu)
+	stance_menu.item_selected.connect(func(_index: int) -> void:
+		stances[Reference.WARDROBE.weapon.keys()[weapon_index]] = stance_menu.get_selected_id()
+		_change("stance", stance_menu.get_selected_id()))
 	_pick("武器","weapon",Reference.WARDROBE.weapon.values())
+	column.move_child(stance_menu.get_parent(), -1)
 	sheathe_button.text = "納刀"
 	sheathe_button.hide()
 	sheathe_button.toggled.connect(func(_on: bool) -> void: _change("weapon", weapon_index))
@@ -438,7 +461,7 @@ func recipe() -> Dictionary:
 	var settings := {}
 	for key in fields:
 		var field: Control = fields[key]
-		if field is OptionButton: settings[key] = field.selected
+		if field is OptionButton: settings[key] = field.get_selected_id() if key == "stance" else field.selected
 		if field is HSlider: settings[key] = field.value * 0.01
 		if field is ColorPickerButton: settings[key] = field.color.to_html(false)
 	return {"settings": settings, "sheathed": sheathe_button.button_pressed}
@@ -447,7 +470,9 @@ func apply_recipe(data: Dictionary) -> void:
 	gesture_menu.select(0)
 	_set_gesture("")
 	sheathe_button.set_pressed_no_signal(data.sheathed)
+	stances = {Reference.WARDROBE.weapon.keys()[int(data.settings.weapon)]: int(data.settings.get("stance", 0))}
 	for key in fields:
+		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
 		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else 0)
 		if field is OptionButton:

@@ -39,8 +39,11 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 通常頭身の戦闘モーション・エフェクト・命中時刻 | `scripts/world_jrpg/sword_combat.gd` |
 | ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、`mini_greatsword.gd` |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
+| ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd` |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
+
+待機の構えの確認：`godot --headless --path . --script scripts/character_edit/check_mini_stances.gd`
 
 確認：`godot --headless --fixed-fps 60 --path . --script res://test/saved_world_test.gd -- mini`（`standard` も同様）
 
