@@ -47,6 +47,8 @@ func get_skills_for_unit(unit: BattleUnit) -> Array[SkillData]:
 	var weapon := equipment_database.get_weapon(unit.equipped_weapon_id) if equipment_database else null
 	var loadout := ""
 	if weapon: loadout = {WeaponData.WeaponType.STAFF: "staff", WeaponData.WeaponType.BOW: "bow"}.get(weapon.weapon_type, "")
+	# Enemy archers keep to their own skills.
+	if loadout == "bow" and unit.team == "enemy": loadout = ""
 	for spell in SpellBook.of_loadout(loadout):
 		var skill := get_skill(spell.id)
 		if skill not in result: result.append(skill)

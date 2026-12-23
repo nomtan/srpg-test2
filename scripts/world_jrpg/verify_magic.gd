@@ -201,6 +201,9 @@ func _check_tactics() -> void:
 	check(skills.get_skills_for_unit(unit).size() == 18, "Tactics battle: a staff grants the spells")
 	unit.equipped_weapon_id = "short_bow"
 	check(skills.get_skills_for_unit(unit).size() == 24, "Tactics battle: a bow grants its arrows")
+	unit.team = "enemy"
+	check(skills.get_skills_for_unit(unit).is_empty(), "Tactics battle: enemy archers have none")
+	unit.team = "player"
 	unit.equipped_weapon_id = "iron_sword"
 	check(skills.get_skills_for_unit(unit).is_empty(), "Tactics battle: a sword does not")
 	for spell in SpellBook.all():
