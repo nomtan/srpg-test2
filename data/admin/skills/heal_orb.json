@@ -10,7 +10,7 @@
   "accuracyModifier": 0,
   "minRange": 0,
   "maxRange": 4,
-  "areaRadius": 1,
+  "areaRadius": 2,
   "requiresLineOfSight": false,
   "scalingType": "HEALING",
   "criticalModifier": 0

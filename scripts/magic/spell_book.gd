@@ -41,7 +41,7 @@ const VOLLEYS: Array[Dictionary] = [
 const ZONE_NAMES := {"fire": "炎", "ice": "氷", "thunder": "雷", "earth": "大地", "water": "水", "wind": "風", "light": "光", "dark": "闇", "heal": "癒し"}
 const ZONES: Array[Dictionary] = [
 	{"zone": "self", "range": 0, "radius": 2, "mp": 16, "power": 1.0, "ap": 14, "skill_power": 12},
-	{"zone": "placed", "range": 4, "radius": 1, "mp": 12, "power": 1.0, "ap": 11, "skill_power": 12},
+	{"zone": "placed", "range": 4, "radius": 2, "mp": 32, "power": 1.0, "ap": 11, "skill_power": 12},
 ]
 const ZONE_HEALS := {"self": {"power": 60.0, "skill_power": 18, "heal": true}, "placed": {"power": 60.0, "skill_power": 18, "heal": true}}
 ## Per element: the menu glyph and the color of its buttons and of the staff casting it (magic_fx.gd has the effects').

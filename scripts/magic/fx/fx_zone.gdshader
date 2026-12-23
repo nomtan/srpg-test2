@@ -26,7 +26,6 @@ uniform float open_time = 0.5;
 uniform float close_time = 0.8;
 uniform float first_beat = 0.4; // when the first wave runs out, and how long after one the next does
 uniform float beat = 2.0;
-uniform float hub = 0.0;        // light lying under an orb
 
 void vertex() {
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -117,9 +116,10 @@ void fragment() {
 	light *= inside;
 	body *= inside;
 
-	// The circle written into it, turning.
+	// The circle written into it, turning: it fades as soon as the dome stands.
+	float written = 1.0 - smoothstep(open_time, open_time + 0.45, time);
 	vec2 c = turn(p / (at * 1.13), time * (q > 0.72 ? 0.16 : -0.24));
-	vec4 m = texture(ground_map, c * 0.5 + 0.5) * step(max(abs(c.x), abs(c.y)), 1.0);
+	vec4 m = texture(ground_map, c * 0.5 + 0.5) * step(max(abs(c.x), abs(c.y)), 1.0) * written;
 	light += (mix(color, hot, 0.6) * m.g * 0.72 + color * m.b * 0.34) * inside;
 	body = clamp(body + m.g * 0.4 * inside, 0.0, 1.0);
 
@@ -140,7 +140,6 @@ void fragment() {
 	float wave_light = exp(-abs(q - run) * 16.0) * (1.0 - run) * inside;
 	light += (color * 0.8 + hot * 0.5) * wave_light;
 	body = clamp(body + wave_light * 0.4, 0.0, 1.0);
-	light += (color * exp(-q * 5.0) * 0.55 + hot * exp(-q * 11.0) * 0.4) * hub * inside;
 
 	ALBEDO = light * shut;
 	ALPHA = body * shut;

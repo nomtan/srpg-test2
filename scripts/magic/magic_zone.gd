@@ -1,6 +1,7 @@
 extends "res://scripts/magic/magic_fx.gd"
-## Opens an element's domain on the ground (the spell_book.gd spells with a "zone"): "self" round the caster under a dome of
-## light, "placed" round an orb of the element set down at the target. It stands for `hold` seconds and closes.
+## Opens an element's domain on the ground (the spell_book.gd spells with a "zone"): "self" round the caster,
+## "placed" round an orb of the element set down at the target, both alike under a dome of light. The magic circle written
+## into the ground goes once the dome is up. It stands for `hold` seconds and closes.
 ## `landed` comes as it has opened, `pulsed` with every later wave that runs through it: both are its blows.
 ## Built from the parts of magic_fx.gd. What must stand the whole time has shaders of its own (fx_zone, fx_curtain,
 ## fx_core); all else is breathed out anew every second, so that a domain can be closed early at any time.
@@ -112,7 +113,10 @@ func _open() -> void:
 	_next_beat = _land_time + BEAT
 	_domain()
 	if _placed: _set_orb()
-	else: _raise_dome()
+	else:
+		_flare(0.02, _hub, 1.9, 0.35, _look.glow)
+		_spatter(0.02, _hub, 40, 6.5, _look.light)
+	_raise_dome()
 	_raise_element()
 	_stage(DIM.heal if SpellBook.heals(spell) else 0.36, 0.0 if SpellBook.heals(spell) else 0.05)
 	# The scene is dark for the opening alone: what bends it must not stay so.
@@ -134,11 +138,11 @@ func _stand(t: float, mesh: Resource, shader: Shader, parameters: Dictionary, mo
 func _domain() -> void:
 	var look: Dictionary = LOOKS[spell.element]
 	var node := _stand(_opens, Kit.drape(_to, _reach * SHEET, ground), Kit.ZONE, _look_with({"element": look.element, "lift": 0.3 * unit,
-		"first_beat": _land_time - _opens, "beat": BEAT, "hub": 1.0 if _placed else 0.0}))
+		"first_beat": _land_time - _opens, "beat": BEAT}))
 	node.position = _to
 	node.material_override.render_priority = -3
 	var curtain := _look_with(look.curtain)
-	curtain.tall = (0.95 if _placed else 1.25) * unit
+	curtain.tall = 1.25 * unit
 	node = _stand(_opens, Kit.curtain(_to, _reach, ground), Kit.CURTAIN, curtain)
 	node.position = _to
 	node.extra_cull_margin = 3.0 * unit
@@ -146,15 +150,13 @@ func _domain() -> void:
 	_sprites(_opens, 1.0, Sprite.SPARK, 44, func(i: int) -> Dictionary:
 		return {"at": _on_rim(i, 44), "v": Vector3.UP * _rng.randf_range(1.5, 4.5), "size": 0.024, "life": _rng.randf_range(0.3, 0.7), "delay": 0.2 + _rng.randf_range(0.0, 0.15), "stretch": 2.4, "color": _look.light, "bright": 1.3})
 
-## Light shoots up from the caster and comes down all round as a dome.
+## Light shoots up from the middle and comes down all round as a dome.
 func _raise_dome() -> void:
 	var look := _look_with(LOOKS[spell.element].curtain)
 	look.merge({"dome": true, "grain": look.grain + 3.0, "flow": -absf(look.flow) * 0.6 - 0.08, "cover": look.cover * 0.6 if look.has("cover") else 0.1}, true)
-	var node := _stand(0.0, Kit.dome(), Kit.CURTAIN, look)
+	var node := _stand(_opens, Kit.dome(), Kit.CURTAIN, look)
 	node.position = _to
 	node.scale = Vector3(_reach, minf(_reach * 0.78, 3.9 * unit), _reach)
-	_flare(0.02, _hub, 1.9, 0.35, _look.glow)
-	_spatter(0.02, _hub, 40, 6.5, _look.light)
 	var lines: Array[Dictionary] = []
 	var top := node.scale.y
 	for index in 14:
@@ -164,7 +166,7 @@ func _raise_dome() -> void:
 			var angle := PI * 0.5 * step / 24.0
 			points.append(_to + out * sin(angle) * _reach + Vector3.UP * cos(angle) * top)
 		lines.append({"points": points, "width": _rng.randf_range(0.04, 0.09) * unit, "delay": _rng.randf_range(0.0, 0.12), "taper": 0.6})
-	_ribbon(0.05, 0.95, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": 0.7, "tail": 0.5, "strength": 0.9})
+	_ribbon(_opens + 0.05, 0.95, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": 0.7, "tail": 0.5, "strength": 0.9})
 
 ## The seed of the orb flies from the staff, stops over its place and swells; the domain pours down from it.
 func _set_orb() -> void:
@@ -209,19 +211,19 @@ func _raise_element() -> void:
 	var list: Array[Dictionary] = []
 	match spell.element:
 		"ice":
-			var count := 10 if _placed else 17
+			var count := 17
 			for index in count:
 				var foot := _on_rim(index, count, _rng.randf_range(0.9, 1.0))
-				_cluster(list, foot, _rng.randf_range(0.5, 1.0) * (0.8 if _placed else 1.0), t + _rng.randf_range(0.0, 0.12), 3, 1.15, (foot - _to).normalized() * 0.35)
+				_cluster(list, foot, _rng.randf_range(0.5, 1.0), t + _rng.randf_range(0.0, 0.12), 3, 1.15, (foot - _to).normalized() * 0.35)
 			_crystals(0.0, list, stay)
 			_standing.append(_parts.back())
 			_melt(t, list)
 		"earth":
-			var count := 12 if _placed else 20
+			var count := 20
 			for index in count:
 				var foot := _on_rim(index, count, _rng.randf_range(0.92, 1.02))
 				var out := (foot - _to).normalized()
-				list.append({"at": foot, "way": (Vector3.UP * 1.5 + out * _rng.randf_range(0.2, 0.8) + _jitter(0.15) / unit).normalized(), "height": _rng.randf_range(0.4, 1.05) * (0.8 if _placed else 1.0) * unit, "radius": _rng.randf_range(0.16, 0.3) * unit, "delay": t + _rng.randf_range(0.0, 0.1)})
+				list.append({"at": foot, "way": (Vector3.UP * 1.5 + out * _rng.randf_range(0.2, 0.8) + _jitter(0.15) / unit).normalized(), "height": _rng.randf_range(0.4, 1.05) * unit, "radius": _rng.randf_range(0.16, 0.3) * unit, "delay": t + _rng.randf_range(0.0, 0.1)})
 			_slabs(list, stay)
 			_standing.append(_parts.back())
 			_mist(t, _to, 18, _reach / unit, 0.8, Color("c4a884"), 0.7)
@@ -232,44 +234,43 @@ func _raise_element() -> void:
 ## A second of the element's own stirring.
 func _breathe(t: float) -> void:
 	var wide := _reach / unit
-	var more := 1.0 if not _placed else 0.6
 	match spell.element:
 		"fire":
-			_rim_flames(t, int(20 * more))
-			_embers(t, _to, int(34 * more), wide * 0.95, Color("ff8a30"))
+			_rim_flames(t, 20)
+			_embers(t, _to, 34, wide * 0.95, Color("ff8a30"))
 		"ice":
-			_flurry(t, int(46 * more))
-			_mist(t, _to, int(7 * more), wide * 0.8, 0.7, Color("e4f3ff"), 0.35)
+			_flurry(t, 46)
+			_mist(t, _to, 7, wide * 0.8, 0.7, Color("e4f3ff"), 0.35)
 		"thunder":
-			for index in (3 if _placed else 4): _stray_bolt(t + index * BREATH / 4.0)
+			for index in 4: _stray_bolt(t + index * BREATH / 4.0)
 			_spatter(t + 0.3, _on_rim(_rng.randi() % 12, 12), 10, 3.6, Color("ffe6a0"))
 		"earth":
-			_rubble(t, 1.9, int(20 * more), func(_i: int) -> Dictionary:
+			_rubble(t, 1.9, 20, func(_i: int) -> Dictionary:
 				var at := _to + _around(wide * 0.25, wide * 0.95)
 				at.y = _height(at)
 				return {"at": at, "v": Vector3(0, _rng.randf_range(0.7, 1.7), 0), "size": _rng.randf_range(0.03, 0.12), "life": _rng.randf_range(1.2, 1.8), "gravity": 0.9, "spin": _rng.randf_range(1, 4)}, 1.1)
-			_motes(t, _to, int(14 * more), wide * 0.9, 1.5, Color("ffb468"))
+			_motes(t, _to, 14, wide * 0.9, 1.5, Color("ffb468"))
 		"water":
-			_drops(t, 1.6, int(46 * more), func(i: int) -> Dictionary:
+			_drops(t, 1.6, 46, func(i: int) -> Dictionary:
 				return {"at": _on_rim(i, 46), "v": Vector3.UP * _rng.randf_range(1.6, 3.6) + _jitter(0.3), "size": _rng.randf_range(0.018, 0.05), "life": _rng.randf_range(0.5, 0.8), "delay": _rng.randf_range(0.0, 0.8), "gravity": 7.0})
-			_sprites(t, 1.9, Sprite.GLOW, int(16 * more), func(_i: int) -> Dictionary:
+			_sprites(t, 1.9, Sprite.GLOW, 16, func(_i: int) -> Dictionary:
 				return {"at": _to + _around(0.2, wide * 0.9), "v": Vector3.UP * _rng.randf_range(0.5, 1.1), "size": _rng.randf_range(0.06, 0.14), "life": _rng.randf_range(0.9, 1.4), "delay": _rng.randf_range(0.0, 0.5), "color": Color("8fd0ff"), "bright": 1.3})
 		"wind":
-			_swirl(t, 1.3, _to, _reach, int(54 * more), Color("d8fff4"))
-			_leaves(t, _to, int(14 * more), wide * 0.85, 1.5)
-			_whirl_ring(t, 1.4, 7 if not _placed else 4)
+			_swirl(t, 1.3, _to, _reach, 54, Color("d8fff4"))
+			_leaves(t, _to, 14, wide * 0.85, 1.5)
+			_whirl_ring(t, 1.4, 7)
 		"light":
-			for index in (4 if not _placed else 2):
+			for index in 4:
 				var foot := _on_rim(_rng.randi() % 16, 16, _rng.randf_range(0.4, 0.95))
 				_beam(t + index * 0.24, 1.2, Beam.LIGHT, foot, 0.16, 3.4, {"color": _look.glow, "hot": _look.hot, "strength": 0.7, "falling": 0.0, "open_time": 0.25, "seed": _rng.randf()})
-			_motes(t, _to, int(38 * more), wide * 0.95, 1.8, Color("ffe08a"))
+			_motes(t, _to, 38, wide * 0.95, 1.8, Color("ffe08a"))
 		"dark":
-			_tendrils_on_rim(t, 5 if not _placed else 3)
-			_draw_in(t, t + 1.2, _hub if _placed else _to + Vector3.UP * 0.4 * unit, _reach * 0.95, int(34 * more), Color("c070ff"))
-			_smoke(t, _to, int(7 * more), wide * 0.85, Color("120818"), 0.4, 1.3)
+			_tendrils_on_rim(t, 5)
+			_draw_in(t, t + 1.2, _hub if _placed else _to + Vector3.UP * 0.4 * unit, _reach * 0.95, 34, Color("c070ff"))
+			_smoke(t, _to, 7, wide * 0.85, Color("120818"), 0.4, 1.3)
 		"heal":
-			_motes(t, _to, int(42 * more), wide * 0.95, 1.9, Color("8effa8"))
-			_sprites(t, 1.5, Sprite.GLINT, int(12 * more), func(_i: int) -> Dictionary:
+			_motes(t, _to, 42, wide * 0.95, 1.9, Color("8effa8"))
+			_sprites(t, 1.5, Sprite.GLINT, 12, func(_i: int) -> Dictionary:
 				return {"at": _to + _around(0.2, wide * 0.9) + Vector3.UP * _rng.randf_range(0.2, 1.6) * unit, "v": Vector3.UP * 0.4, "size": _rng.randf_range(0.12, 0.28), "life": _rng.randf_range(0.5, 0.8), "delay": _rng.randf_range(0.0, 0.7), "color": Color("c8ffc8"), "bright": 1.1})
 
 ## A wave of the domain: its blow on everyone inside.
@@ -279,7 +280,7 @@ func _surge(t: float) -> void:
 		_pour(t, 8, 0.7)
 	match spell.element:
 		"fire":
-			_flames(t, _to, 9 if _placed else 16, _reach * 0.15 / unit, _reach * 0.85 / unit, 1.15, 0.6)
+			_flames(t, _to, 16, _reach * 0.15 / unit, _reach * 0.85 / unit, 1.15, 0.6)
 			_spatter(t, _to + Vector3.UP * 0.2 * unit, 40, 6.5, Color("ff9a3c"))
 		"ice": _swirl(t, 0.8, _to, _reach, 40, Color("cfeeff"))
 		"thunder":
@@ -336,4 +337,4 @@ func _whirl_ring(t: float, life: float, count: int) -> void:
 ## Arms of darkness groping up out of the border, a few at a place.
 func _tendrils_on_rim(t: float, count: int) -> void:
 	for index in count:
-		_tendrils(t + _rng.randf_range(0.0, 0.4), 1.5, _on_rim(index, count, _rng.randf_range(0.8, 0.95)), 3, 0.32, _rng.randf_range(1.0, 1.7) * (0.8 if _placed else 1.0))
+		_tendrils(t + _rng.randf_range(0.0, 0.4), 1.5, _on_rim(index, count, _rng.randf_range(0.8, 0.95)), 3, 0.32, _rng.randf_range(1.0, 1.7))
