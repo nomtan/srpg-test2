@@ -20,6 +20,7 @@ uniform vec3 hot : source_color = vec3(1.0);
 uniform float strength = 1.0;
 uniform float seed = 0.0;
 uniform float lift = 0.35;
+uniform float quick = 1.0;  // SIGIL: how many times faster it is drawn
 uniform float plates = 0.0; // CRACKS: 1 breaks the ground into slabs instead of forking
 
 void vertex() {
@@ -40,12 +41,12 @@ void fragment() {
 	vec3 light = vec3(0.0);
 	float body = 0.0;
 	if (kind == SIGIL) {
-		float open = 1.0 - pow(1.0 - ramp(0.0, 0.32, time), 3.0);
+		float open = 1.0 - pow(1.0 - ramp(0.0, 0.32, time * quick), 3.0);
 		float shut = 1.0 - smoothstep(0.72, 1.0, k);
 		vec2 q = turn(p / max(open, 0.01), time * (r / max(open, 0.01) > 0.765 ? 0.55 : -0.8) + (1.0 - open) * 2.0);
 		vec4 m = texture(ground_map, q * 0.5 + 0.5) * step(max(abs(q.x), abs(q.y)), 1.0);
 		// Drawn round once, a bright head running ahead of the line.
-		float written = ramp(0.0, 0.34, time);
+		float written = ramp(0.0, 0.34, time * quick);
 		float round_at = fract(a + 0.25 + seed);
 		float shown = smoothstep(round_at - 0.02, round_at + 0.02, written * 1.05);
 		float head = exp(-abs(round_at - written) * 26.0) * (1.0 - written);

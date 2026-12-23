@@ -232,6 +232,7 @@ func equip(id: String) -> void:
 			bow_model = _mount("L", Gear.BOW, Gear.BOW_GRIP, Gear.BOW_SCALE, Basis(Vector3.UP, PI))
 			keys = {Gear.BW_SHOT: Gear.BW_SHOT_KEYS, Gear.BW_ARC: Gear.BW_ARC_KEYS, Gear.BW_GUARD: Gear.BW_GUARD_KEYS}
 			var shot := BowShotFx.new()
+			shot.name = "BowShotFx"
 			shot.setup(bow_model, hands.R, player, Gear.BW_FX, _make_arrow, Gear.BOW_STRING_TOP, Gear.BOW_STRING_BOTTOM, Gear.BOW_ARROW_REST)
 			for clip: String in Gear.BW_FX: gear.impacts[clip] = {"impact": Gear.BW_FX[clip].release}
 			_fx(shot)

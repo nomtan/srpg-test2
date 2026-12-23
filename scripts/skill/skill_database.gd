@@ -3,10 +3,10 @@ extends Node
 
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const SPELL_ELEMENTS := {"fire": BattleUnit.ElementType.FIRE, "ice": BattleUnit.ElementType.ICE, "thunder": BattleUnit.ElementType.THUNDER,
-	"earth": BattleUnit.ElementType.EARTH, "water": BattleUnit.ElementType.WATER, "light": BattleUnit.ElementType.LIGHT, "dark": BattleUnit.ElementType.DARK, "heal": BattleUnit.ElementType.LIGHT}
+	"earth": BattleUnit.ElementType.EARTH, "water": BattleUnit.ElementType.WATER, "wind": BattleUnit.ElementType.WIND, "light": BattleUnit.ElementType.LIGHT, "dark": BattleUnit.ElementType.DARK, "heal": BattleUnit.ElementType.LIGHT}
 
 var skills: Dictionary = {}
-## Tells whether a unit's weapon is a staff, which brings the SpellBook's spells; null for battles without equipment.
+## Tells a unit's weapon: a staff brings the SpellBook's spells, a bow its magic arrows; null for battles without equipment.
 var equipment_database: EquipmentDatabase
 
 func _ready() -> void:
@@ -18,7 +18,7 @@ func _ready() -> void:
 	_register(SkillData.create("piercing_arrow", "貫通矢", SkillData.SkillType.ATTACK, SkillData.TargetType.ENEMY, SkillData.RangeType.RANGED, BattleUnit.ElementType.WIND, 9, 10, -5, 2, 4))
 	_register(SkillData.create("heavy_attack", "強打", SkillData.SkillType.ATTACK, SkillData.TargetType.ENEMY, SkillData.RangeType.MELEE, BattleUnit.ElementType.NONE, 4, 10, -5, 1, 1, 0, false))
 	_register(SkillData.create("guard_stance", "ガードスタンス", SkillData.SkillType.BUFF, SkillData.TargetType.SELF, SkillData.RangeType.MAGIC, BattleUnit.ElementType.NONE, 6, 0, 0, 0, 0, 0, false))
-	for spell in SpellBook.SPELLS: _register(_spell_skill(spell))
+	for spell in SpellBook.all(): _register(_spell_skill(spell))
 
 func _spell_skill(spell: Dictionary) -> SkillData:
 	var heals := SpellBook.heals(spell)
@@ -43,10 +43,13 @@ func get_skills_for_unit(unit: BattleUnit) -> Array[SkillData]:
 	for id in unit.equipped_skill_ids:
 		var skill := get_skill(id)
 		if skill: result.append(skill)
-	# A staff brings its spells on top of the equipped skills, taking none of their slots.
+	# A staff brings its spells, a bow its arrows, on top of the equipped skills, taking none of their slots.
 	var weapon := equipment_database.get_weapon(unit.equipped_weapon_id) if equipment_database else null
-	if weapon and weapon.weapon_type == WeaponData.WeaponType.STAFF:
-		for spell in SpellBook.SPELLS:
-			var skill := get_skill(spell.id)
-			if skill not in result: result.append(skill)
+	var loadout := ""
+	if weapon: loadout = {WeaponData.WeaponType.STAFF: "staff", WeaponData.WeaponType.BOW: "bow"}.get(weapon.weapon_type, "")
+	# Enemy archers keep to their own skills.
+	if loadout == "bow" and unit.team == "enemy": loadout = ""
+	for spell in SpellBook.of_loadout(loadout):
+		var skill := get_skill(spell.id)
+		if skill not in result: result.append(skill)
 	return result

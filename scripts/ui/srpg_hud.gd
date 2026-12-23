@@ -32,6 +32,7 @@ var angle_buttons: Dictionary = {}
 var menu: PanelContainer
 var menu_rows: Array[Button] = []
 var menu_title: Label
+var menu_grid: GridContainer
 var ally_card: Dictionary
 var enemy_card: Dictionary
 var banner: PanelContainer
@@ -197,11 +198,17 @@ func _build_menu() -> void:
 
 ## Fills the menu under `title`. An item with a "color" shows its icon on a plate of it (the spells' elements); a
 ## long list gets lower rows.
-func set_commands(items: Array, title := "コマンド") -> void:
+func set_commands(items: Array, title := "コマンド", columns := 1) -> void:
 	menu_title.text = title
 	var long := items.size() > 8
 	var column := menu.get_child(0) as VBoxContainer
-	for row in menu_rows: row.queue_free()
+	if menu_grid:
+		column.remove_child(menu_grid)
+		menu_grid.queue_free()
+	menu_grid = GridContainer.new()
+	menu_grid.columns = columns
+	menu_grid.add_theme_constant_override("h_separation", 6)
+	column.add_child(menu_grid)
 	menu_rows.clear()
 	for index in items.size():
 		var item: Dictionary = items[index]
@@ -226,7 +233,8 @@ func set_commands(items: Array, title := "コマンド") -> void:
 		row.pressed.connect(func() -> void: command_pressed.emit(index))
 		row.mouse_entered.connect(func() -> void:
 			if not row.disabled: highlight_command(index))
-		column.add_child(row)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		menu_grid.add_child(row)
 		menu_rows.append(row)
 
 func _element_plate(glyph: String, color: Color, enabled: bool) -> Control:

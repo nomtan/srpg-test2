@@ -67,8 +67,11 @@ var sheathe_row: HBoxContainer
 var sheathe_buttons: Dictionary = {}
 ## An edited character's attacks, the buttons of its edit screen (ExplorerActor.attack_list).
 var attack_grid: GridContainer
-## The staff's spells along the bottom of the screen, shown while it is in hand; spell_index is the chosen one.
+## What the staff or bow in hand can cast, along the bottom of the screen; spell_index is the chosen one of spell_list.
 var spell_panel: PanelContainer
+var spell_label: Label
+var spell_grid: GridContainer
+var spell_list: Array[Dictionary] = []
 var spell_buttons: Array[Button] = []
 var spell_index := 0
 ## Meters per grid step of a spell's reach out in the field, and how far ahead one lands with nothing to aim at.
@@ -630,8 +633,8 @@ func _setup_hud() -> void:
 	location_text = Label.new()
 	info.add_child(location_text)
 	var help := Label.new()
-	help.text = "WASD / 矢印 : 歩く   Shift : 走る   E : 会話   C / Start : 座る（座ったまま押すと座り方を切替）　X : 片足を伸ばして座る（武器なし）\nJ / X・□ : 横薙ぎ　K / Y・△ : 上段斬り　L : 奥義（片手剣）　U / O : 魔法を選ぶ　I : 唱える（杖）　G / A 長押し : 盾で防御\n右ドラッグ : 視点   ホイール : 距離   M / LB : 全景\nT : ガーディアン出現／返還
-1–4 : 景観   R : キャラクターに戻る   H : UI\nパッド：左 移動 + RB 走る　右 視点 / 押込 戻す\nA 会話（長押しで防御）　B・○ 切替（会話中は閉じる）　LT/RT 距離\n十字 景観（杖装備中は ←→ 魔法を選ぶ・↑ 唱える）　Back UI　B / V / 左押込：2D・3D切替"
+	help.text = "WASD / 矢印 : 歩く   Shift : 走る   E : 会話   C / Start : 座る（座ったまま押すと座り方を切替）　X : 片足を伸ばして座る（武器なし）\nJ / X・□ : 横薙ぎ　K / Y・△ : 上段斬り　L : 奥義（片手剣）　U / O : 魔法を選ぶ　I : 唱える（杖・弓）　G / A 長押し : 盾で防御\n右ドラッグ : 視点   ホイール : 距離   M / LB : 全景\nT : ガーディアン出現／返還
+1–4 : 景観   R : キャラクターに戻る   H : UI\nパッド：左 移動 + RB 走る　右 視点 / 押込 戻す\nA 会話（長押しで防御）　B・○ 切替（会話中は閉じる）　LT/RT 距離\n十字 景観（杖・弓の装備中は ←→ 魔法を選ぶ・↑ 唱える）　Back UI　B / V / 左押込：2D・3D切替"
 	if not character_roster.is_empty():
 		help.text = help.text.replace("2D・3D切替", "操作キャラ切替")
 	help.add_theme_font_size_override("font_size", 16)
@@ -676,30 +679,44 @@ func _setup_spell_panel() -> void:
 	(spell_panel.get_theme_stylebox("panel") as StyleBoxFlat).set_content_margin_all(12)
 	var box := VBoxContainer.new()
 	spell_panel.add_child(box)
-	var label := Label.new()
-	label.text = "魔法　　U / O・十字←→ : 選ぶ　　I・十字↑ : 唱える"
-	label.modulate = Color("ead4a8")
-	label.add_theme_font_size_override("font_size", 15)
-	box.add_child(label)
-	var grid := GridContainer.new()
-	# One row of single spells over one of area spells.
-	grid.columns = SpellBook.SPELLS.filter(func(spell: Dictionary) -> bool: return spell.radius == 0).size()
-	box.add_child(grid)
-	spell_buttons.resize(SpellBook.SPELLS.size())
-	for area in [false, true]:
-		for index in SpellBook.SPELLS.size():
-			var spell: Dictionary = SpellBook.SPELLS[index]
-			if (spell.radius > 0) != area: continue
+	spell_label = Label.new()
+	spell_label.modulate = Color("ead4a8")
+	spell_label.add_theme_font_size_override("font_size", 15)
+	box.add_child(spell_label)
+	spell_grid = GridContainer.new()
+	box.add_child(spell_grid)
+	spell_panel.hide()
+
+## Lists what the weapon in hand can cast, or hides the panel.
+func _sync_spell_panel() -> void:
+	if spell_panel == null: return
+	var spells: Array[Dictionary] = []
+	if player.has_method("magic_list"): spells = player.magic_list()
+	spell_panel.visible = not spells.is_empty()
+	if spells.is_empty() or spells == spell_list: return
+	spell_list = spells
+	for button in spell_buttons:
+		spell_grid.remove_child(button)
+		button.queue_free()
+	spell_buttons.clear()
+	spell_buttons.resize(spells.size())
+	spell_label.text = "%s　　U / O・十字←→ : 選ぶ　　I・十字↑ : %s" % (["マジックアロー", "射る"] if SpellBook.is_arrow(spells[0]) else ["魔法", "唱える"])
+	# One row of single spells over one of area spells; one row for each size of volley.
+	var rows := SpellBook.columns(spells)
+	spell_grid.columns = spells.size() / rows
+	for row in rows:
+		for index in range(row, spells.size(), rows):
+			var spell := spells[index]
 			var button := Button.new()
 			button.text = "%s %s" % [SpellBook.glyph(spell), spell.name]
-			button.custom_minimum_size = Vector2(150, 34)
+			button.custom_minimum_size = Vector2(0, 32)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.focus_mode = Control.FOCUS_NONE
-			button.add_theme_font_size_override("font_size", 13)
+			button.add_theme_font_size_override("font_size", 12)
 			button.pressed.connect(_on_spell_pressed.bind(index))
-			grid.add_child(button)
+			spell_grid.add_child(button)
 			spell_buttons[index] = button
 	_choose_spell(0)
-	spell_panel.hide()
 
 func _on_spell_pressed(index: int) -> void:
 	_choose_spell(index)
@@ -707,9 +724,10 @@ func _on_spell_pressed(index: int) -> void:
 
 ## Lights the chosen spell's button.
 func _choose_spell(index: int) -> void:
-	spell_index = posmod(index, SpellBook.SPELLS.size())
+	if spell_list.is_empty(): return
+	spell_index = posmod(index, spell_list.size())
 	for i in spell_buttons.size():
-		var color := SpellBook.glow(SpellBook.SPELLS[i])
+		var color := SpellBook.glow(spell_list[i])
 		var lit := i == spell_index
 		for state in ["normal", "hover", "pressed"]:
 			var style := StyleBoxFlat.new()
@@ -723,20 +741,20 @@ func _choose_spell(index: int) -> void:
 ## Turns the explorer to what the chosen spell will be aimed at and casts it.
 func _cast_spell() -> void:
 	if mode != "explore" or player == null or not player.has_magic() or player.attacking or player.guarding: return
-	var spell: Dictionary = SpellBook.SPELLS[spell_index]
+	var spell: Dictionary = spell_list[spell_index]
 	var toward := _spell_aim(spell) - player.position
 	toward.y = 0.0
 	if toward.length() > 0.3: player.world_facing = toward.normalized()
 	player.cast(spell.id)
 
-## The spell leaves the staff: its effect flies out and strikes where it lands.
+## The spell leaves the staff or bow: its effect flies out and strikes where it lands.
 func _on_spell_released(id: String) -> void:
 	# The SRPG battle aims and works out its own spells.
 	if mode == "srpg": return
 	var spell := SpellBook.find(id)
 	var at := _spell_aim(spell)
 	var reach: float = (spell.radius + 0.5) * SPELL_STEP
-	var fx = MagicFx.cast(self, spell, player.staff_tip(), at, reach, _surface)
+	var fx = MagicFx.cast(self, spell, player.magic_tip(), at, reach, _surface, 1.0, _spell_marks(spell, at, reach))
 	fx.landed.connect(func() -> void: _spell_landed(spell, at, reach))
 
 ## The ground point the explorer's spell goes to: its own feet for healing, straight ahead otherwise.
@@ -744,6 +762,10 @@ func _spell_aim(spell: Dictionary) -> Vector3:
 	if SpellBook.heals(spell): return player.position
 	var at: Vector3 = player.position + player.world_facing.normalized() * SPELL_AHEAD
 	return Vector3(at.x, _surface(at.x, at.z) + 0.05, at.z)
+
+## The ground points a volley's arrows are shared out among, nearest first; none scatters them round `at`.
+func _spell_marks(_spell: Dictionary, _at: Vector3, _reach: float) -> PackedVector3Array:
+	return []
 
 ## Maps with something to strike or heal override this.
 func _spell_landed(_spell: Dictionary, _at: Vector3, _reach: float) -> void:
@@ -1019,7 +1041,7 @@ func _sync_weapon_buttons() -> void:
 			button.pressed.connect(_on_attack_selected.bind(entry[1]))
 			attack_grid.add_child(button)
 		attack_grid.visible = attack_grid.get_child_count() > 0
-	if spell_panel: spell_panel.visible = player.has_method("has_magic") and player.has_magic()
+	_sync_spell_panel()
 	if sheathe_row and player.has_method("can_sheathe"):
 		sheathe_row.visible = player.can_sheathe()
 		var sheathed: bool = player.is_sheathed()
@@ -1246,7 +1268,7 @@ func _input(event: InputEvent) -> void:
 			player.set_3d_enabled(use_3d_player)
 		get_viewport().set_input_as_handled()
 
-## Choosing (U / O, D-pad left / right) and casting (I, D-pad up) while the staff is in hand; the D-pad gives up
+## Choosing (U / O, D-pad left / right) and casting (I, D-pad up) while the staff or bow is in hand; the D-pad gives up
 ## those views of 1-4 meanwhile.
 func _spell_input(event: InputEvent) -> bool:
 	if mode != "explore" or player == null or not player.has_method("has_magic") or not player.has_magic(): return false

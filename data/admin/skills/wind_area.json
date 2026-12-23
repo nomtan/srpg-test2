@@ -1,0 +1,17 @@
+{
+  "id": "wind_area",
+  "name": "ウィンド範囲魔法",
+  "type": "attack",
+  "targetType": "ENEMY",
+  "rangeType": "MAGIC",
+  "element": "WIND",
+  "apCost": 12,
+  "power": 14,
+  "accuracyModifier": 0,
+  "minRange": 1,
+  "maxRange": 4,
+  "areaRadius": 1,
+  "requiresLineOfSight": false,
+  "scalingType": "MAGICAL",
+  "criticalModifier": 0
+}

@@ -1,0 +1,17 @@
+{
+  "id": "earth_arrow_1",
+  "name": "ストーンアロー",
+  "type": "attack",
+  "targetType": "ENEMY",
+  "rangeType": "MAGIC",
+  "element": "EARTH",
+  "apCost": 5,
+  "power": 14,
+  "accuracyModifier": 0,
+  "minRange": 1,
+  "maxRange": 6,
+  "areaRadius": 0,
+  "requiresLineOfSight": false,
+  "scalingType": "MAGICAL",
+  "criticalModifier": 0
+}

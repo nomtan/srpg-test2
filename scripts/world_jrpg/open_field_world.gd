@@ -3021,6 +3021,23 @@ func _spell_targets() -> Array[Node3D]:
 	if sparring_partner: targets.append(sparring_partner)
 	return targets
 
+## Whom an attack spell falling at `at` strikes, nearest first; a volley no more than it has arrows.
+func _spell_struck(spell: Dictionary, at: Vector3, reach: float) -> Array[Node3D]:
+	var struck: Array[Node3D] = []
+	var away := {}
+	for target in _spell_targets():
+		var to := target.position - at
+		to.y = 0.0
+		var size: int = target.get("footprint") if target.get("footprint") else 1
+		away[target] = to.length()
+		if to.length() <= reach + (size - 1) * SPELL_STEP * 0.5: struck.append(target)
+	struck.sort_custom(func(a: Node3D, b: Node3D) -> bool: return away[a] < away[b])
+	return struck.slice(0, spell.arrows) if SpellBook.is_arrow(spell) else struck
+
+func _spell_marks(spell: Dictionary, at: Vector3, reach: float) -> PackedVector3Array:
+	if not SpellBook.is_arrow(spell): return []
+	return PackedVector3Array(_spell_struck(spell, at, reach).map(func(target: Node3D) -> Vector3: return target.position))
+
 func _spell_landed(spell: Dictionary, at: Vector3, reach: float) -> void:
 	# SRPG mode may have begun while the spell was in the air.
 	if srpg_battle: return
@@ -3029,11 +3046,7 @@ func _spell_landed(spell: Dictionary, at: Vector3, reach: float) -> void:
 		_show_heal(player.model, int(spell.power))
 		if spell.radius > 0 and sparring_partner and sparring_partner.position.distance_to(at) <= reach: _show_heal(sparring_partner, int(spell.power))
 		return
-	for target in _spell_targets():
-		var to := target.position - at
-		to.y = 0.0
-		var size: int = target.get("footprint") if target.get("footprint") else 1
-		if to.length() > reach + (size - 1) * SPELL_STEP * 0.5: continue
+	for target in _spell_struck(spell, at, reach):
 		_face_toward(target, player.position)
 		if target == sparring_partner:
 			var animation_player: AnimationPlayer = target.animation_player

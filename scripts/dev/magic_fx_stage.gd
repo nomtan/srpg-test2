@@ -1,5 +1,5 @@
 extends Node3D
-## Every staff spell on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
+## Every staff spell and magic arrow on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
 ## ←/→ choose, Space / Enter cast, A plays them all, Q/E turn, W/S tilt, wheel zooms, N night, T slow motion.
 ## Contact sheets: godot --path . scenes/dev/magic_fx_stage.tscn -- --capture-dir=<dir> [--spells=a,b]
 ##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night]
@@ -7,6 +7,7 @@ const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const MagicFx := preload("res://scripts/magic/magic_fx.gd")
 const GRASS := preload("res://assets/texture/grass/grass_top_01_1.png")
 const REACH := 3.0
+const MARKS := [Vector3(0, 0.05, 0), Vector3(1.9, 0.05, 0.9)]
 const CASTER := Vector3(-4.2, 0, 1.6)
 
 var index := 0
@@ -84,12 +85,12 @@ func _look() -> void:
 	var focus := Vector3(-0.5, 0.9, 0)
 	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.look_at(focus)
-	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー)" % [SpellBook.glyph(SpellBook.SPELLS[index]), SpellBook.SPELLS[index].name]
+	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
 
 func _cast(at: int) -> Node3D:
-	var spell: Dictionary = SpellBook.SPELLS[at]
+	var spell: Dictionary = SpellBook.all()[at]
 	var heals := SpellBook.heals(spell)
-	return MagicFx.cast(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0, func(_x: float, _z: float) -> float: return 0.0) if not heals else MagicFx.cast(self, spell, CASTER, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0)
+	return MagicFx.cast(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0, func(_x: float, _z: float) -> float: return 0.0, 1.0, PackedVector3Array(MARKS.slice(0, spell.get("arrows", 0)))) if not heals else MagicFx.cast(self, spell, CASTER, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0)
 
 func _process(delta: float) -> void:
 	var turn := Input.get_axis("ui_page_up", "ui_page_down") + float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
@@ -101,7 +102,7 @@ func _process(delta: float) -> void:
 	if play_all and not is_instance_valid(fx):
 		fx = _cast(index)
 		_look()
-		index = (index + 1) % SpellBook.SPELLS.size()
+		index = (index + 1) % SpellBook.all().size()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -110,7 +111,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo): return
 	match event.keycode:
 		KEY_LEFT, KEY_RIGHT:
-			index = posmod(index + (1 if event.keycode == KEY_RIGHT else -1), SpellBook.SPELLS.size())
+			index = posmod(index + (1 if event.keycode == KEY_RIGHT else -1), SpellBook.all().size())
 			_look()
 		KEY_SPACE, KEY_ENTER: fx = _cast(index)
 		KEY_A: play_all = not play_all
@@ -131,8 +132,8 @@ func _capture(options: Dictionary) -> void:
 	if options.has("size"): size = Vector2i(int(options.size.get_slice("x", 0)), int(options.size.get_slice("x", 1)))
 	get_window().size = size
 	var wanted: PackedStringArray = options.get("spells", "").split(",", false)
-	for at in SpellBook.SPELLS.size():
-		var spell: Dictionary = SpellBook.SPELLS[at]
+	for at in SpellBook.all().size():
+		var spell: Dictionary = SpellBook.all()[at]
 		if not wanted.is_empty() and spell.id not in wanted: continue
 		seed(at)
 		var shown := _cast(at)

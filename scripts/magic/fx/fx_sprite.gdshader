@@ -12,6 +12,7 @@ const int GLINT = 3;   // thin four-point flare
 const int SPLASH = 4;  // water flipbook
 const int DROP = 5;    // bead of water
 const int RAYS = 6;    // fine needles of light out of one point
+const int LEAF = 7;    // torn leaf, tumbling
 
 uniform int kind = 0;
 uniform sampler2D depth_map : hint_depth_texture, repeat_disable, filter_nearest;
@@ -147,6 +148,13 @@ void fragment() {
 		float rim = smoothstep(0.3, 0.95, r) * inside;
 		body = inside * 0.75 * (1.0 - smoothstep(0.7, 1.0, k));
 		light = laid((tint.rgb * (0.45 + 0.5 * rim) + gleam) * bright, body * fade);
+	} else if (kind == LEAF) {
+		// It turns edge-on and back as it tumbles.
+		float roll = cos(time * 13.0 + spark_seed * 50.0);
+		vec2 q = vec2(p.x / max(abs(roll), 0.12), p.y);
+		float wide = 0.42 * (1.0 - q.y * q.y) * (1.0 - 0.3 * q.y);
+		body = (1.0 - smoothstep(wide - 0.1, wide, abs(q.x))) * (1.0 - smoothstep(0.75, 1.0, k));
+		light = laid(tint.rgb * (0.75 + 0.35 * roll) + 0.12 * (1.0 - smoothstep(0.02, 0.07, abs(q.x))), body * fade);
 	} else {
 		float a = atan(p.y, p.x) / 6.2832 + spark_seed;
 		float needle = pow(texture(noise_map, vec2(a * 4.0, spark_seed)).r, 2.5) * 1.8;
@@ -157,6 +165,6 @@ void fragment() {
 		light = mix(tint.rgb, vec3(1.0), ray * 0.6) * ray * shut * bright;
 		body = clamp(ray * shut, 0.0, 1.0) * 0.4;
 	}
-	ALBEDO = kind == GAS || kind == SPLASH || kind == DROP ? light : shine(light * fade * tint.a);
+	ALBEDO = kind == GAS || kind == SPLASH || kind == DROP || kind == LEAF ? light : shine(light * fade * tint.a);
 	ALPHA = clamp(body * fade, 0.0, 1.0);
 }
