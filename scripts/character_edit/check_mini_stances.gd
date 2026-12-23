@@ -1,7 +1,8 @@
 extends SceneTree
 ## godot --headless --path . --script scripts/character_edit/check_mini_stances.gd
 ## Every weapon stance (mini_weapon_stances.gd) at the slider limits: the weapon in the hand, its tip on or above the
-## ground, planted ones still while the body breathes. Then the way to the attacks, the walk and back, and the recipe.
+## ground (the planted greatsword's in it, at full size), planted ones still while the body breathes; the planted
+## greatsword's wrist and armour 0005's knees. Then the way to the attacks, the walk and back, and the recipe.
 
 const Store := preload("res://scripts/character_edit/character_store.gd")
 const Actor := preload("res://scripts/character_edit/saved_character.gd")
@@ -59,7 +60,11 @@ func _run() -> void:
 				if frame < 30: continue
 				var at := "%s %s" % [id, limits]
 				for weapon: Array in _weapons():
-					_check((weapon[1] as Vector3).y > -.001, at + ": tip in the ground")
+					if id == "greatsword_planted":
+						_check((weapon[1] as Vector3).y < -.05, at + ": tip not in the ground")
+						_check((weapon[0] as Transform3D).basis.get_scale().is_equal_approx(Vector3.ONE), at + ": sword resized")
+					else:
+						_check((weapon[1] as Vector3).y > -.001, at + ": tip in the ground")
 				if rig.kind == "sword_shield":
 					_check((rig.hands.L.transform * Vector3(0, -rig.SHIELD_FOOT, 0)).y > -.001, at + ": shield in the ground")
 				if rig.kind == "bow":
@@ -71,10 +76,16 @@ func _run() -> void:
 					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")
 				if planted:
 					var foot: Vector3 = _weapons()[0][1] if rig.kind != "staff" else rig.staff.transform * Vector3(0, -rig.STAFF_FOOT, 0)
-					_check(absf(foot.y) < .001, at + ": planted weapon off the ground")
+					if rig.kind == "staff": _check(absf(foot.y) < .001, at + ": planted weapon off the ground")
 					feet.append(foot)
 			if planted: _check(feet.all(func(foot: Vector3) -> bool: return foot.distance_to(feet[0]) < .001), id + ": planted weapon slides")
 	for key: String in ["arms", "legs", "build"]: editor._change(key, 1.)
+	_pick("greatsword_planted")
+	for i in 60: rig.animate(STEP, 0., 0)
+	var wrist: Vector4 = editor.materials[0].get_shader_parameter("sword_wrist")
+	_check(2. * acos(clampf(absf(wrist.w), 0., 1.)) < deg_to_rad(45.), "greatsword_planted: the wrist is wrung")
+	_check(rig.buried != null and rig.blade_mesh.material_override == rig.buried, "greatsword_planted: the point shows below the ground")
+	_check_knees()
 	# Into every attack and the walk, and back: no jump of the weapon hand when the stance comes or goes.
 	for id: String in editor.Stances.STANCES:
 		_pick(id)
@@ -86,6 +97,7 @@ func _run() -> void:
 			_settle(id, entry[0], 400, 0)
 		_settle(id, "walk", 60, 1)
 		_settle(id, "stand", 60, 0)
+		if id == "greatsword_shoulder": _check(rig.blade_mesh.material_override == null, id + ": blade still cut off")
 		_check(rig.state == "idle" and is_equal_approx(rig.hands.L.scale.x, size) and (rig.kind == "bow" or is_equal_approx(size, 1.)), id + ": does not come back")
 		if rig.kind == "bow":
 			editor._select_stance(0)
@@ -110,6 +122,20 @@ func _run() -> void:
 	DirAccess.remove_absolute(path)
 	if not failed: print("Mini stances: %d stances at the slider limits, attacks, walk and recipe passed." % editor.Stances.STANCES.size())
 	quit(1 if failed else 0)
+
+
+## Armour 0005: the knee plates bend with the legs, none of their vertices with the skirt.
+func _check_knees() -> void:
+	var arrays: Array = editor.dark_armor[0].mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var marks: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var found := 0
+	for i in points.size():
+		var p := points[i]
+		if absf(p.x) < .09 or absf(p.x) > .11 or p.y < .15 or p.y > .27 or p.z < .06: continue
+		found += 1
+		_check(marks[i].is_equal_approx(Color.WHITE), "Armour 0005: knee plate marked as skirt at %s" % p)
+	_check(found > 0, "Armour 0005: no knee plates found")
 
 
 func _settle(id: String, what: String, frames: int, pace: int) -> void:

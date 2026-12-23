@@ -12,7 +12,7 @@ extends RefCounted
 ##   the left), and bend, where the fingers of an empty hand point. shield instead of blade: where its face looks. hip instead of at: the palm on the hip. quiver
 ##   instead of at: the palm over the quiver's mouth, off its middle by this much.
 ## The bow is the left hand's; its blade is the upper limb. quiver: it hangs at the right hip while the stance is chosen.
-## planted: the weapon in the right hand stands on the ground, however long the arms and legs are.
+## planted: the staff stands on the ground, however long the arms and legs are; the greatsword is stuck into it.
 ## breath: seconds per breath.
 const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow"]
 const STANCES := {
@@ -60,7 +60,8 @@ const STANCES := {
 		"body": {"hip": Vector3(.03, -.02, 0), "stance": .08, "nod": -2.},
 		"turn": {"R": 14., "L": 18.},
 		"hands": {
-			"R": {"at": Vector3(-.74, .34, .20), "elbow": Vector3(-.3, -1, 0), "blade": Vector3(0, -1, 0)},
+			# The roll turns the whole arm to the handle: left to the wrist alone, it wrings the cuff of a gauntlet.
+			"R": {"at": Vector3(-.78, .22, .44), "elbow": Vector3(-.5, -1, -.2), "roll": -70., "blade": Vector3(0, -1, 0)},
 			"L": {"hip": true},
 		},
 	},

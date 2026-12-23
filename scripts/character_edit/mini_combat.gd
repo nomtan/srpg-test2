@@ -22,6 +22,7 @@ const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
 const StandPoses := preload("res://scripts/character_edit/mini_stand_poses.gd")
 const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
 const Quiver := preload("res://scripts/character_edit/mini_quiver.gd")
+const BURIED := preload("res://scripts/character_edit/buried_blade.gdshader")
 
 # The mini body's joints at rest (mini.gdshader bends about the same points). Shoulder and hip for the left side
 # (x mirrored for the right), the knee and ankle from the hip; heights stretch with the legs slider.
@@ -78,8 +79,12 @@ const BOW_SEAT := .014
 const STAFF_FOOT := .45
 const SHIELD_FOOT := Gear.SHIELD_GRIP.y * Gear.SHIELD_SCALE
 const GROUND_GAP := .02
+# How much nearer to its pommel the planted greatsword is held than for a blow: 0, right by the guard.
+const GREATSWORD_SLIDE := 0.
+# The palm of a hand on the hip, from the middle of the pelvis (left; the right mirrors).
+const HAND_ON_HIP := Vector3(.126, .105, .0)
 # Pose values only the weapon stances have, and what the other poses mean without them.
-const STANCE_VALUES := {"size_R": 1., "size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0.}
+const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0.}
 const DIRECTIONS := ["bend_R", "bend_L", "upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
 # ATTACKS field -> clip, per loadout.
 const CLIPS := {
@@ -147,6 +152,9 @@ var bow_model: Node3D
 var quiver: Quiver
 # Staff (preview_arsenal.gd's motion): the prop, its wake and spells, the casting light and the timing curves.
 var staff: Prop
+## The greatsword's mesh and its material cut off at the ground, null in the field, where the terrain hides the point.
+var blade_mesh: MeshInstance3D
+var buried: ShaderMaterial
 var staff_fx: StaffFx
 var staff_trail: MeshInstance3D
 var light: OmniLight3D
@@ -187,6 +195,8 @@ func equip(id: String) -> void:
 	quiver = null
 	staff = null
 	staff_fx = null
+	blade_mesh = null
+	buried = null
 	# Stop the clip before its library goes (a clip of a library already gone stays assigned: leave it).
 	if player.has_animation(player.assigned_animation): player.stop()
 	for library in player.get_animation_library_list(): player.remove_animation_library(library)
@@ -213,8 +223,9 @@ func equip(id: String) -> void:
 			skill.setup(player, rig, Gear.SKILL)
 			_fx(skill)
 		"greatsword", "stowed_greatsword":
-			_mount("R", Gear.GREATSWORD, Gear.GS_GRIP, Gear.GS_SCALE, Basis(Vector3.RIGHT, PI))
+			var sword := _mount("R", Gear.GREATSWORD, Gear.GS_GRIP, Gear.GS_SCALE, Basis(Vector3.RIGHT, PI))
 			if id == "greatsword":
+				if not field_toon: _prepare_burial(sword)
 				_greatsword_clips()
 		"stowed_katana":
 			var blade := Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, PI / 2)
@@ -431,6 +442,16 @@ func _make_arrow() -> Node3D:
 	arrow.scale = Vector3.ONE * Gear.ARROW_SCALE
 	pivot.add_child(arrow)
 	return pivot
+
+
+func _prepare_burial(sword: Node3D) -> void:
+	blade_mesh = sword as MeshInstance3D
+	if blade_mesh == null: blade_mesh = sword.find_children("*", "MeshInstance3D", true, false)[0]
+	var source := blade_mesh.get_active_material(0) as BaseMaterial3D
+	buried = ShaderMaterial.new()
+	buried.shader = BURIED
+	buried.set_shader_parameter("albedo", source.albedo_texture)
+	buried.set_shader_parameter("roughness", source.roughness)
 
 
 func _greatsword_clips() -> void:
@@ -1021,9 +1042,9 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		pose["knee_" + side] = Basis(Vector3.UP, out) * Vector3.BACK
 		var hand: Dictionary = spec.hands[side]
 		if hand.get("hip", false):
-			var hip: Vector3 = (pose.hips as Transform3D) * (_pelvis() + Vector3(sign_x * .148, .085, .045))
-			_reach(pose, side, hip, Vector3(sign_x, .1, -.35))
-			pose["bend_" + side] = Vector3(-sign_x * .75, -.35, .55).normalized()
+			var hip: Vector3 = (pose.hips as Transform3D) * (_pelvis() + HAND_ON_HIP * Vector3(sign_x, 1, 1))
+			_reach(pose, side, hip, Vector3(sign_x, .1, -.6))
+			_lay_hand(pose, side, Vector3(-sign_x * .25, -.45, 1), Vector3(-sign_x, -.15, 0))
 			_rest_grip(pose, side)
 			continue
 		var from := _shoulder(still if planted else pose, side)
@@ -1056,10 +1077,9 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		pose["grip_" + side] = _grip(pose["fore_" + side], _above_ground(palm, hand.blade) if not planted else hand.blade)
 	if planted:
 		var height: float = _arm_joints(pose, "R")[2].y
-		# The staff slides through the hand to the ground. The greatsword is longer than the arm can lift its hilt, and
-		# is drawn as much smaller as brings its tip to the ground.
-		if kind == "staff": pose.slide_R = STAFF_FOOT - height
-		else: pose.size_R = height / TIPS[kind]
+		# The staff slides through the hand to the ground. The greatsword is longer than the arm can lift its hilt:
+		# the rest of its blade is in the ground.
+		pose.slide_R = STAFF_FOOT - height if kind == "staff" else GREATSWORD_SLIDE
 	if kind == "staff": pose.wrist_R = 1.
 	return pose
 
@@ -1072,6 +1092,19 @@ func _quiver_frame(pose: Dictionary) -> Transform3D:
 	var up := -(QUIVER_WAY_CLOAKED if cloaked else QUIVER_WAY).normalized()
 	var side := up.cross(Vector3.BACK).normalized()
 	return (pose.hips as Transform3D) * Transform3D(Basis(side, up, side.cross(up)), at)
+
+
+## An open hand laid flat: where its fingers point and its palm faces. The forearm takes the turn, the wrist only bends.
+func _lay_hand(pose: Dictionary, side: String, fingers: Vector3, palm: Vector3) -> void:
+	fingers = fingers.normalized()
+	var axis := Vector3(_s(side), -1, 0).normalized()
+	var fore: Vector3 = pose["fore_" + side]
+	var arm := Basis(Quaternion(axis, pose["upper_" + side]))
+	arm = Basis(Quaternion(arm * axis, fore)) * arm
+	# At rest the palm faces the thigh, square to the arm.
+	var faces := Basis(Quaternion(fore, fingers)) * arm * Vector3(-_s(side), -1, 0).normalized()
+	pose["bend_" + side] = fingers
+	pose["roll_" + side] = faces.signed_angle_to(palm.slide(fingers), fingers)
 
 
 ## The blade's direction, raised where the tip would go into the ground (long arms, short legs).
@@ -1314,7 +1347,9 @@ func _apply(pose: Dictionary) -> void:
 			var turn := _wrist_turn(fore, pose.grip_L, axis)
 			values["left_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
 		var size: float = pose.get("size_" + side, 1.)
-		(hands[side] as Node3D).transform = Transform3D((pose["grip_" + side] as Basis).scaled(Vector3.ONE * size), joints[2] - (pose["grip_" + side] as Basis).x * pose.get("seat_" + side, 0.))
+		var hold: Basis = pose["grip_" + side]
+		var slide: float = pose.get("slide_R", 0.) if side == "R" and kind == "greatsword" else 0.
+		(hands[side] as Node3D).transform = Transform3D(hold.scaled(Vector3.ONE * size), joints[2] - hold.x * pose.get("seat_" + side, 0.) + hold.y * slide)
 		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
 		var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
 		var knee_rest := _knee_local(side)
@@ -1326,6 +1361,10 @@ func _apply(pose: Dictionary) -> void:
 		values["rig_thigh" + suffix] = _segment(knee_rest, leg[0] - hip, pose["knee_" + side])
 		values["rig_shin" + suffix] = _segment(ankle_rest - knee_rest, leg[1] - leg[0], pose["knee_" + side])
 		values["rig_foot" + suffix] = Basis(Vector3.UP, pose["turn_" + side])
+	if buried != null:
+		# Also on the way in and out of the stance, while the blade is still being drawn.
+		blade_mesh.material_override = buried if pose.has("slide_R") else null
+		if is_inside_tree(): buried.set_shader_parameter("ground", global_position.y)
 	if staff != null and (chosen and state == "idle" or blend_time < blend_length and pose.has("slide_R")):
 		# Attacks and the loadout's own stance place the staff themselves (_staff_arms).
 		var held: Basis = pose.grip_R

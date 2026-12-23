@@ -267,6 +267,7 @@ func _mark_skirt(points: PackedVector3Array) -> PackedColorArray:
 		var p := points[i]
 		var x := absf(p.x)
 		if p.y > .39 or p.y < .06 or x > .20: continue
+		if _on_knee_plate(p): continue
 		if x > lerpf(.146,.128,clampf((p.y-.20)/.10,0.,1.))-9.*p.z*p.z and absf(p.z) < .115 and x > .09:
 			marks[i] = Color(1,1,0)
 		elif p.y > .11 and p.z > .0725:
@@ -274,6 +275,12 @@ func _mark_skirt(points: PackedVector3Array) -> PackedColorArray:
 		elif p.y > .11 and p.z < -.07:
 			marks[i] = Color(1,0,1)
 	return marks
+
+# The knee plates stand out as far as the cloths beside them, and a vertex moved with a cloth would be
+# pulled out of its plate into a spike. The side cloths end behind the plates, the front one between them.
+func _on_knee_plate(p: Vector3) -> bool:
+	var x := absf(p.x)
+	return x > .0775 and x < .125 and p.y < .275 and p.z > .055 and (x > .09 or (p.y < .20 and p.z < .076))
 
 # All exports use identity transforms and one atlas per piece.
 func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
