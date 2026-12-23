@@ -63,9 +63,19 @@ void fragment() {
 	// Each facet catches the light by its own tilt.
 	vec3 world_n = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float lit = 0.5 + 0.5 * dot(world_n, normalize(vec3(-0.5, 0.65, 0.55)));
+	if (inked > 0.5) lit = 0.12 + 0.4 * cut(lit, 0.45) + 0.48 * cut(lit, 0.78);
 	float shine = pow(max(dot(world_n, normalize(view + normalize(vec3(-0.4, 0.8, 0.45)))), 0.0), 38.0);
 	vec3 body = mix(deep, color, 0.15 + 0.75 * lit * lit);
 	vec3 c = mix(body, behind * mix(vec3(1.0), color, 0.55) + body * 0.35, clarity * (0.35 + 0.65 * face));
+	if (inked > 0.5) {
+		// Each facet one flat tone, a few white scratches, a bright edge.
+		c = mix(c, body, 0.72);
+		flaw = cut(flaw, 0.6) * 0.8;
+		flaw2 = 0.0;
+		cloud = 0.0;
+		rim = cut(rim, 0.3) * 0.7;
+		shine = cut(shine, 0.4) * 0.6;
+	}
 	c += color * (flaw2 * 0.3 + cloud * cloud * 0.3) + hot * flaw * 0.55 * (0.4 + lit);
 	c += mix(color, hot, 0.55) * rim * 0.95 + hot * shine * 1.6;
 	// Fresh from the ground it is all light, which then sinks back to the root.

@@ -25,6 +25,8 @@ const FLIGHT := Vector2(0.22, 0.7)
 const AREA_STRIKE := 0.6
 const CHEST := 0.9
 const LIGHT_RANGE := 9.0
+## How far the dark's effects lean to the illustrated look (over 0.5; 1 is all the way).
+const DARK_INKED := 0.55
 ## Single spells are drawn this much larger than the unit they strike, to stand up to the big enemies.
 const SINGLE_SIZE := 1.35
 ## How far the scene darkens under a spell (0 leaves it alone) and how hard its blow shakes the camera (m).
@@ -267,7 +269,7 @@ func _fireball() -> void:
 func _fire_area() -> void:
 	_land_time = AREA_STRIKE
 	var t := _land_time
-	_sigil(1.5)
+	_rim_sparks()
 	# Embers are drawn in and the ground begins to give before it all goes up.
 	_draw_in(0.05, t - 0.05, _to + Vector3.UP * 0.4 * unit, _reach * 1.1, 46, Color("ff8a30"))
 	_ground(t - 0.22, 2.4, Ground.CRACKS, _to, _reach * 1.25, {"color": Color("ff4a0a"), "hot": Color("ffd27a"), "strength": 1.4, "plates": 1.0})
@@ -326,7 +328,7 @@ func _blizzard() -> void:
 func _blizzard_area() -> void:
 	_land_time = AREA_STRIKE
 	var t := _land_time
-	_sigil(1.4)
+	_rim_sparks()
 	# Snow is swept into the circle, then the ice breaks out from the middle to its rim.
 	_swirl(0.05, t + 0.35, _to, _reach * 1.05, 90, Color("cfeeff"))
 	_ground(0.2, 3.2, Ground.FROST, _to, _reach * 1.35, {"color": Color("7cc6f5"), "hot": Color("e8f8ff"), "seed": _rng.randf()})
@@ -370,7 +372,7 @@ func _thunder() -> void:
 func _thunder_area() -> void:
 	_land_time = AREA_STRIKE + 0.1
 	var t := _land_time
-	_sigil(1.5)
+	_rim_sparks()
 	var sky := _to + Vector3.UP * 8.0 * unit
 	_cloud(0.0, t + 1.0, sky, 24, _reach * 0.75 / unit)
 	# Bolts walk round the circle, then the great one falls in the middle.
@@ -435,7 +437,7 @@ func _stone() -> void:
 func _stone_area() -> void:
 	_land_time = AREA_STRIKE
 	var t := _land_time
-	_sigil(1.4)
+	_rim_sparks()
 	_ground(0.15, 3.0, Ground.CRACKS, _to, _reach * 1.35, {"color": Color("d8601a"), "hot": Color("ffc87a"), "strength": 0.9, "plates": 1.0})
 	_rubble(0.1, 0.9, 40, func(i: int) -> Dictionary:
 		var at := _to + _around(0.2, _reach * 0.95 / unit)
@@ -489,7 +491,7 @@ func _water() -> void:
 func _water_area() -> void:
 	_land_time = AREA_STRIKE
 	var t := _land_time
-	_sigil(1.2)
+	_rim_sparks()
 	# A whirlpool draws in, then the geysers break out of it.
 	_ground(0.05, 2.1, Ground.WHIRL, _to, _reach * 1.2, {"color": Color("2f86e0"), "hot": Color("e0f6ff")})
 	_swirl(0.05, t + 0.3, _to, _reach * 1.05, 60, Color("9cd4ff"))
@@ -532,7 +534,7 @@ func _wind() -> void:
 func _wind_area() -> void:
 	_land_time = AREA_STRIKE
 	var t := _land_time
-	_sigil(1.4)
+	_rim_sparks()
 	# Dust and leaves are drawn round, then the whirlwind stands up out of the circle and throws its blades.
 	_swirl(0.05, t + 0.7, _to, _reach * 1.05, 110, Color("d8fff4"))
 	_leaves(0.1, _to, 40, _reach * 0.8 / unit, 0.9)
@@ -581,7 +583,7 @@ func _holy_area() -> void:
 	_land_time = AREA_STRIKE + 0.12
 	var t := _land_time
 	var gold := Color("ffc653")
-	_sigil(1.9)
+	_rim_sparks()
 	_ground(0.1, 2.0, Ground.POOL, _to, _reach * 1.5, {"color": gold, "hot": Color("fffbe8"), "strength": 0.8})
 	_draw_in(0.05, t, _to + Vector3.UP * 1.4 * unit, _reach * 1.2, 60, Color("ffe08a"))
 	# Spears of light fall round the circle one after another; the last is the heaven's whole weight.
@@ -634,7 +636,7 @@ func _dark_area() -> void:
 	var t := _land_time
 	var violet := Color("8a2be8")
 	var core := _to + Vector3.UP * 2.1 * unit
-	_sigil(1.2)
+	_rim_sparks()
 	# The ground falls away into the abyss; what lives in it reaches up, and the black sun over it collapses.
 	_ground(0.12, 2.5, Ground.ABYSS, _to, _reach * 1.4, {"color": violet, "hot": Color("ff9ae8"), "strength": 1.2})
 	_tendrils(0.3, t + 0.5, _to, 14, _reach * 0.85 / unit, 3.0)
@@ -668,7 +670,7 @@ func _cure() -> void:
 
 func _cure_area() -> void:
 	_land_time = AREA_STRIKE
-	_sigil(1.8)
+	_rim_sparks()
 	_heal_on(_to, 1.2)
 	_ground(0.1, 2.0, Ground.POOL, _to, _reach * 1.45, {"color": _look.glow, "hot": _look.hot, "strength": 0.8})
 	for index in 7:
@@ -911,8 +913,8 @@ func _throw() -> Vector3:
 	_spatter(0.0, _from, 12, 2.6, _look.light)
 	return hit
 
-func _sigil(life: float) -> void:
-	_ground(0.0, life, Ground.SIGIL, _to, _reach * 1.22, {"color": _look.glow, "hot": _look.hot})
+## Sparks running round the edge of where an area spell is about to fall.
+func _rim_sparks() -> void:
 	_sprites(0.0, 0.9, Sprite.SPARK, 34, func(i: int) -> Dictionary:
 		return {"at": _to + _spoke(i, 34, _reach * 1.13), "v": Vector3.UP * _rng.randf_range(1.5, 4.0), "size": 0.022, "life": _rng.randf_range(0.3, 0.6), "delay": 0.34 * i / 34.0, "stretch": 2.6, "color": _look.light, "bright": 1.2})
 
@@ -977,7 +979,7 @@ func _flare(t: float, at: Vector3, size: float, life: float, color: Color, rays 
 
 ## The long four-pointed gleam of light and healing.
 func _star(t: float, at: Vector3, size: float, life: float, color: Color) -> void:
-	_sprites(t, life, Sprite.GLINT, 1, func(_i: int) -> Dictionary: return {"at": at, "size": size, "life": life, "color": color, "bright": 1.5, "grow": 1.2}, {"soft": 0.0, "lift": size * 0.5 * unit})
+	_sprites(t, life, Sprite.GLINT, 1, func(_i: int) -> Dictionary: return {"at": at, "size": size, "life": life, "color": color, "bright": 1.5, "grow": 1.2}, {"inked": 0.0, "soft": 0.0, "lift": size * 0.5 * unit})
 
 func _halo(t: float, life: float, from: Vector3, to: Vector3, size: float, color: Color) -> void:
 	# Its light would fade over its life: several, one taking over from another.
@@ -1146,6 +1148,9 @@ func _strike(t: float, from: Vector3, to: Vector3, width: float, branches: int) 
 func _bolts(t: float, life: float, strokes: Array, strength: float, draw_time: float) -> void:
 	var lines: Array[Dictionary] = []
 	for stroke in strokes: lines.append_array(stroke)
+	# Drawn lightning has broad white shapes in it, and its glow round them.
+	if Kit.illustrated:
+		for line in lines: line.width *= 1.9
 	_ribbon(t, life, Ribbon.BOLT, lines, {"color": _look.glow, "hot": Color("e6e2ff"), "strength": strength, "draw_time": draw_time, "seed": _rng.randf()})
 
 ## Lightning crawling away over the ground, in low hops.
@@ -1212,6 +1217,8 @@ func _part(t: float, life: float, mesh: Resource, shader: Shader, parameters: Di
 		node.mesh = mesh
 	var material := Kit.material(shader, parameters)
 	material.set_shader_parameter("life", life)
+	# The dark is only half drawn: it keeps the depth of its smoke and its fire.
+	if Kit.illustrated and spell.element == "dark" and not parameters.has("inked"): material.set_shader_parameter("inked", DARK_INKED)
 	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.visible = false
@@ -1256,6 +1263,8 @@ func _ribbon(t: float, life: float, kind: int, lines: Array[Dictionary], paramet
 ## lengths but `at` are times `unit`.
 func _sprites(t: float, life: float, kind: int, count: int, each: Callable, options := {}) -> void:
 	options.kind = kind
+	# Light keeps the soft cross and burst it flashes with, and the dark its soft glow.
+	if spell.element == "light" and kind in [Sprite.GLOW, Sprite.RAYS, Sprite.GLINT] or spell.element == "dark" and kind == Sprite.GLOW: options.inked = 0.0
 	if options.has("soft"): options.soft *= unit
 	else: options.soft = 0.25 * unit
 	var node := _part(t, life, _cloud_of(Kit.quad(), count, each), Kit.SPRITE, options)

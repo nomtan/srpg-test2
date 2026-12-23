@@ -20,6 +20,11 @@ void fragment() {
 	float open = smoothstep(0.0, 0.12, time);
 	float shut = 1.0 - smoothstep(life - 0.05, life, time);
 	float rim = pow(1.0 - face, 1.5);
+	if (inked > 0.5) {
+		face = 0.35 * cut(face, 0.3) + 0.65 * cut(face, 0.62);
+		n = cut(n, 0.55) * 0.7;
+		rim = 1.0 - cut(1.0 - rim, 0.45);
+	}
 	vec3 c = mix(mix(color, hot, 0.35 + 0.5 * n), heart, face * face * mix(0.75, 0.55, UV.y));
 	c += color * rim * 0.9 + hot * pow(n, 4.0) * 0.8;
 	// The feathers fray into the wake.

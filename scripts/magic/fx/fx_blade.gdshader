@@ -16,6 +16,13 @@ void fragment() {
 	float n = texture(noise_map, vec2(UV.x * 0.9 + seed, UV.y * 0.35 - time * 1.1)).g;
 	float edge = exp(-UV.y * 13.0);
 	float wake = pow(1.0 - UV.y, 1.8) * (0.25 + 0.9 * n);
+	if (inked > 0.5) {
+		// A white crescent thinning to its ends, torn streaks behind it.
+		float thick = 0.34 * ends * (1.0 - 0.5 * k);
+		edge = cut(thick - UV.y, 0.0);
+		wake = cut(n + 0.42 - UV.y * 1.15, 0.5) * 0.62 * (1.0 - 0.35 * UV.y);
+		n = 0.0;
+	}
 	float show = smoothstep(0.0, 0.1, k) * (1.0 - smoothstep(0.72, 1.0, k)) * ends;
 	vec3 light = (hot * edge * 1.25 + mix(color, hot, n * 0.6) * wake * 1.0) * show * strength;
 	ALBEDO = shine(light);

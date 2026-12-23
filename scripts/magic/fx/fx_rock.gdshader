@@ -72,14 +72,16 @@ void fragment() {
 	vec3 w = pow(abs(normalize(facet)), vec3(4.0));
 	w /= w.x + w.y + w.z;
 	vec4 m = texture(rock_map, local.zy * grain) * w.x + texture(rock_map, local.xz * grain) * w.y + texture(rock_map, local.xy * grain) * w.z;
-	vec2 bump = (m.rg - 0.5) * 1.7;
+	vec2 bump = (m.rg - 0.5) * 1.7 * (1.0 - inked);
 	vec3 side = normalize(cross(NORMAL, vec3(0.0, 1.0, 0.02)));
 	vec3 up = cross(side, NORMAL);
 	NORMAL = normalize(NORMAL + side * bump.x + up * bump.y);
 	ALBEDO = color * (0.5 + 1.5 * m.b) * (0.6 + 0.6 * m.a);
+	if (inked > 0.5) ALBEDO = color * mix(0.95, 1.45, cut(m.b * 0.7 + m.a * 0.3, 0.42));
 	ROUGHNESS = 0.88;
 	SPECULAR = 0.3;
 	// Light still in the seams it was torn from.
 	float seam = 1.0 - smoothstep(0.02, 0.17, texture(noise_map, (w.x > w.z ? local.zy : local.xy) * 0.42).a);
+	if (inked > 0.5) seam = cut(seam, 0.55);
 	EMISSION = ember * seam * glow * exp(-max(age, 0.0) * 2.4) * (flying ? 1.0 : 1.4 - spent);
 }

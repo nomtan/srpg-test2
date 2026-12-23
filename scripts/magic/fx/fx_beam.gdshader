@@ -47,6 +47,13 @@ void fragment() {
 		float core = pow(face, 14.0);
 		float top = 1.0 - smoothstep(0.45, 1.0, y);
 		float shut = 1.0 - smoothstep(0.55, 1.0, k);
+		if (inked > 0.5) {
+			// Bars of light with clean sides, the widest in the middle.
+			core = cut(face + (n - 0.5) * 0.12, 0.93);
+			streak = cut(streak, 0.56) * 0.75;
+			n = cut(n, 0.55) * 0.45;
+			soft_edge = 0.35 * soft_edge + 0.5 * cut(face, 0.55);
+		}
 		light = (color * soft_edge * (0.08 + 1.1 * streak * streak + 0.75 * n * n) + hot * core * (0.45 + 0.5 * n)) * top * come * shut * strength;
 		body = clamp(soft_edge * 0.22 + core * 0.3, 0.0, 1.0) * top * come * shut * min(strength, 1.0);
 	} else if (kind == WIND) {
@@ -57,6 +64,7 @@ void fragment() {
 		float shut = ramp(0.55, 1.0, k);
 		float foot = smoothstep(0.0, 0.06, y) * (1.0 - smoothstep(0.62, 1.0, y + (m - 0.5) * 0.3));
 		float streak = smoothstep(0.42 + shut * 0.4, 0.92, n * 0.6 + m * 0.62);
+		if (inked > 0.5) streak = cut(streak, 0.3) * 0.55 + cut(streak, 0.62) * 0.45;
 		float rim = pow(1.0 - face, 1.2) * smoothstep(0.05, 0.4, face) * (0.3 + m);
 		body = (streak * 0.7 * smoothstep(0.0, 0.3, face) + rim * 0.2) * foot * come * (1.0 - shut * shut);
 		light = laid(mix(color * 0.8, hot, streak), body * fade) + shine(hot * pow(streak, 3.0) * 0.5 * foot * come * fade * (1.0 - shut)) * strength;
@@ -67,6 +75,11 @@ void fragment() {
 		float edge = smoothstep(0.0, 0.3, tall * 1.1 - y + (m - 0.5) * 0.5);
 		float shape = smoothstep(0.28, 0.5, n * 0.6 + m * 0.6 + 0.25 - y * 0.25 - 0.55 * pow(1.0 - face, 3.0)) * edge;
 		float foam = smoothstep(0.42, 0.85, n) + smoothstep(0.35, 0.0, y) * 0.5 + (1.0 - face) * 0.3;
+		if (inked > 0.5) {
+			shape = cut(shape, 0.45);
+			foam = 0.4 * cut(foam, 0.35) + 0.6 * cut(foam, 0.8);
+			n = cut(n, 0.68) * 0.9;
+		}
 		body = shape * 0.86;
 		light = laid(mix(color * 0.42, mix(color, vec3(1.0), 0.62), clamp(foam, 0.0, 1.0)), body * fade) + shine(hot * pow(n, 5.0) * shape * fade);
 	}

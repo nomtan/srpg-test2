@@ -83,6 +83,12 @@ vec4 cell(float index, vec2 uv) {
 	return texture(sheet, (vec2(mod(index, cells.x), floor(index / cells.x)) + uv) / cells);
 }
 
+// Light gathered into a few tones, their borders soft enough to keep the cloud's folds.
+float stepped(float x, float steps) {
+	float at_step = x * steps;
+	return (floor(at_step) + smoothstep(0.3, 0.7, fract(at_step))) / steps;
+}
+
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float r = length(p);
@@ -95,6 +101,10 @@ void fragment() {
 		g = g * g * (3.0 - 2.0 * g);
 		float halo = g * g * 0.6;
 		float core = pow(g, 12.0);
+		if (inked > 0.5) {
+			core = cut(1.0 - r / max(0.13 * sqrt(open), 0.001), 0.0) * step(0.002, open) / max(open, 0.25);
+			halo *= 0.8;
+		}
 		light = (tint.rgb * halo + mix(tint.rgb, vec3(1.0), 0.85) * core) * open * bright;
 		body = halo * open * 0.3;
 	} else if (kind == SPARK) {
@@ -103,6 +113,7 @@ void fragment() {
 		float core = max(0.0, 1.0 - across / max(end * 0.35, 0.01));
 		float halo = pow(max(1.0 - across, 0.0), 3.0) * end;
 		float cool = 1.0 - k;
+		if (inked > 0.5) core = cut(end * end * 0.42 * (1.0 - 0.6 * k) - across, 0.0);
 		float flick = 0.75 + 0.25 * sin(time * 60.0 + spark_seed * 40.0);
 		light = (tint.rgb * halo * 0.7 + mix(tint.rgb, vec3(1.0), 0.55 * cool) * core) * cool * flick * bright;
 		body = core * cool * 0.8;
@@ -111,6 +122,7 @@ void fragment() {
 		float arms = max(0.0, 1.0 - abs(p.x) * 16.0 * (0.35 + abs(p.y))) * pow(max(1.0 - abs(p.y), 0.0), 2.0)
 			+ max(0.0, 1.0 - abs(p.y) * 16.0 * (0.35 + abs(p.x))) * pow(max(1.0 - abs(p.x), 0.0), 2.0);
 		float g = pow(max(1.0 - r, 0.0), 6.0);
+		if (inked > 0.5) arms = cut(0.055 * pulse - abs(p.x) * abs(p.y) * 2.2 - r * 0.055, 0.0);
 		light = (mix(tint.rgb, vec3(1.0), 0.6) * arms + tint.rgb * g + vec3(1.0) * smoothstep(0.12, 0.0, r)) * pulse * bright;
 		body = clamp(arms + g, 0.0, 1.0) * pulse * 0.5;
 	} else if (kind == GAS) {
@@ -134,6 +146,47 @@ void fragment() {
 		vec3 fire = heat_color(h, heat_low, heat_mid, heat_high);
 		float hide = c.a * lid * cover * tint.a * (loop_rate > 0.0 ? dying : 1.0 - smoothstep(0.35, 1.0, k));
 		light = laid(tint.rgb * (0.8 * c.r + 0.38 * c.b + 0.12), hide * fade) + shine(fire * tint.a * (loop_rate > 0.0 ? 1.0 : dying) * fade);
+		if (inked > 0.5 && loop_rate > 0.0) {
+			// A tongue of flame in three flat tones.
+			float y = 1.0 - UV.y;
+			float n = textureLod(noise_map, vec2(p.x * 0.22 + spark_seed * 7.0, y * 0.3 - time * 0.75), 1.2).r;
+			float lean = (textureLod(noise_map, vec2(spark_seed * 3.0 + time * 0.35, y * 0.2 - time * 0.4), 1.2).r - 0.5) * 0.9 * y;
+			float f = 0.62 - abs(p.x + lean) * mix(1.15, 2.6, y) - max(y - 0.25, 0.0) * 0.75 + (n - 0.5) * 1.25;
+			f -= smoothstep(0.1, 0.0, y - 0.1 - 0.35 * p.x * p.x) * 0.9;
+			f = min(min(f, 0.92 - y * 0.95 - p.x * p.x * 0.9 + (n - 0.5) * 0.5 * (1.0 - y)), 0.9 - abs(p.x)) - (1.0 - dying) * 0.8;
+			float in_flame = cut(f, 0.0);
+			vec3 flat_fire = mix(heat_low * 1.25, heat_mid, cut(f, 0.14));
+			flat_fire = mix(flat_fire, heat_high, cut(f, 0.33));
+			light = mix(light, laid(flat_fire, in_flame * fade), inked);
+			hide = mix(hide, in_flame, inked);
+			fire *= 1.0 - inked;
+		} else if (inked > 0.5) {
+			// The cloud keeps the billows it was simulated with, read a little coarser and lit in tones, and wears away in
+			// wisps from its thin parts instead of fading as a whole.
+			vec2 one = vec2(mod(floor(at), cells.x), floor(floor(at) / cells.x));
+			vec2 two = vec2(mod(floor(min(at + 1.0, 63.0)), cells.x), floor(floor(min(at + 1.0, 63.0)) / cells.x));
+			vec4 b = mix(textureLod(sheet, (one + UV) / cells, 1.0), textureLod(sheet, (two + UV) / cells, 1.0), fract(at));
+			float wisp = texture(noise_map, p * 0.45 + spark_seed * 5.0 + vec2(0.0, -time * 0.08)).r;
+			float worn = smoothstep(0.25, 1.0, k);
+			float solid = smoothstep(0.0, 0.22, b.a * lid * (1.0 - 0.25 * length(p)) - 0.12 - worn * (0.35 + 0.75 * wisp));
+			float lit = clamp(b.r * 0.85 + b.b * 0.4, 0.0, 1.0);
+			float tone = stepped(lit, 4.0);
+			vec3 shade = mix(tint.rgb * tint.rgb * 0.45, tint.rgb * 1.12, tone);
+			float hide2 = solid * tint.a * cover;
+			vec3 light2 = shade;
+			if (heat > 0.0) {
+				// Fire in the folds: flat bands from white to ember, sinking into the smoke as it cools.
+				float hh = stepped(clamp(h * 0.62, 0.0, 1.0), 5.0) * 1.6;
+				vec3 burning = mix(heat_low, heat_mid, smoothstep(0.2, 0.5, hh));
+				burning = mix(burning, heat_high, smoothstep(0.62, 0.9, hh));
+				burning = mix(burning, vec3(1.0), smoothstep(1.15, 1.5, hh));
+				light2 = mix(shade, burning, smoothstep(0.04, 0.2, hh) * (1.0 - 0.75 * smoothstep(0.55, 1.0, k)));
+				hide2 = solid;
+			}
+			light = mix(light, laid(light2, hide2 * fade), inked);
+			hide = mix(hide, hide2, inked);
+			fire *= 1.0 - inked;
+		}
 		body = max(hide, clamp(max(fire.r, max(fire.g, fire.b)) * 0.9, 0.0, 1.0) * tint.a);
 	} else if (kind == SPLASH) {
 		float at = mix(frames.x, frames.y, k);
@@ -141,6 +194,13 @@ void fragment() {
 		vec3 water = mix(tint.rgb * 0.3, mix(tint.rgb, vec3(1.0), 0.45), pow(c.g, 1.8));
 		float dying = 1.0 - smoothstep(0.8, 1.0, k);
 		body = c.a * tint.a * dying * mix(0.62, 0.95, c.g);
+		if (inked > 0.5) {
+			// Read coarsely, the picture falls into the big shapes of a drawn splash.
+			vec4 b = textureLod(sheet, (vec2(mod(floor(at), cells.x), floor(floor(at) / cells.x)) + UV) / cells, 2.6);
+			body = cut(b.a, 0.36 + 0.3 * smoothstep(0.6, 1.0, k)) * tint.a * dying;
+			water = tones(b.g * 0.72 + b.r * 0.4 - 0.06, tint.rgb, vec3(1.0));
+			c.r = 0.0;
+		}
 		light = laid((water + c.r * 1.1) * bright, body * fade);
 	} else if (kind == DROP) {
 		float inside = smoothstep(1.0, 0.75, r);
@@ -162,8 +222,20 @@ void fragment() {
 		float reach = clamp(needle * 0.75 + fine * 0.45, 0.05, 1.0) * smoothstep(0.0, 0.25, k);
 		float ray = pow(max(1.0 - r / reach, 0.0), 1.3) * smoothstep(0.02, 0.16, r + k * 0.1) * (fine + 0.3);
 		float shut = pow(1.0 - k, 1.7);
+		if (inked > 0.5) {
+			// A burst of a few long spikes.
+			float spike = abs(fract(a * 13.0) - 0.5) * 2.0;
+			float luck = fract(sin(floor(a * 13.0) * 12.9 + spark_seed * 78.0) * 43758.5);
+			float far = mix(0.16, 0.66, luck * luck) * smoothstep(0.0, 0.2, k);
+			float near = far * smoothstep(0.1, 1.0, k) * 0.9;
+			ray = cut(min((far - r) / max(far, 0.01), (r - near) / max(far, 0.01) * 3.0 + 0.02) * 0.6 * (1.0 - k * 0.5) - spike, 0.0);
+		}
 		light = mix(tint.rgb, vec3(1.0), ray * 0.6) * ray * shut * bright;
 		body = clamp(ray * shut, 0.0, 1.0) * 0.4;
+		if (inked > 0.5) {
+			light = mix(tint.rgb, vec3(1.0), 0.75 * (1.0 - cut(r, 0.3))) * ray * sqrt(shut);
+			body = clamp(ray, 0.0, 1.0) * 0.75 * sqrt(shut);
+		}
 	}
 	ALBEDO = kind == GAS || kind == SPLASH || kind == DROP || kind == LEAF ? light : shine(light * fade * tint.a);
 	ALPHA = clamp(body * fade, 0.0, 1.0);

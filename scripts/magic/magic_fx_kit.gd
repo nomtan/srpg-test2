@@ -19,6 +19,10 @@ const CORE := preload("res://scripts/magic/fx/fx_core.gdshader")
 const AURA := preload("res://scripts/magic/fx/fx_aura.gdshader")
 const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE, AURA]
 
+## Draws every spell like an illustration: flat tones, clean edges, a white core in a colored glow. false gives back the
+## softer, painted light they had before (key I on the magic_fx_stage).
+static var illustrated := true
+
 const BLAST := preload("res://assets/fx/magic/blast.png")
 const FLAME := preload("res://assets/fx/magic/flame.png")
 const PUFF := preload("res://assets/fx/magic/puff.png")
@@ -57,6 +61,7 @@ static func material(shader: Shader, parameters: Dictionary) -> ShaderMaterial:
 	var made := ShaderMaterial.new()
 	made.shader = shader
 	made.set_shader_parameter("noise_map", NOISE)
+	made.set_shader_parameter("inked", 1.0 if illustrated else 0.0)
 	if shader == GROUND or shader == ZONE: made.set_shader_parameter("ground_map", GROUND_MAP)
 	if shader == ROCK: made.set_shader_parameter("rock_map", ROCK_MAP)
 	for key in parameters: made.set_shader_parameter(key, parameters[key])
@@ -328,7 +333,8 @@ static func ribbons(lines: Array[Dictionary]) -> ArrayMesh:
 ## until it has `fine` points.
 static func bolt(from: Vector3, to: Vector3, width: float, delay: float, branches: int, rng: RandomNumberGenerator, sway := 0.13, fine := 60) -> Array[Dictionary]:
 	var points := PackedVector3Array([from, to])
-	var throw := from.distance_to(to) * sway
+	# Drawn: a few wide bends rather than many small ones.
+	var throw := from.distance_to(to) * sway * (1.35 if illustrated else 1.0)
 	while points.size() < fine:
 		var finer := PackedVector3Array()
 		for index in points.size() - 1:
@@ -336,7 +342,7 @@ static func bolt(from: Vector3, to: Vector3, width: float, delay: float, branche
 			finer.append((points[index] + points[index + 1]) * 0.5 + Vector3(rng.randfn(), rng.randfn() * 0.4, rng.randfn()) * throw * 0.5)
 		finer.append(points[-1])
 		points = finer
-		throw *= 0.53
+		throw *= 0.4 if illustrated else 0.53
 	var lines: Array[Dictionary] = [{"points": points, "width": width, "delay": delay, "taper": 0.75}]
 	for branch in branches:
 		var start := rng.randi_range(6, points.size() - 14)

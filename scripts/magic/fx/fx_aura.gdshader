@@ -53,6 +53,14 @@ void fragment() {
 		power += band * along * live;
 		white += (off > 0.0 ? exp(-off * off * 12.0) : exp(-off * off * 3.0)) * along * along * live;
 	}
+	if (inked > 0.5) {
+		// The strokes keep only their full middle: clean shapes, eaten into holes and points, white where they are fullest.
+		float hole = textureLod(noise_map, vec2(a * 5.0 - time * 0.12 + seed, y * 1.5 - time * 0.2), 1.0).b;
+		float full = power * (0.55 + 0.9 * hole);
+		float glow = power;
+		power = cut(full, 0.15) * 0.62 + glow * 0.4;
+		white = (cut(full, 0.33) * 0.55 + cut(full, 0.6) * 0.8);
+	}
 	float veil = pow(1.0 - y, 2.2) * pow(wound(vec2(a * 4.0 - seed, y * 0.35 - time * 0.55)).g, 1.6) * 0.5;
 	veil *= smoothstep(0.0, 0.25, time) * (1.0 - smoothstep(gather, gather + 0.4, time));
 	float all = strength * shut * fade * smoothstep(1.0, 0.85, y);

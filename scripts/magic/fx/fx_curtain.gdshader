@@ -59,6 +59,12 @@ void fragment() {
 		float rise = clamp(1.0 - y / max(top, 0.05), 0.0, 1.0);
 		power = rise * rise * (0.25 + 1.25 * streak) * (1.0 + fresh);
 		white = pow(rise, 5.0) * 0.4 + pow(streak, 4.0) * rise * 0.7;
+		if (inked > 0.5) {
+			// Flat blades of light standing on the border, a paler one inside each.
+			float blade = 0.12 + 0.95 * smoothstep(0.34, 0.8, n) * (0.55 + 0.6 * top);
+			power = cut(blade - y, 0.0) * 0.62 + rise * rise * 0.28;
+			white = cut(blade * 0.5 - y, 0.0) * 0.5;
+		}
 	}
 	power *= tremble * strength * shut * fade;
 	white *= tremble * strength * shut * fade;

@@ -53,6 +53,17 @@ void fragment() {
 	float glow = pow(max(1.0 - r * 0.92, 0.0), 1.5);
 	float heart = exp(-r * r * 15.0);
 	float needle = pow(textureLod(noise_map, vec2(a * 5.0 + seed, time * 0.05), 1.0).r, 3.0) * exp(-r * 3.2);
+	if (inked > 0.5) {
+		// Rings of flat tone, forked lines instead of veins, a drawn outline.
+		dark = 0.0;
+		glow = 0.12 + 0.2 * cut(glow, 0.2) + 0.26 * cut(glow, 0.42 + (n - 0.5) * 0.3);
+		glow *= ball;
+		heart = cut(0.33 + 0.07 * (n - 0.5) * 2.0 - r, 0.0) * 0.62;
+		float jump = floor(time * mix(3.0, 12.0, step(0.25, flow)));
+		float lines = textureLod(noise_map, vec2(wind * 2.0 + seed + jump * 0.31, bulge * 0.42 + jump * 0.17), 0.0).a;
+		needle = stroke(lines, 1.0 + 3.0 * (1.0 - bulge), VIEWPORT_SIZE.y) * step(r, 0.97) * 0.9;
+		shell = (cut(r, 0.955 - 0.05 * flank) * 0.85 + pow(min(r, 1.0), 6.0) * 0.18) * ball;
+	}
 	vec3 light = color * (glow * 1.05 + 0.1 * ball + needle * 0.9) * breath;
 	light += mix(color, hot, 0.85) * heart * 1.5 * breath + vec3(1.0) * smoothstep(0.24, 0.05, r) * breath;
 	light = mix(light, vein, dark * 0.86);

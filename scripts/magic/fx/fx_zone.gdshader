@@ -114,6 +114,11 @@ void fragment() {
 		body = 0.36;
 		light = shine(color * (0.24 + 0.3 * n + petals * 0.6)) + hot * petals * 0.22 + hot * exp(-q * 5.0) * 0.35;
 	}
+	if (inked > 0.5 && body > 0.0) {
+		// The ground in a few flat steps of its own light.
+		float m = max(max(light.r, light.g), max(light.b, 0.001));
+		light *= (floor(m * 4.0 + 0.5) / 4.0 + 0.06) / m;
+	}
 	light *= inside * floor_amount;
 	body *= inside * floor_amount;
 
@@ -130,6 +135,11 @@ void fragment() {
 	float line = exp(-abs(r - at) * 85.0);
 	float inward = exp(-max(at - r, 0.0) * mix(26.0, 8.0, lick)) * step(r, at);
 	float outward = exp(-max(r - at, 0.0) * mix(75.0, 24.0, lick2)) * step(at, r) * smoothstep(1.0, 0.93, r);
+	if (inked > 0.5) {
+		// Tongues with clean edges leaping in from the line.
+		float tongue = cut(0.2 * smoothstep(0.42, 0.85, lick) - max(at - r, 0.0), 0.0) * step(r, at) * step(0.43, lick);
+		inward = inward * 0.3 + tongue * 0.55;
+	}
 	float fresh = 1.0 + 1.1 * exp(-time * 2.6);
 	light += (mix(color, hot, 0.75) * line * 1.15 + shine(color * (inward * (0.35 + 0.95 * lick) + outward * (0.3 + 0.8 * lick2)))) * fresh * step(0.01, open);
 	body = clamp(body + line * 0.7 + (inward + outward) * 0.22, 0.0, 1.0);
@@ -139,6 +149,10 @@ void fragment() {
 	since = since < 0.0 ? 9.0 : mod(since, beat);
 	float run = 1.0 - pow(1.0 - clamp(since / 0.75, 0.0, 1.0), 2.0);
 	float wave_light = exp(-abs(q - run) * 16.0) * (1.0 - run) * inside;
+	if (inked > 0.5) {
+		float wave_width = 0.05 * (1.0 - run) * (0.5 + 1.1 * wound(vec2(a * 5.0, run * 0.6)).r);
+		wave_light = (cut(wave_width - abs(q - run), 0.0) * step(0.001, wave_width) * 0.8 + wave_light * 0.35) * inside * step(run, 0.999);
+	}
 	light += (color * 0.8 + hot * 0.5) * wave_light;
 	body = clamp(body + wave_light * 0.4, 0.0, 1.0);
 

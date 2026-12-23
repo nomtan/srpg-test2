@@ -2,12 +2,14 @@ extends Node3D
 ## Every staff spell, domain and magic arrow on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
 ## ←/→ choose, Space / Enter cast, A plays them all, Q/E turn, W/S tilt, wheel zooms, N night, T slow motion.
 ## C shows the aura of the chosen spell's casting, round the goblin in the middle.
+## I switches between the illustrated look and the painted one, for what is cast from then on.
 ## F and R bring back the ground and the element of the domains (陣, 宝珠), off in the game for now.
 ## Contact sheets: godot --path . scenes/dev/magic_fx_stage.tscn -- --capture-dir=<dir> [--spells=a,b]
-##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night] [--charge (the casting instead)] [--floor] [--element]
+##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night] [--charge (the casting instead)] [--painted (not illustrated)] [--floor] [--element]
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const MagicFx := preload("res://scripts/magic/magic_fx.gd")
 const MagicZone := preload("res://scripts/magic/magic_zone.gd")
+const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
 const GRASS := preload("res://assets/texture/grass/grass_top_01_1.png")
 const REACH := 3.0
 const MARKS := [Vector3(0, 0.05, 0), Vector3(1.9, 0.05, 0.9)]
@@ -30,6 +32,7 @@ func _ready() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--"): options[argument.get_slice("=", 0).trim_prefix("--")] = argument.get_slice("=", 1)
 	if options.has("night"): _night(true)
+	if options.has("painted"): Kit.illustrated = false
 	if options.has("floor"): MagicZone.show_floor = true
 	if options.has("element"): MagicZone.show_element = true
 	if options.has("distance"): distance = float(options.distance)
@@ -90,7 +93,7 @@ func _look() -> void:
 	var focus := Vector3(-0.5, 0.9, 0)
 	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.look_at(focus)
-	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー   C 詠唱   F 陣の床   R 陣の演出)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
+	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー   C 詠唱   I イラスト調   F 陣の床   R 陣の演出)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
 
 func _cast(at: int) -> Node3D:
 	var spell: Dictionary = SpellBook.all()[at]
@@ -122,6 +125,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo): return
 	match event.keycode:
 		KEY_C: _charge(index)
+		KEY_I: Kit.illustrated = not Kit.illustrated
 		KEY_LEFT, KEY_RIGHT:
 			index = posmod(index + (1 if event.keycode == KEY_RIGHT else -1), SpellBook.all().size())
 			_look()

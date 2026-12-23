@@ -69,6 +69,10 @@ void fragment() {
 		float line = mix(smoothstep(0.15, 0.6, m.r), seam, plates) * reach;
 		float round_line = mix(m.a, (1.0 - smoothstep(0.0, 0.3, cell)) * inner, plates);
 		float heat = clamp(flow * cool * 1.25, 0.0, 1.3);
+		if (inked > 0.5) {
+			line = cut(line, 0.35);
+			heat = (0.35 + 0.4 * cut(heat, 0.3) + 0.4 * cut(heat, 0.65)) * smoothstep(0.0, 0.25, cool);
+		}
 		light = laid(vec3(0.03, 0.022, 0.018), line) + shine((mix(color, hot, smoothstep(0.55, 1.1, heat)) * line * heat * heat * 1.5 + color * round_line * reach * 0.55 * heat * heat) * strength);
 		float gone = 1.0 - smoothstep(0.75, 1.0, k);
 		body = clamp(line + round_line * reach * 0.4, 0.0, 0.95) * gone;
@@ -84,12 +88,31 @@ void fragment() {
 		float shut = pow(1.0 - k, 1.5) * edge;
 		light = (color * ring * 0.8 + hot * lip) * shut * strength;
 		body = clamp(ring * 0.4 + lip * 0.6, 0.0, 1.0) * shut * min(strength, 1.0);
+		if (inked > 0.5) {
+			// A ring of thorns flung outward, wearing thin.
+			float bent = a + 0.018 * sin(r * 9.0 + seed);
+			float thorn = fract(bent * 17.0);
+			float luck = fract(sin((floor(mod(bent * 17.0, 17.0)) + seed) * 12.9898) * 43758.5453);
+			float tip = pow(abs(thorn * 2.0 - 1.0), 0.7);
+			float outer = at * (0.8 + 0.2 * (1.0 - tip) * (0.35 + 0.65 * luck));
+			float inner = at * mix(0.62, 0.84, pow(k, 0.6)) - at * 0.12 * tip * luck * (1.0 - k) + at * 0.06 * n * k;
+			float in_ring = cut(outer - r, 0.0) * cut(r - inner, 0.0) * (1.0 - smoothstep(0.75, 1.0, k));
+			float pale = cut(outer * 0.93 - r, 0.0) * cut(r - mix(inner, outer, 0.45), 0.0) * in_ring;
+			float glow = exp(-abs(r - outer) * 9.0) * pow(1.0 - k, 1.5) * edge;
+			light = mix(color * 0.9, mix(color, hot, 0.75), pale) * in_ring + color * glow * 0.35;
+			body = clamp(in_ring * 0.92 + glow * 0.12, 0.0, 1.0);
+		}
 	} else if (kind == SCORCH) {
 		float n = texture(noise_map, np * 1.7).r;
 		float fine = texture(noise_map, np * 6.0).g;
 		float burnt = smoothstep(0.95, 0.25, r + (n - 0.5) * 0.9) * (0.75 + 0.35 * fine);
 		float show = ramp(0.0, 0.08, time) * (1.0 - smoothstep(0.55, 1.0, k));
 		float ember = pow(fine, 4.0) * smoothstep(0.75, 0.1, r + (n - 0.5) * 0.8) * (0.6 + 0.4 * sin(time * 7.0 + n * 30.0)) * pow(1.0 - k, 1.7);
+		if (inked > 0.5) {
+			float shape = burnt - 0.28 * fine;
+			burnt = cut(shape, 0.3) * 0.6 + cut(shape, 0.55) * 0.3;
+			ember = cut(fine, 0.72) * cut(shape, 0.5) * 0.55 * pow(1.0 - k, 1.2);
+		}
 		body = burnt * show * 0.78 * strength;
 		light = laid(vec3(0.012, 0.009, 0.008), body) + shine((color * ember * 3.2 + hot * pow(ember, 2.0) * 3.0) * show);
 	} else if (kind == FROST) {
@@ -99,6 +122,11 @@ void fragment() {
 		float n = texture(noise_map, np * 2.4).r;
 		float reach = smoothstep(open * 1.0, open * 0.5, r + (n - 0.45) * 0.55 - veins * 0.09) * edge;
 		float show = 1.0 - smoothstep(0.6, 1.0, k + (n - 0.5) * 0.2);
+		if (inked > 0.5) {
+			reach = cut(reach, 0.3);
+			veins = cut(veins, 0.55);
+			fine = cut(fine, 0.8);
+		}
 		float rime = reach * (0.42 + 0.35 * veins + 0.3 * fine * n);
 		body = clamp(rime, 0.0, 0.9) * show;
 		light = laid(mix(color, vec3(0.93, 0.98, 1.0), 0.35 + 0.6 * veins), body) + shine(hot * exp(-r * 5.0) * pow(1.0 - k, 4.0));
@@ -113,6 +141,11 @@ void fragment() {
 			wave += exp(-pow((r - at * 0.95 + (n - 0.5) * 0.05) * 26.0, 2.0)) * step(0.0, age) * (1.0 - at) * 1.6;
 		}
 		float caustic = pow(1.0 - texture(noise_map, p * 0.9 + vec2(time * 0.12, seed)).a, 5.0) * pow(1.0 - texture(noise_map, p * 1.15 - vec2(time * 0.1, seed)).a, 2.0);
+		if (inked > 0.5) {
+			wave = cut(wave, 0.32) * 0.95;
+			caustic = cut(caustic, 0.3) * 0.5;
+			wet = cut(wet, 0.4) * 0.9;
+		}
 		body = clamp(wet * 0.45 + wave * 0.7, 0.0, 0.9) * show * edge;
 		light = laid(mix(color * 0.35, color, clamp(wave, 0.0, 1.0)), body) + shine((hot * wave * 0.75 + hot * caustic * wet * 0.8) * show * edge);
 	} else if (kind == ABYSS) {
@@ -123,6 +156,11 @@ void fragment() {
 		float hole = smoothstep(at, at - 0.1, r) * step(0.01, open);
 		float rim = exp(-abs(r - at) * 17.0) * open;
 		float arms = pow(n2, 2.2) * smoothstep(0.08, at, r) * hole;
+		if (inked > 0.5) {
+			hole = mix(hole, cut(hole, 0.5), inked);
+			rim = mix(rim, cut(rim, 0.68 * max(open, 0.01) + 0.05) * 0.8 * open, inked * 0.7);
+			arms = mix(arms, cut(arms, 0.24) * 0.6, inked);
+		}
 		body = clamp(hole * 0.97 + rim * 0.75, 0.0, 1.0) * edge;
 		light = (color * (rim * (0.7 + 1.6 * n2) + arms * 1.2) + hot * pow(rim, 3.0) * (0.3 + n2)) * edge * strength;
 	} else if (kind == POOL) {
@@ -137,6 +175,10 @@ void fragment() {
 		float n = texture(noise_map, vec2(s / 3.0, r * 0.6 + time * 0.5)).g;
 		float streak = smoothstep(0.35, 0.95, n) * smoothstep(0.02, 0.3, r);
 		float water = smoothstep(1.0, 0.7, r + (n - 0.5) * 0.25);
+		if (inked > 0.5) {
+			streak = 0.45 * cut(streak, 0.25) + 0.5 * cut(streak, 0.6);
+			water = cut(water, 0.4);
+		}
 		body = water * open * 0.85;
 		light = laid(mix(color * 0.28, mix(color, vec3(1.0), 0.45), streak * 0.95), body) + shine(hot * pow(streak, 3.0) * open * water * 0.5);
 	}

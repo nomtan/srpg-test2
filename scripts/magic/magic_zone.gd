@@ -173,7 +173,7 @@ func _raise_dome() -> void:
 			var angle := PI * 0.5 * step / 24.0
 			points.append(_to + out * sin(angle) * _reach + Vector3.UP * cos(angle) * top)
 		lines.append({"points": points, "width": _rng.randf_range(0.04, 0.09) * unit, "delay": _rng.randf_range(0.0, 0.12), "taper": 0.6})
-	_ribbon(_opens + 0.05, 0.95, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": 0.7, "tail": 0.5, "strength": 0.9})
+	_ribbon(_opens + 0.05, 0.95, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": 0.7, "tail": 0.5, "strength": 0.9, "inked": 0.0})
 
 ## The seed of the orb flies from the staff, stops over its place and swells; the domain pours down from it.
 func _set_orb() -> void:
