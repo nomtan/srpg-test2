@@ -54,7 +54,8 @@ func run() -> void:
 			Input.flush_buffered_events()
 			check(world.player_roster_index == next and actor.model.character_id == ids[next], clip + ": switches in roster order to " + ids[next])
 			if ids[next] == "charcter002":
-				check(actor.model.find_child("EquippedDaggerR", true, false) != null and actor.model.find_child("EquippedDaggerL", true, false) != null and actor.model.find_child("EquippedShield", true, false) == null, "Character 002 equips a dagger in each hand")
+				# Its scene sets weapon_enabled = false; verify_dual_daggers.gd covers its daggers.
+				check(actor.current_weapon() == "none" and actor.model.find_child("Equipped*", true, false) == null, "Character 002 goes unarmed")
 			if ids[next] == "charcter004":
 				check(actor.model.find_child("EquippedSword", true, false) != null and actor.model.find_child("EquippedShield", true, false) != null, "Character 004 equips the one-handed sword and shield")
 			if ids[next] == "charcter005":

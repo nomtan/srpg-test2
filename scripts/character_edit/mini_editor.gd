@@ -25,6 +25,10 @@ static var GESTURES := {"laugh":"笑う", "cross":"腕を組む", "kneel":"ひ�
 	preload("res://scripts/character_edit/mini_stand_poses.gd").labels())
 var gesture_menu := OptionButton.new()
 var actions := GridContainer.new()
+const EXPRESSION_SECONDS := 1.4
+var expression_buttons := {}
+var expression_tour := CheckButton.new()
+var expression_time := 0.0
 
 func _ready() -> void:
 	_build_model()
@@ -267,6 +271,8 @@ func _ui() -> void:
 	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("口の形","mouth_shape",["ノーマル","すまし","逆三角形","ニヤリ","ギザ歯","舌出し","ぽかん","むっ","への字","波口","大口"])
 	_color_reset()
+	_category("表情")
+	_expression_page()
 	_category("ヘア")
 	_pick("髪型","cut",MINI_CUTS.keys() + ["なし"])
 	_pick("髭","beard",PAINTED_BEARDS + BEARDS.keys())
@@ -345,6 +351,56 @@ func _ui() -> void:
 			if group.get_pressed_button(): group.get_pressed_button().button_pressed = false
 			_set_gesture(GESTURES.keys()[index-1]))
 	_label(controls,"ドラッグで回転    /    ホイールで拡大    /    右クリックで戻す",13,Color("444855")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+# Expressions are only tried on here, like the gestures: a saved character does not store one.
+func _expression_page() -> void:
+	var views := HBoxContainer.new()
+	column.add_child(views)
+	for view: Array in [["顔をアップ", 2.6], ["全身", 1.]]:
+		var button := Button.new()
+		button.text = view[0]
+		button.custom_minimum_size.y = 38
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(func():
+			zoom = view[1]
+			pivot.rotation.y = 0.
+			pitch = 0.
+			_layout())
+		views.add_child(button)
+	expression_tour.text = "順番に再生"
+	expression_tour.toggled.connect(func(_on: bool) -> void: expression_time = 0.)
+	column.add_child(expression_tour)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	column.add_child(grid)
+	var group := ButtonGroup.new()
+	var labels := {"": "通常"}.merged(Expressions.labels())
+	for id: String in labels:
+		var button := Button.new()
+		button.text = labels[id]
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = id == ""
+		button.custom_minimum_size.y = 36
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_color_override("font_pressed_color", ACCENT)
+		button.pressed.connect(func():
+			expression_tour.button_pressed = false
+			set_expression(id))
+		grid.add_child(button)
+		expression_buttons[id] = button
+
+func set_expression(id: String) -> bool:
+	if not super.set_expression(id): return false
+	expression_buttons[id].button_pressed = true
+	return true
+
+func _tour_expressions(delta: float) -> void:
+	expression_time += delta
+	if expression_time < EXPRESSION_SECONDS: return
+	expression_time = 0.
+	var ids := expression_buttons.keys()
+	set_expression(ids[(ids.find(expression) + 1) % ids.size()])
 
 func _set_gesture(id: String) -> void:
 	gesture = id
@@ -430,6 +486,7 @@ func apply_recipe(data: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	if expression_tour.button_pressed: _tour_expressions(delta)
 	if not mounted: return
 	horse.advance(pace, delta)
 	pivot.position.y = Horse.SIZE * (Horse.SEAT + horse.bounce) - combat.HIP.y * leg_ratio

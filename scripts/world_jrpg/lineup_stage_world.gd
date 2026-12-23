@@ -84,6 +84,7 @@ func _spawn_characters() -> void:
 	player.use_3d = use_3d_player
 	player.name = "Explorer"
 	add_child(player)
+	player.spell_released.connect(_on_spell_released)
 	player.position = Vector3(player_spawn_position.x, 0.05, player_spawn_position.z)
 	# Facing -Z, toward a row placed in front of the spawn, with the camera behind.
 	player.world_facing = Vector3(0, 0, -1)

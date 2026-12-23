@@ -42,6 +42,8 @@ var distance := 23.0
 var hud: CanvasLayer
 const Actor = preload("res://scripts/world_jrpg/pixel_actor.gd")
 const Explorer = preload("res://scripts/world_jrpg/explorer_actor.gd")
+const SpellBook = preload("res://scripts/magic/spell_book.gd")
+const MagicFx = preload("res://scripts/magic/magic_fx.gd")
 const SwordCombat = preload("res://scripts/world_jrpg/sword_combat.gd")
 const WALK_SPEED := 3.8
 const RUN_SPEED := 16.0
@@ -65,6 +67,13 @@ var sheathe_row: HBoxContainer
 var sheathe_buttons: Dictionary = {}
 ## An edited character's attacks, the buttons of its edit screen (ExplorerActor.attack_list).
 var attack_grid: GridContainer
+## The staff's spells along the bottom of the screen, shown while it is in hand; spell_index is the chosen one.
+var spell_panel: PanelContainer
+var spell_buttons: Array[Button] = []
+var spell_index := 0
+## Meters per grid step of a spell's reach out in the field, and how far ahead one lands with nothing to aim at.
+const SPELL_STEP := 2.0
+const SPELL_AHEAD := 6.0
 ## Body panel choices: CharacterDefinition body IDs (assets/characters/modular/body).
 const BODIES := ["body001", "body002", "body003", "body004", "body005", "body006", "body007", "body008", "body009", "body010", "body011", "body012", "body013", "body014"]
 var body_buttons: Dictionary = {}
@@ -119,6 +128,7 @@ func _ready() -> void:
 	_cache_heights()
 	_build_world()
 	_setup_view()
+	_fill_roster()
 	_setup_hud()
 	_spawn_characters()
 	_focus_player()
@@ -472,22 +482,26 @@ func _build_details(parent: Node3D) -> void:
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		parent.add_child(label)
 
+## The HUD, the switch button and the spawns all go by the roster, so it is filled before any of them.
+func _fill_roster() -> void:
+	if not character_roster.is_empty(): return
+	character_roster = [
+		preload("res://scenes/characters/tripo_roster/charcter001.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter002.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter003.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter004.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter005.tscn"),
+		preload("res://scenes/characters/tripo_roster/charcter006.tscn"),
+	]
+
 func _spawn_characters() -> void:
 	story = JSON.parse_string(FileAccess.get_file_as_string(story_path))
-	if character_roster.is_empty():
-		character_roster = [
-			preload("res://scenes/characters/tripo_roster/charcter001.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter002.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter003.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter004.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter005.tscn"),
-			preload("res://scenes/characters/tripo_roster/charcter006.tscn"),
-		]
 	player = Explorer.new()
 	if player_model: player.model_scene = player_model
 	player.use_3d = use_3d_player
 	player.name = "Explorer"
 	add_child(player)
+	player.spell_released.connect(_on_spell_released)
 	player.position = player_spawn_position
 	_spawn_tripo_roster()
 	_sync_weapon_buttons()
@@ -616,8 +630,8 @@ func _setup_hud() -> void:
 	location_text = Label.new()
 	info.add_child(location_text)
 	var help := Label.new()
-	help.text = "WASD / 矢印 : 歩く   Shift : 走る   E : 会話   C / Start : 座る（座ったまま押すと座り方を切替）　X : 片足を伸ばして座る（武器なし）\nJ / X・□ : 横薙ぎ　K / Y・△ : 上段斬り　L : 奥義（片手剣）　G / A 長押し : 盾で防御\n右ドラッグ : 視点   ホイール : 距離   M / LB : 全景\nT : ガーディアン出現／返還
-1–4 : 景観   R : キャラクターに戻る   H : UI\nパッド：左 移動 + RB 走る　右 視点 / 押込 戻す\nA 会話（長押しで防御）　B・○ 切替（会話中は閉じる）　LT/RT 距離\n十字 景観　Back UI　B / V / 左押込：2D・3D切替"
+	help.text = "WASD / 矢印 : 歩く   Shift : 走る   E : 会話   C / Start : 座る（座ったまま押すと座り方を切替）　X : 片足を伸ばして座る（武器なし）\nJ / X・□ : 横薙ぎ　K / Y・△ : 上段斬り　L : 奥義（片手剣）　U / O : 魔法を選ぶ　I : 唱える（杖）　G / A 長押し : 盾で防御\n右ドラッグ : 視点   ホイール : 距離   M / LB : 全景\nT : ガーディアン出現／返還
+1–4 : 景観   R : キャラクターに戻る   H : UI\nパッド：左 移動 + RB 走る　右 視点 / 押込 戻す\nA 会話（長押しで防御）　B・○ 切替（会話中は閉じる）　LT/RT 距離\n十字 景観（杖装備中は ←→ 魔法を選ぶ・↑ 唱える）　Back UI　B / V / 左押込：2D・3D切替"
 	if not character_roster.is_empty():
 		help.text = help.text.replace("2D・3D切替", "操作キャラ切替")
 	help.add_theme_font_size_override("font_size", 16)
@@ -638,6 +652,7 @@ func _setup_hud() -> void:
 	position_text.add_theme_font_size_override("font_size", 18)
 	position_panel.add_child(position_text)
 	_setup_weapon_panel()
+	_setup_spell_panel()
 	dialog_panel = _panel(Vector2.ZERO)
 	dialog_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	dialog_panel.offset_left = 48
@@ -649,6 +664,89 @@ func _setup_hud() -> void:
 	dialog_text.add_theme_font_size_override("font_size", 22)
 	dialog_panel.add_child(dialog_text)
 	dialog_panel.hide()
+
+## The staff's spells in two rows (single spells above, their area versions below), each in its element's color.
+func _setup_spell_panel() -> void:
+	spell_panel = _panel(Vector2.ZERO)
+	spell_panel.name = "SpellPanel"
+	spell_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	spell_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	spell_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	spell_panel.offset_bottom = -20
+	(spell_panel.get_theme_stylebox("panel") as StyleBoxFlat).set_content_margin_all(12)
+	var box := VBoxContainer.new()
+	spell_panel.add_child(box)
+	var label := Label.new()
+	label.text = "魔法　　U / O・十字←→ : 選ぶ　　I・十字↑ : 唱える"
+	label.modulate = Color("ead4a8")
+	label.add_theme_font_size_override("font_size", 15)
+	box.add_child(label)
+	var grid := GridContainer.new()
+	grid.columns = 6
+	box.add_child(grid)
+	spell_buttons.resize(SpellBook.SPELLS.size())
+	for area in [false, true]:
+		for index in SpellBook.SPELLS.size():
+			var spell: Dictionary = SpellBook.SPELLS[index]
+			if (spell.radius > 0) != area: continue
+			var button := Button.new()
+			button.text = "%s %s" % [SpellBook.glyph(spell), spell.name]
+			button.custom_minimum_size = Vector2(168, 34)
+			button.focus_mode = Control.FOCUS_NONE
+			button.add_theme_font_size_override("font_size", 14)
+			button.pressed.connect(_on_spell_pressed.bind(index))
+			grid.add_child(button)
+			spell_buttons[index] = button
+	_choose_spell(0)
+	spell_panel.hide()
+
+func _on_spell_pressed(index: int) -> void:
+	_choose_spell(index)
+	_cast_spell()
+
+## Lights the chosen spell's button.
+func _choose_spell(index: int) -> void:
+	spell_index = posmod(index, SpellBook.SPELLS.size())
+	for i in spell_buttons.size():
+		var color := SpellBook.glow(SpellBook.SPELLS[i])
+		var lit := i == spell_index
+		for state in ["normal", "hover", "pressed"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = Color(color.darkened(0.35), 0.95) if lit else Color(color.darkened(0.8), 0.85 if state == "normal" else 1.0)
+			style.border_color = Color.WHITE if lit else color
+			style.set_border_width_all(2 if lit else 1)
+			style.set_corner_radius_all(4)
+			style.set_content_margin_all(5)
+			spell_buttons[i].add_theme_stylebox_override(state, style)
+
+## Turns the explorer to what the chosen spell will be aimed at and casts it.
+func _cast_spell() -> void:
+	if mode != "explore" or player == null or not player.has_magic() or player.attacking or player.guarding: return
+	var spell: Dictionary = SpellBook.SPELLS[spell_index]
+	var toward := _spell_aim(spell) - player.position
+	toward.y = 0.0
+	if toward.length() > 0.3: player.world_facing = toward.normalized()
+	player.cast(spell.id)
+
+## The spell leaves the staff: its effect flies out and strikes where it lands.
+func _on_spell_released(id: String) -> void:
+	# The SRPG battle aims and works out its own spells.
+	if mode == "srpg": return
+	var spell := SpellBook.find(id)
+	var at := _spell_aim(spell)
+	var reach: float = (spell.radius + 0.5) * SPELL_STEP
+	var fx = MagicFx.cast(self, spell, player.staff_tip(), at, reach, _surface)
+	fx.landed.connect(func() -> void: _spell_landed(spell, at, reach))
+
+## The ground point the explorer's spell goes to: its own feet for healing, straight ahead otherwise.
+func _spell_aim(spell: Dictionary) -> Vector3:
+	if SpellBook.heals(spell): return player.position
+	var at: Vector3 = player.position + player.world_facing.normalized() * SPELL_AHEAD
+	return Vector3(at.x, _surface(at.x, at.z) + 0.05, at.z)
+
+## Maps with something to strike or heal override this.
+func _spell_landed(_spell: Dictionary, _at: Vector3, _reach: float) -> void:
+	pass
 
 ## Equipment buttons under the position panel, styled like FieldWeather's.
 func _setup_weapon_panel() -> void:
@@ -920,6 +1018,7 @@ func _sync_weapon_buttons() -> void:
 			button.pressed.connect(_on_attack_selected.bind(entry[1]))
 			attack_grid.add_child(button)
 		attack_grid.visible = attack_grid.get_child_count() > 0
+	if spell_panel: spell_panel.visible = player.has_method("has_magic") and player.has_magic()
 	if sheathe_row and player.has_method("can_sheathe"):
 		sheathe_row.visible = player.can_sheathe()
 		var sheathed: bool = player.is_sheathed()
@@ -1146,8 +1245,24 @@ func _input(event: InputEvent) -> void:
 			player.set_3d_enabled(use_3d_player)
 		get_viewport().set_input_as_handled()
 
+## Choosing (U / O, D-pad left / right) and casting (I, D-pad up) while the staff is in hand; the D-pad gives up
+## those views of 1-4 meanwhile.
+func _spell_input(event: InputEvent) -> bool:
+	if mode != "explore" or player == null or not player.has_method("has_magic") or not player.has_magic(): return false
+	event = GamepadInput.as_key(event, {JOY_BUTTON_DPAD_LEFT: KEY_U, JOY_BUTTON_DPAD_RIGHT: KEY_O, JOY_BUTTON_DPAD_UP: KEY_I})
+	if not (event is InputEventKey and event.pressed and not event.echo): return false
+	match event.keycode:
+		KEY_U: _choose_spell(spell_index - 1)
+		KEY_O: _choose_spell(spell_index + 1)
+		KEY_I: _cast_spell()
+		_: return false
+	return true
+
 func _unhandled_input(event: InputEvent) -> void:
 	if mode == "battle": return
+	if _spell_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	event = GamepadInput.as_key(event, {JOY_BUTTON_A: KEY_E, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_X: KEY_J, JOY_BUTTON_Y: KEY_K, JOY_BUTTON_LEFT_SHOULDER: KEY_M, JOY_BUTTON_RIGHT_STICK: KEY_R, JOY_BUTTON_BACK: KEY_H, JOY_BUTTON_DPAD_UP: KEY_1, JOY_BUTTON_DPAD_RIGHT: KEY_2, JOY_BUTTON_DPAD_DOWN: KEY_3, JOY_BUTTON_DPAD_LEFT: KEY_4, JOY_BUTTON_START: KEY_C})
 	if event is InputEventKey and event.pressed and not event.echo:
 		if mode == "dialog":

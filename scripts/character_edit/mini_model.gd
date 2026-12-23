@@ -76,6 +76,9 @@ var blink_time := -2.8
 const Reference := preload("res://scripts/character_edit/appearance.gd")
 const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
 var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
+const Expressions := preload("res://scripts/character_edit/mini_expressions.gd")
+## Id in mini_expressions.gd, or "" for the face as it was made. Change it with set_expression().
+var expression := ""
 var gesture := ""
 var gesture_time := 0.
 var mouth := 0
@@ -343,6 +346,7 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	if part == 0:
 		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
 		mat.set_shader_parameter("mouths",preload("res://scripts/character_edit/mini_mouths.svg"))
+		mat.set_shader_parameter("ex_mouths",preload("res://scripts/character_edit/mini_expression_mouths.svg"))
 	item.material_override = mat
 	item.extra_cull_margin = 1.
 	pivot.add_child(item)
@@ -421,6 +425,20 @@ func _change(key: String, value: Variant) -> void:
 	for mat in materials:
 		mat.set_shader_parameter(key,value)
 
+## Lays an expression over the chosen eyes, brows and mouth; "" puts them back. False for an unknown id.
+func set_expression(id: String) -> bool:
+	if id != "" and not Expressions.LIST.has(id): return false
+	expression = id
+	# A gesture may be holding a face of its own.
+	combat._uniform("blink", 0.)
+	combat._uniform("blush", 0.)
+	combat._uniform("sweat", 0.)
+	combat._uniform("mouth_shape", mouth)
+	combat._uniform("brow_type", brow)
+	var look := Expressions.uniforms(id)
+	for key: String in look: combat._uniform(key, look[key])
+	return true
+
 func _process(delta: float) -> void:
 	# The armed rig blends its own poses. Ease the unarmed stride into the idle.
 	var next_pace := float(pace)
@@ -440,7 +458,9 @@ func _process(delta: float) -> void:
 	if gesture != "":
 		gesture_time += delta
 		combat.animate_gesture(gesture, gesture_time)
-		if gesture == "laugh":
+		if expression != "":
+			pass # it takes the place of the gesture's own face
+		elif gesture == "laugh":
 			combat._uniform("blink", smoothstep(.1,.35,gesture_time))
 			combat._uniform("mouth_shape", 10 if sin(gesture_time*16.) > -.4 else 2)
 		elif gesture == "talk":
@@ -455,6 +475,7 @@ func _process(delta: float) -> void:
 func build(data: Dictionary) -> void:
 	var settings: Dictionary = data.settings
 	_build_model(settings)
+	combat.materials = materials
 	sheathed = data.sheathed
 	for key: String in settings:
 		var value: Variant = settings[key]

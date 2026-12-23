@@ -433,6 +433,73 @@ static func add_far_trees(parent: Node3D, asset: String, transforms: Array) -> v
 	if transforms.is_empty(): return
 	_tree_instances(parent, asset, lod_meshes(asset).size() - 1, transforms, "%s_far" % asset, false)
 
+## Far-off woods as low-poly crowns: every seed tree in `groups` (mesh key -> transforms)
+## becomes a FAR_CROWN of its own size and color, one MultiMesh for all broadleaves and one
+## for all conifers, in place of ~1,400 triangles and two draws per kind. Returns the groups
+## that are not seed trees, for the caller to draw as before.
+static func add_far_crowns(parent: Node3D, groups: Dictionary) -> Dictionary:
+	var rest := {}
+	var crowns: Array = [[], []]
+	for key: String in groups:
+		if not _is_seed(key):
+			rest[key] = groups[key]
+			continue
+		var box := lod_meshes(key)[0].get_aabb()
+		var top := box.end.y
+		var fit := Transform3D(Basis.from_scale(Vector3(maxf(box.size.x, 5.5) * 0.52, top, maxf(box.size.z, 5.5) * 0.52)), Vector3(box.get_center().x, 0.0, box.get_center().z))
+		var list: Array = crowns[1 if key in SEED_CONIFERS else 0]
+		for t: Transform3D in groups[key]: list.append(t * fit)
+	for k in 2:
+		if not crowns[k].is_empty(): _instances(parent, _far_crown(k == 1), crowns[k], "Crowns_%d" % k, false)
+	return rest
+
+## A unit crown (radius 1, base 0, top 1): a lumpy dome over a short trunk, about 90
+## triangles, painted like the seed trees' own cores.
+static func _far_crown(conifer: bool) -> ArrayMesh:
+	var key := "far_crown_%s" % conifer
+	if meshes.has(key): return meshes[key][0]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var sides := 8
+	# Height and radius per ring, top to bottom.
+	var rings: Array = [[1.0, 0.0], [0.86, 0.26], [0.62, 0.52], [0.40, 0.74], [0.20, 0.80], [0.17, 0.0]] if conifer else [[1.0, 0.0], [0.95, 0.46], [0.78, 0.90], [0.58, 1.0], [0.40, 0.78], [0.36, 0.0]]
+	var dark := Color(0.13, 0.30, 0.25) if conifer else Color(0.17, 0.36, 0.22)
+	var light := Color(0.29, 0.50, 0.28) if conifer else Color(0.42, 0.60, 0.26)
+	for r in rings.size():
+		for i in sides:
+			var a := (i + 0.5 * (r % 2)) * TAU / sides
+			var lump := 1.0 + 0.17 * sin(i * 2.7 + r * 1.9)
+			var y: float = rings[r][0]
+			var out := Vector3(cos(a), 0, sin(a))
+			st.set_color(Color(dark.lerp(light, smoothstep(0.35, 0.98, y)), 0.0))
+			st.set_uv(Vector2.ZERO)
+			st.set_uv2(Vector2.ZERO)
+			st.set_normal((out * 0.8 + Vector3.UP * (y * 2.0 - 0.9)).normalized())
+			st.add_vertex(out * float(rings[r][1]) * lump + Vector3.UP * y)
+	for r in rings.size() - 1:
+		for i in sides:
+			var a := r * sides + i
+			var b := r * sides + (i + 1) % sides
+			for index in [a, b, a + sides, b, b + sides, a + sides]: st.add_index(index)
+	var base := rings.size() * sides
+	for i in 4:
+		var out := Vector3(cos(i * TAU / 4.0), 0, sin(i * TAU / 4.0))
+		for y: float in [0.45, -0.03]:
+			st.set_color(Color(0.30, 0.22, 0.17, 0.0))
+			st.set_uv(Vector2.ZERO)
+			st.set_uv2(Vector2.ZERO)
+			st.set_normal(out)
+			st.add_vertex(out * 0.10 + Vector3.UP * y)
+	for i in 4:
+		var a := base + i * 2
+		var b := base + (i + 1) % 4 * 2
+		for index in [a, b, a + 1, b, b + 1, a + 1]: st.add_index(index)
+	var mesh := st.commit()
+	mesh.surface_set_material(0, seed_conifer_material if conifer else SEED_MATERIAL)
+	meshes[key] = [mesh] as Array[Mesh]
+	return mesh
+
 ## Instances one bush asset over a cell: LOD0 (with shadow) near, LOD1 / LOD2 beyond, and
 ## nothing past BUSH_LOD2_END.
 static func add_bush_chunk(parent: Node3D, asset: String, transforms: Array) -> void:

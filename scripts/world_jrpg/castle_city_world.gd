@@ -104,6 +104,7 @@ func _ready() -> void:
 	field_weather.sun.directional_shadow_max_distance = Vegetation.SHADOW_REACH
 	# The city is shown under a clear midday sky (the time panel still changes it).
 	field_weather.apply_conditions(1, 0)
+	_fill_roster()
 	_setup_hud()
 	_spawn_characters()
 	_spawn_gate_guards()

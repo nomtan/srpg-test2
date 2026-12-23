@@ -1,0 +1,17 @@
+{
+  "id": "cure",
+  "name": "ケアル",
+  "type": "heal",
+  "targetType": "ALLY",
+  "rangeType": "MAGIC",
+  "element": "LIGHT",
+  "apCost": 6,
+  "power": 25,
+  "accuracyModifier": 0,
+  "minRange": 0,
+  "maxRange": 4,
+  "areaRadius": 0,
+  "requiresLineOfSight": false,
+  "scalingType": "HEALING",
+  "criticalModifier": 0
+}

@@ -78,6 +78,7 @@ static func mesh(kind: String, variant: int) -> ArrayMesh:
 			"broadleaf": built = _broadleaf(variant)
 			"rock": built = _rock(variant)
 			"crag": built = _crag(variant)
+			"cragfar": built = _crag(variant, 14, 8)
 			"grass": built = _grass(variant)
 			"flower": built = _flower(variant)
 		meshes[key] = built
@@ -234,15 +235,13 @@ static func _rock(variant: int) -> ArrayMesh:
 ## Weathered cliff rock, 1 m tall and about 1 m in radius on its base center: a few fused
 ## buttresses, broken back in ledges and cut by clefts, with a rounded, uneven top.
 ## COLOR.r is ambient occlusion, dark at the foot and in the clefts.
-static func _crag(variant: int) -> ArrayMesh:
+static func _crag(variant: int, sides := 36, rows := 18) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8800 + variant * 67
 	var rough := FastNoiseLite.new()
 	rough.seed = 410 + variant * 13
 	rough.frequency = 1.0
 	rough.fractal_octaves = 3
-	var sides := 36
-	var rows := 18
 	var turn := rng.randf() * TAU
 	# The buttresses: direction, reach, height.
 	var parts: Array = []
