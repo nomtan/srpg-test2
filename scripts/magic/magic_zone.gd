@@ -18,21 +18,27 @@ const OPEN := 0.5
 const CLOSE := 0.8
 const BREATH := 1.0
 ## Height of the orb's middle over the ground and its radius.
-const ORB_HEIGHT := 2.75
+const ORB_HEIGHT := 1.4
 const ORB_SIZE := 0.95
 ## The sheet on the ground is this much larger than the domain (BORDER in fx_zone.gdshader).
 const SHEET := 1.0 / 0.88
+## How the light over a domain moves, the same for every element: how fast it climbs and how it turns (turns a second).
+const FLOW := 0.05
+const DRIFT := 0.008
+## How many of the streaks of light running over the dome are drawn (1 is all), and how strongly they show: as faint in every element as it is in the dark's.
+const STREAM_SHARE := 0.5
+const STREAMS := {"fire": 0.62, "ice": 0.31, "thunder": 0.44, "earth": 0.76, "water": 0.58, "wind": 0.6, "light": 0.54, "dark": 1.0, "heal": 0.6}
 ## Per element: its number in the shader, the light standing over it (fx_curtain) and its orb (fx_core).
 const LOOKS := {
-	"fire": {"element": Element.FIRE, "curtain": {"flow": 0.75, "grain": 8.0, "cover": 0.2}, "core": {"vein": Color("2a0602"), "flow": 0.2}},
-	"ice": {"element": Element.ICE, "curtain": {"flow": 0.05, "grain": 11.0, "shards": 0.9, "drift": 0.008}, "core": {"vein": Color("0c3560"), "flow": 0.03, "veins": 0.6}},
-	"thunder": {"element": Element.THUNDER, "curtain": {"flow": 0.9, "grain": 13.0, "shards": 0.6, "flicker": 0.6}, "core": {"vein": Color("0a0838"), "flow": 0.4, "flicker": 0.3}},
-	"earth": {"element": Element.EARTH, "curtain": {"flow": 0.14, "grain": 7.0, "cover": 0.35, "strength": 0.8}, "core": {"vein": Color("241206"), "flow": 0.04, "veins": 1.0}},
-	"water": {"element": Element.WATER, "curtain": {"flow": -0.45, "grain": 9.0, "cover": 0.3}, "core": {"vein": Color("06204e"), "flow": 0.14, "veins": 0.65}},
-	"wind": {"element": Element.WIND, "curtain": {"flow": 0.25, "grain": 5.0, "drift": 0.3, "strength": 0.85}, "core": {"vein": Color("0a4a40"), "flow": 0.5, "veins": 0.6}},
-	"light": {"element": Element.LIGHT, "curtain": {"flow": 0.22, "grain": 12.0}, "core": {"vein": Color("8a5208"), "flow": 0.06, "veins": 0.45}},
-	"dark": {"element": Element.DARK, "curtain": {"flow": 0.4, "grain": 7.0, "cover": 0.95}, "core": {"vein": Color("05000a"), "flow": 0.16, "veins": 1.0, "hollow": 1.0}},
-	"heal": {"element": Element.HEAL, "curtain": {"flow": 0.18, "grain": 8.0}, "core": {"vein": Color("0a4a1e"), "flow": 0.08, "veins": 0.6}},
+	"fire": {"element": Element.FIRE, "curtain": {"grain": 8.0, "cover": 0.2}, "core": {"vein": Color("2a0602"), "flow": 0.2}},
+	"ice": {"element": Element.ICE, "curtain": {"grain": 11.0, "shards": 0.9}, "core": {"vein": Color("0c3560"), "flow": 0.03, "veins": 0.6}},
+	"thunder": {"element": Element.THUNDER, "curtain": {"grain": 13.0, "shards": 0.6}, "core": {"vein": Color("0a0838"), "flow": 0.4, "flicker": 0.3}},
+	"earth": {"element": Element.EARTH, "curtain": {"grain": 7.0, "cover": 0.35, "strength": 0.8}, "core": {"vein": Color("241206"), "flow": 0.04, "veins": 1.0}},
+	"water": {"element": Element.WATER, "curtain": {"grain": 9.0, "cover": 0.3}, "core": {"vein": Color("06204e"), "flow": 0.14, "veins": 0.65}},
+	"wind": {"element": Element.WIND, "curtain": {"grain": 5.0, "strength": 0.85}, "core": {"vein": Color("0a4a40"), "flow": 0.5, "veins": 0.6}},
+	"light": {"element": Element.LIGHT, "curtain": {"grain": 12.0}, "core": {"vein": Color("8a5208"), "flow": 0.06, "veins": 0.45}},
+	"dark": {"element": Element.DARK, "curtain": {"grain": 7.0, "cover": 0.95}, "core": {"vein": Color("05000a"), "flow": 0.16, "veins": 1.0, "hollow": 1.0}},
+	"heal": {"element": Element.HEAL, "curtain": {"grain": 8.0}, "core": {"vein": Color("0a4a1e"), "flow": 0.08, "veins": 0.6}},
 }
 
 ## Turned off for now, both ready to come back by setting them to true (F and R switch them on the magic_fx_stage):
@@ -149,6 +155,7 @@ func _domain() -> void:
 	node.position = _to
 	node.material_override.render_priority = -3
 	var curtain := _look_with(look.curtain)
+	curtain.merge({"flow": FLOW, "drift": DRIFT})
 	curtain.tall = 1.25 * unit
 	node = _stand(_opens, Kit.curtain(_to, _reach, ground), Kit.CURTAIN, curtain)
 	node.position = _to
@@ -160,20 +167,21 @@ func _domain() -> void:
 ## Light shoots up from the middle and comes down all round as a dome.
 func _raise_dome() -> void:
 	var look := _look_with(LOOKS[spell.element].curtain)
-	look.merge({"dome": true, "grain": look.grain + 3.0, "flow": -absf(look.flow) * 0.6 - 0.08, "cover": look.cover * 0.6 if look.has("cover") else 0.1}, true)
+	look.merge({"dome": true, "stream": STREAMS[spell.element], "share": STREAM_SHARE, "grain": look.grain + 3.0, "flow": -FLOW * 0.6 - 0.08, "drift": DRIFT, "cover": look.cover * 0.6 if look.has("cover") else 0.1}, true)
 	var node := _stand(_opens, Kit.dome(), Kit.CURTAIN, look)
 	node.position = _to
 	node.scale = Vector3(_reach, minf(_reach * 0.78, 3.9 * unit), _reach)
 	var lines: Array[Dictionary] = []
 	var top := node.scale.y
-	for index in 14:
-		var out := _spoke(index, 14, 1.0).normalized()
+	var count := roundi(14 * STREAM_SHARE)
+	for index in count:
+		var out := _spoke(index, count, 1.0).normalized()
 		var points := PackedVector3Array()
 		for step in 25:
 			var angle := PI * 0.5 * step / 24.0
 			points.append(_to + out * sin(angle) * _reach + Vector3.UP * cos(angle) * top)
 		lines.append({"points": points, "width": _rng.randf_range(0.04, 0.09) * unit, "delay": _rng.randf_range(0.0, 0.12), "taper": 0.6})
-	_ribbon(_opens + 0.05, 0.95, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": 0.7, "tail": 0.5, "strength": 0.9, "inked": 0.0})
+	_ribbon(_opens + 0.05, 0.95, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": 0.7, "tail": 0.5, "strength": 0.9 * STREAMS[spell.element], "inked": 0.0})
 
 ## The seed of the orb flies from the staff, stops over its place and swells; the domain pours down from it.
 func _set_orb() -> void:

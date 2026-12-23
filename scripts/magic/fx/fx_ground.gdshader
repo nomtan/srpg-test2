@@ -89,18 +89,13 @@ void fragment() {
 		light = (color * ring * 0.8 + hot * lip) * shut * strength;
 		body = clamp(ring * 0.4 + lip * 0.6, 0.0, 1.0) * shut * min(strength, 1.0);
 		if (inked > 0.5) {
-			// A ring of thorns flung outward, wearing thin.
-			float bent = a + 0.018 * sin(r * 9.0 + seed);
-			float thorn = fract(bent * 17.0);
-			float luck = fract(sin((floor(mod(bent * 17.0, 17.0)) + seed) * 12.9898) * 43758.5453);
-			float tip = pow(abs(thorn * 2.0 - 1.0), 0.7);
-			float outer = at * (0.8 + 0.2 * (1.0 - tip) * (0.35 + 0.65 * luck));
-			float inner = at * mix(0.62, 0.84, pow(k, 0.6)) - at * 0.12 * tip * luck * (1.0 - k) + at * 0.06 * n * k;
-			float in_ring = cut(outer - r, 0.0) * cut(r - inner, 0.0) * (1.0 - smoothstep(0.75, 1.0, k));
-			float pale = cut(outer * 0.93 - r, 0.0) * cut(r - mix(inner, outer, 0.45), 0.0) * in_ring;
-			float glow = exp(-abs(r - outer) * 9.0) * pow(1.0 - k, 1.5) * edge;
-			light = mix(color * 0.9, mix(color, hot, 0.75), pale) * in_ring + color * glow * 0.35;
-			body = clamp(in_ring * 0.92 + glow * 0.12, 0.0, 1.0);
+			// The wave that runs through a domain (fx_zone.gdshader): one clean ring, uneven in width, wearing thin as it goes.
+			float run = 1.0 - pow(1.0 - k, 2.0);
+			float q = r / 0.94;
+			float width = 0.05 * (1.0 - run) * (0.5 + 1.1 * textureLod(noise_map, vec2(a * 5.0, run * 0.6 + seed), 1.0).r);
+			float wave = (cut(width - abs(q - run), 0.0) * step(0.001, width) * 0.8 + exp(-abs(q - run) * 16.0) * (1.0 - run) * 0.35) * edge;
+			light = (color * 0.8 + hot * 0.5) * wave * strength;
+			body = clamp(wave * 0.4, 0.0, 1.0);
 		}
 	} else if (kind == SCORCH) {
 		float n = texture(noise_map, np * 1.7).r;

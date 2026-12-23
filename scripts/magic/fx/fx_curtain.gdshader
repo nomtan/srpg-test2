@@ -17,6 +17,8 @@ uniform float grain = 9.0;      // streaks round it (whole numbers close the cir
 uniform float shards = 0.0;     // 1 cuts the light into hard slivers, 0 leaves it soft
 uniform float flicker = 0.0;
 uniform float cover = 0.12;     // how much it hides: smoke and dark more than light
+uniform float stream = 1.0;     // dome: how strongly the light running over it shows, its outline aside
+uniform float share = 1.0;      // dome: how many of its streaks are drawn (0..1), spread evenly round it
 uniform float seed = 0.0;
 uniform float open_time = 0.5;
 uniform float close_time = 0.8;
@@ -52,8 +54,10 @@ void fragment() {
 		float face = abs(dot(normalize(NORMAL), VIEW));
 		float edge = pow(1.0 - face, 2.4);
 		float crown = smoothstep(1.0, 0.7, y);
-		power = (streak * streak * 0.6 * mix(1.0, 0.45, y) + edge * (0.25 + 0.5 * n)) * crown * smoothstep(0.0, 0.05, y) * (0.38 + 1.5 * fresh);
-		white = pow(streak, 5.0) * crown * (0.35 + fresh) + edge * 0.12;
+		// The streaks left out go in turns round the dome, the others keep their width.
+		streak *= share < 1.0 ? smoothstep(-0.35, 0.35, cos(6.2832 * (a * grain + 0.25 * sin(6.2832 * a * 3.0))) - cos(3.1416 * share)) : 1.0;
+		power = (streak * streak * 0.6 * mix(1.0, 0.45, y) * stream + edge * (0.25 + 0.5 * n)) * crown * smoothstep(0.0, 0.05, y) * (0.38 + 1.5 * fresh);
+		white = pow(streak, 5.0) * crown * (0.35 + fresh) * stream + edge * 0.12;
 	} else {
 		float top = 0.3 + 0.75 * wound(vec2(a * grain * 0.5, time * 0.09 + seed)).r;
 		float rise = clamp(1.0 - y / max(top, 0.05), 0.0, 1.0);

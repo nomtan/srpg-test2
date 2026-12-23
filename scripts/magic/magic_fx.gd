@@ -13,7 +13,7 @@ const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
 ## Domains are opened by a script built on this one, so it is loaded when first needed.
 const ZONE_PATH := "res://scripts/magic/magic_zone.gd"
-enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS, LEAF}
+enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS, LEAF, FIRE}
 enum Ground {SIGIL, CRACKS, SHOCK, SCORCH, FROST, RIPPLE, ABYSS, POOL, WHIRL}
 enum Ribbon {BOLT, TENDRIL, THREAD}
 enum Beam {LIGHT, WATER, WIND}
@@ -252,16 +252,21 @@ func _fireball() -> void:
 	_halo(0.0, t, _from, hit, 0.95, Color("ff6a1c"))
 	# The flame streams off the ball: puffs of fire born along its way.
 	var way := hit - _from
-	_sprites(0.0, t + 0.5, Sprite.GAS, 26, func(i: int) -> Dictionary:
-		var k := (i + 0.5) / 26.0
-		return {"at": _from + way * k + _jitter(0.06), "v": way / t * 0.22 + _jitter(0.35), "size": _rng.randf_range(0.34, 0.5), "life": _rng.randf_range(0.26, 0.42), "delay": t * k, "gravity": -1.5, "grow": 1.5, "spin": 1.5, "color": Color(0.26, 0.2, 0.17)},
-		{"sheet": Kit.BLAST, "frames": Vector2(2, 34), "heat": 4.0, "cover": 0.55, "soft": 0.2})
+	if Kit.illustrated:
+		_wisps(0.0, t + 0.5, 9, func(i: int) -> Dictionary:
+			var k := (i + 0.5) / 9.0
+			return {"at": _from + way * k + _jitter(0.06), "v": way / t * 0.25 / unit + _jitter(0.3) / unit, "size": _rng.randf_range(0.3, 0.44), "life": _rng.randf_range(0.26, 0.4), "delay": maxf(t * k - 0.03, 0.0), "gravity": -1.2})
+	else:
+		_sprites(0.0, t + 0.5, Sprite.GAS, 26, func(i: int) -> Dictionary:
+			var k := (i + 0.5) / 26.0
+			return {"at": _from + way * k + _jitter(0.06), "v": way / t * 0.22 + _jitter(0.35), "size": _rng.randf_range(0.34, 0.5), "life": _rng.randf_range(0.26, 0.42), "delay": t * k, "gravity": -1.5, "grow": 1.5, "spin": 1.5, "color": Color(0.26, 0.2, 0.17)},
+			{"sheet": Kit.BLAST, "frames": Vector2(2, 34), "heat": 4.0, "cover": 0.55, "soft": 0.2})
 	_sprites(0.0, t + 0.7, Sprite.SPARK, 34, func(i: int) -> Dictionary:
 		var k := (i + 0.5) / 34.0
 		return {"at": _from + way * k + _jitter(0.12), "v": way / t * 0.3 + _jitter(1.4), "size": 0.022, "life": _rng.randf_range(0.25, 0.6), "delay": t * k, "gravity": 2.0, "stretch": 1.6, "color": Color("ff8a30"), "bright": 1.6})
 	_explode(t, hit, 1.7)
-	_flames(t + 0.05, _to, 7, 0.2, 0.85, 1.05, 1.0)
-	_smoke(t + 0.18, _to + Vector3.UP * 0.5 * unit, 7, 0.7, Color("2a2320"), 0.55, 1.3)
+	_flames(t + (0.2 if Kit.illustrated else 0.05), _to, 7, 0.2, 0.85, 1.05, 1.0)
+	_smoke(t + 0.18, _to + Vector3.UP * 0.5 * unit, 3 if Kit.illustrated else 7, 0.7, Color("2a2320"), 0.55, 1.3)
 	_ground(t, 2.6, Ground.SCORCH, _to, 1.75, {"color": Color("ff5a10"), "hot": Color("ffd080")})
 	_ground(t, 0.5, Ground.SHOCK, _to, 2.7, {"color": Color("ff7a28"), "hot": Color("ffe0a8")})
 	_light_hold = 1.0
@@ -276,15 +281,19 @@ func _fire_area() -> void:
 	_ground(t, 3.0, Ground.SCORCH, _to, _reach * 1.3, {"color": Color("ff5a10"), "hot": Color("ffd080")})
 	_explode(t, _to + Vector3.UP * 0.9 * unit, 2.5)
 	# The pillar in the middle, then fire breaking out round the circle.
-	_sprites(t, 1.35, Sprite.GAS, 5, func(i: int) -> Dictionary:
-		return {"at": _to + _around(0.0, 0.3), "size": _rng.randf_range(2.5, 3.3), "life": 1.0 + i * 0.07, "delay": i * 0.03, "color": Color(0.3, 0.24, 0.2)},
-		{"sheet": Kit.FLAME, "loop_rate": 34.0, "upright": 1.0, "heat": 0.6, "cover": 0.35, "soft": 0.15, "lift": 0.5 * unit})
-	for index in 8:
+	if Kit.illustrated:
+		_fire(t + 0.2, 1.5, 1, func(_i: int) -> Dictionary: return {"at": _to, "size": 2.5, "life": 1.35})
+	else:
+		_sprites(t, 1.35, Sprite.GAS, 5, func(i: int) -> Dictionary:
+			return {"at": _to + _around(0.0, 0.3), "size": _rng.randf_range(2.5, 3.3), "life": 1.0 + i * 0.07, "delay": i * 0.03, "color": Color(0.3, 0.24, 0.2)},
+			{"sheet": Kit.FLAME, "loop_rate": 34.0, "upright": 1.0, "heat": 0.6, "cover": 0.35, "soft": 0.15, "lift": 0.5 * unit})
+	for index in (0 if Kit.illustrated else 8):
 		var at := _to + _spoke(index, 8, _reach * 0.72)
 		_explode(t + 0.07 + index * 0.035, at + Vector3.UP * 0.4 * unit, _rng.randf_range(0.9, 1.25), false)
-	_flames(t + 0.1, _to, 20, _reach * 0.3 / unit, _reach * 0.95 / unit, 1.35, 1.25)
-	_smoke(t + 0.35, _to + Vector3.UP * 1.0 * unit, 14, _reach * 0.7 / unit, Color("241d1a"), 0.9, 1.7)
-	_embers(t, _to, 90, _reach / unit, Color("ff8a30"))
+	if Kit.illustrated: _flames(t + 0.2, _to, 14, _reach * 0.78 / unit, _reach * 0.95 / unit, 1.15, 1.25)
+	else: _flames(t + 0.1, _to, 20, _reach * 0.3 / unit, _reach * 0.95 / unit, 1.35, 1.25)
+	_smoke(t + 0.35, _to + Vector3.UP * 1.0 * unit, 5 if Kit.illustrated else 14, _reach * 0.7 / unit, Color("241d1a"), 0.9, 1.7)
+	_embers(t, _to, 30 if Kit.illustrated else 90, _reach / unit, Color("ff8a30"))
 	_ground(t, 0.6, Ground.SHOCK, _to, _reach * 1.6, {"color": Color("ff7a28"), "hot": Color("ffe0a8"), "strength": 1.2})
 	_light_hold = 1.6
 
@@ -558,7 +567,6 @@ func _holy() -> void:
 	_land_time = 0.55
 	var t := _land_time
 	var gold := Color("ffc653")
-	_ground(0.0, 1.7, Ground.SIGIL, _to, 1.6, {"color": gold, "hot": Color("fffbe8")})
 	# Threads of light wind down onto the target, then the sky opens over it.
 	var lines: Array[Dictionary] = []
 	for thread in 5:
@@ -684,7 +692,6 @@ func _cure_area() -> void:
 ## Soft light wells up round the healed one, threads of it winding upward.
 func _heal_on(at: Vector3, size: float) -> void:
 	var t := _land_time
-	if spell.radius == 0: _ground(0.0, 1.8, Ground.SIGIL, at, 1.35 * size, {"color": _look.glow, "hot": _look.hot})
 	_ground(0.1, 1.7, Ground.POOL, at, 2.1 * size, {"color": _look.glow, "hot": _look.hot})
 	_beam(0.12, 1.55, Beam.LIGHT, at, 0.85 * size, 4.2, {"color": _look.glow, "hot": _look.hot, "strength": 0.6, "falling": 0.0, "open_time": 0.35})
 	var lines: Array[Dictionary] = []
@@ -779,8 +786,10 @@ func _wake(paths: Array[Dictionary], flight: float, size: float) -> void:
 		return one
 	match spell.element:
 		"fire":
-			_sprites(0.0, _land_time + 0.5, Sprite.GAS, total, func(i: int) -> Dictionary: return shed.call(i, 0.04, {"size": _rng.randf_range(0.26, 0.42) * size, "life": _rng.randf_range(0.22, 0.4), "gravity": -1.5, "grow": 1.7, "spin": 1.5, "color": Color(0.26, 0.2, 0.17)}),
-				{"sheet": Kit.BLAST, "frames": Vector2(9, 44), "heat": 5.0, "cover": 0.4, "soft": 0.1})
+			if Kit.illustrated: _wisps(0.0, _land_time + 0.5, total, func(i: int) -> Dictionary: return shed.call(i, 0.04, {"size": _rng.randf_range(0.26, 0.42) * size, "life": _rng.randf_range(0.25, 0.42), "gravity": -1.2}))
+			else:
+				_sprites(0.0, _land_time + 0.5, Sprite.GAS, total, func(i: int) -> Dictionary: return shed.call(i, 0.04, {"size": _rng.randf_range(0.26, 0.42) * size, "life": _rng.randf_range(0.22, 0.4), "gravity": -1.5, "grow": 1.7, "spin": 1.5, "color": Color(0.26, 0.2, 0.17)}),
+					{"sheet": Kit.BLAST, "frames": Vector2(9, 44), "heat": 5.0, "cover": 0.4, "soft": 0.1})
 			_shed_sparks(shed, total, Color("ff8a30"))
 		"ice":
 			_sprites(0.0, _land_time + 0.6, Sprite.GLINT, total, func(i: int) -> Dictionary: return shed.call(i, 0.12, {"size": _rng.randf_range(0.08, 0.2), "life": _rng.randf_range(0.25, 0.55), "gravity": 1.0, "color": Color("a8e0ff"), "bright": 1.4}))
@@ -920,6 +929,9 @@ func _rim_sparks() -> void:
 
 ## A fireball going up: rolling fire turning to smoke, its flash, sparks and pressure.
 func _explode(t: float, at: Vector3, size: float, whole := true) -> void:
+	if Kit.illustrated:
+		_blow_up(t, at, size, whole)
+		return
 	_sprites(t, 1.15, Sprite.GAS, 1, func(_i: int) -> Dictionary:
 		return {"at": at + Vector3.UP * 0.15 * size * unit, "size": size, "life": 1.05, "grow": 1.18, "color": Color(0.3, 0.26, 0.24)},
 		{"sheet": Kit.BLAST, "frames": Vector2(4, 48), "heat": 3.4, "lift": 0.6 * size * unit, "soft": 0.5})
@@ -932,6 +944,37 @@ func _explode(t: float, at: Vector3, size: float, whole := true) -> void:
 	_flare(t, at, size * 1.3, 0.22, Color("ff9a48"), false)
 	_spatter(t, at, int(26 * size), 5.0 * sqrt(size), Color("ff9a3c"))
 	if whole: _embers(t, at - Vector3.UP * 0.6 * unit, int(24 * size), size * 0.7, Color("ff8a30"))
+
+## The drawn one: a single ball of fire that is eaten away, a few sparks and a little smoke.
+func _blow_up(t: float, at: Vector3, size: float, whole: bool) -> void:
+	_wisps(t, 0.7, 1, func(_i: int) -> Dictionary: return {"at": at + Vector3.UP * maxf(size - 1.7, 0.0) * 0.45 * unit, "size": size * 1.1, "life": 0.6}, 0.5 * size)
+	if whole:
+		_smoke(t + 0.3, at + Vector3.UP * 0.35 * size * unit, int(3 * size), 0.35 * size, Color("2a2320"), 0.45, 1.0)
+		_embers(t, at - Vector3.UP * 0.6 * unit, int(9 * size), size * 0.6, Color("ff8a30"))
+	_flare(t, at, size, 0.16, Color("ff9a48"), false)
+	_spatter(t, at, int(9 * size), 4.5 * sqrt(size), Color("ff9a3c"))
+
+## Flames drawn in two tones, standing on the ground.
+## Sprites of one cloud are not sorted by the engine: those behind the middle, at it and before it are drawn in turn.
+func _fire(t: float, life: float, count: int, each: Callable, lift := 0.3) -> void:
+	var camera := get_viewport().get_camera_3d()
+	var toward := ((camera.global_position - _to) * Vector3(1, 0, 1)).normalized() if camera else Vector3.BACK
+	var layers := [[], [], []]
+	for index in count:
+		var one: Dictionary = each.call(index)
+		one.near = (one.at - _to).dot(toward)
+		layers[0 if one.near < -0.35 * unit else 1 if one.near < 0.35 * unit else 2].append(one)
+	for layer in 3:
+		var list: Array = layers[layer]
+		if list.is_empty(): continue
+		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.near < b.near)
+		_sprites(t, life, Sprite.FIRE, list.size(), func(i: int) -> Dictionary: return list[i], {"upright": 1.0, "soft": 0.1, "lift": lift * unit, "heat_low": Color("f2500c"), "heat_mid": Color("ff970a"), "heat_high": Color("fffa92")})
+		_parts.back().node.material_override.render_priority = 2 + layer
+
+## Drawn balls of fire in the air.
+func _wisps(t: float, life: float, count: int, each: Callable, lift := 0.2) -> void:
+	_sprites(t, life, Sprite.FIRE, count, each, {"soft": 0.2, "lift": lift * unit,
+		"heat_low": Color("f2500c"), "heat_mid": Color("ff970a"), "heat_high": Color("fffa92")})
 
 ## Darkness going up the same way, its fire violet over black smoke.
 func _shadow_burst(t: float, at: Vector3, size: float, whole := true) -> void:
@@ -947,6 +990,14 @@ func _shadow_fire(options: Dictionary) -> Dictionary:
 
 ## Fire standing on the ground between `inner` and `outer` (m, times unit).
 func _flames(t: float, at: Vector3, count: int, inner: float, outer: float, size: float, life: float) -> void:
+	if Kit.illustrated:
+		# Fewer than the painted ones, set apart round the circle: every one is to be read by itself.
+		count = maxi(roundi(count * 0.4), 2)
+		_fire(t, life + 0.45, count, func(i: int) -> Dictionary:
+			var foot := at + _spoke(i, count, 1.0).normalized() * _rng.randf_range(maxf(inner, outer * 0.6), outer) * unit
+			foot.y = _height(foot)
+			return {"at": foot, "size": size * _rng.randf_range(0.6, 0.95), "life": life * _rng.randf_range(0.85, 1.15), "delay": _rng.randf_range(0.0, 0.2)})
+		return
 	_sprites(t, life + 0.45, Sprite.GAS, count, func(i: int) -> Dictionary:
 		var foot := at + _around(inner, outer)
 		foot.y = _height(foot)
@@ -1263,12 +1314,12 @@ func _ribbon(t: float, life: float, kind: int, lines: Array[Dictionary], paramet
 ## lengths but `at` are times `unit`.
 func _sprites(t: float, life: float, kind: int, count: int, each: Callable, options := {}) -> void:
 	options.kind = kind
-	# Light keeps the soft cross and burst it flashes with, and the dark its soft glow.
-	if spell.element == "light" and kind in [Sprite.GLOW, Sprite.RAYS, Sprite.GLINT] or spell.element == "dark" and kind == Sprite.GLOW: options.inked = 0.0
+	# Light keeps the soft cross and burst it flashes with, the dark and fire their soft glow.
+	if spell.element == "light" and kind in [Sprite.GLOW, Sprite.RAYS, Sprite.GLINT] or spell.element in ["dark", "fire"] and kind == Sprite.GLOW: options.inked = 0.0
 	if options.has("soft"): options.soft *= unit
 	else: options.soft = 0.25 * unit
 	var node := _part(t, life, _cloud_of(Kit.quad(), count, each), Kit.SPRITE, options)
-	node.material_override.render_priority = 2 if kind == Sprite.RAYS or kind == Sprite.GLINT or kind == Sprite.GLOW else 1
+	node.material_override.render_priority = 2 if kind == Sprite.FIRE or kind == Sprite.RAYS or kind == Sprite.GLINT or kind == Sprite.GLOW else 1
 
 func _cloud_of(mesh: Mesh, count: int, each: Callable) -> MultiMesh:
 	var cloud := MultiMesh.new()

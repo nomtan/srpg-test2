@@ -13,6 +13,7 @@ const int SPLASH = 4;  // water flipbook
 const int DROP = 5;    // bead of water
 const int RAYS = 6;    // fine needles of light out of one point
 const int LEAF = 7;    // torn leaf, tumbling
+const int FIRE = 8;    // drawn fire: a flame on the ground (`upright` 1) or a ball in the air
 
 uniform int kind = 0;
 uniform sampler2D depth_map : hint_depth_texture, repeat_disable, filter_nearest;
@@ -67,7 +68,7 @@ void vertex() {
 			vec3 up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 			// Seen from above a standing sheet would shrink: it leans back to keep most of its height.
 			up = normalize(mix(up, vec3(0.0, 1.0, 0.0), 0.45));
-			off = vec3(1.0, 0.0, 0.0) * corner.x * size * (spark_seed > 0.5 ? 1.0 : -1.0) + up * (corner.y + 0.74) * size;
+			off = vec3(1.0, 0.0, 0.0) * corner.x * size * (spark_seed > 0.5 ? 1.0 : -1.0) + up * (corner.y + (kind == FIRE ? 0.8 : 0.74)) * size;
 		} else {
 			float a = forces.z * age + (abs(forces.z) > 0.0001 ? spark_seed * 6.283 : 0.0);
 			off = vec3(corner.x * cos(a) - corner.y * sin(a), corner.x * sin(a) + corner.y * cos(a), 0.0) * size;
@@ -80,7 +81,8 @@ void vertex() {
 
 vec4 cell(float index, vec2 uv) {
 	index = floor(index);
-	return texture(sheet, (vec2(mod(index, cells.x), floor(index / cells.x)) + uv) / cells);
+	// By the slope inside the picture: where neighboring pixels fall to different pictures the sheet's own would be far off.
+	return textureGrad(sheet, (vec2(mod(index, cells.x), floor(index / cells.x)) + uv) / cells, dFdx(uv) / cells, dFdy(uv) / cells);
 }
 
 // Light gathered into a few tones, their borders soft enough to keep the cloud's folds.
@@ -89,13 +91,81 @@ float stepped(float x, float steps) {
 	return (floor(at_step) + smoothstep(0.3, 0.7, fract(at_step))) / steps;
 }
 
+float luck(float n) { return fract(sin(n * 78.233 + spark_seed * 311.7) * 43758.5453); }
+// Drawn on sixteens: every picture is held a moment, as in an animation on paper.
+float held() { return floor(time * 16.0) / 16.0; }
+float melt(float a, float b, float soft_by) {
+	float h = clamp(0.5 + 0.5 * (a - b) / soft_by, 0.0, 1.0);
+	return mix(b, a, h) + soft_by * h * (1.0 - h);
+}
+
+// How deep inside a standing flame a point lies (below 0: outside). A round body drawn out upward, bitten by bubbles of air
+// that climb along its sides and widen, until its top is only crescents and scraps.
+float flame(vec2 q) {
+	float t = held() + spark_seed * 9.0;
+	float grown = 1.0 - pow(1.0 - clamp(k / 0.16, 0.0, 1.0), 2.0);
+	float dying = smoothstep(0.55, 1.0, k);
+	q.y = (q.y + 0.82) / mix(0.35, 1.0, grown) - 0.82 - 0.25 * dying;
+	q.x /= mix(0.6, 1.0, grown);
+	float sway = sin(t * 5.3) * 0.09;
+	float f = 0.45 - length(q - vec2(0.0, -0.37));
+	f = melt(f, 0.33 - length(q - vec2(sway * 0.6, 0.06)), 0.12);
+	f = melt(f, 0.2 - length(q - vec2(sway * 1.3, 0.42)), 0.12);
+	f = melt(f, 0.08 - length(q - vec2(sway * 2.0, 0.7)), 0.12);
+	for (int i = 0; i < 6; i++) {
+		float n = float(i);
+		float way = t * 0.95 + n / 6.0;
+		float turn = floor(way) * 6.0 + n;
+		float up = fract(way);
+		float side = mod(n, 2.0) < 0.5 ? -1.0 : 1.0;
+		vec2 at = vec2(side * mix(0.5, 0.12, up) + (luck(turn) - 0.5) * 0.24, mix(-0.62, 0.95, up));
+		f = min(f, length(q - at) - mix(0.03, 0.3 + 0.08 * luck(turn + 40.0), pow(up, 0.75)));
+	}
+	return f - 0.42 * dying * dying;
+}
+
+// A ball of fire going off: a lump of a few swellings, round and full at first, then bitten away from outside to scraps that rise.
+float fireball(vec2 q) {
+	float now = floor(k * 13.0) / 13.0;
+	float wide = 1.0 - pow(1.0 - clamp(now * 2.4 + 0.3, 0.0, 1.0), 3.0);
+	q.y -= 0.22 * now * now;
+	q /= wide;
+	float f = 0.56 - length(q);
+	for (int i = 0; i < 6; i++) {
+		float n = float(i);
+		float a = 6.2832 * (n + 0.7 * luck(n)) / 6.0;
+		f = melt(f, 0.24 + 0.1 * luck(n + 3.0) - length(q - vec2(cos(a), sin(a)) * (0.4 + 0.12 * luck(n + 6.0))), 0.16);
+	}
+	for (int i = 0; i < 6; i++) {
+		float n = float(i);
+		float a = 6.2832 * (n + 0.35 + 0.6 * luck(n + 12.0)) / 6.0;
+		float open = clamp((now - 0.08 - 0.2 * luck(n + 9.0)) / 0.72, 0.0, 1.0);
+		vec2 at = vec2(cos(a), sin(a)) * mix(1.02, 0.4, open);
+		f = min(f, length(q - at) - mix(0.12, 0.46 + 0.12 * luck(n + 30.0), open));
+	}
+	return (f - 0.1 * now * now) * wide;
+}
+
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float r = length(p);
 	float fade = soft > 0.0 ? soften(depth_map, SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX.z, soft) : 1.0;
 	vec3 light = vec3(0.0);
 	float body = 0.0;
-	if (kind == GLOW) {
+	if (kind == FIRE) {
+		vec2 q = vec2(p.x, -p.y);
+		float f = upright > 0.5 ? flame(q) : fireball(q);
+		// Two tones: a pale heart, which is the same shape drawn further in, and an orange rim; the higher the redder.
+		float high = upright > 0.5 ? clamp(q.y * 0.6 + 0.4, 0.0, 1.0) : k;
+		float rim = upright > 0.5 ? 0.075 + 0.07 * high : 0.075 + 0.16 * k;
+		float shape = cut(f, 0.0);
+		vec3 edge_tone = mix(heat_mid, heat_low, smoothstep(0.35, 1.0, high));
+		vec3 fire = mix(edge_tone, mix(heat_mid, heat_high, 0.55), smoothstep(0.35, 1.0, f / rim) * 0.75);
+		fire = mix(fire, heat_high, cut(f, rim));
+		float air = exp(min(f, 0.0) * mix(14.0, 34.0, k)) * (1.0 - shape) * smoothstep(1.0, 0.85, max(abs(q.x), abs(q.y)));
+		light = laid(fire, shape * fade) + edge_tone * air * 0.42 * fade * smoothstep(1.0, 0.8, k);
+		body = max(shape, air * 0.12);
+	} else if (kind == GLOW) {
 		float g = max(1.0 - r, 0.0);
 		float open = smoothstep(0.0, 0.08, k) * (1.0 - k) * (1.0 - k);
 		g = g * g * (3.0 - 2.0 * g);
@@ -237,6 +307,6 @@ void fragment() {
 			body = clamp(ray, 0.0, 1.0) * 0.75 * sqrt(shut);
 		}
 	}
-	ALBEDO = kind == GAS || kind == SPLASH || kind == DROP || kind == LEAF ? light : shine(light * fade * tint.a);
+	ALBEDO = kind == FIRE || kind == GAS || kind == SPLASH || kind == DROP || kind == LEAF ? light : shine(light * fade * tint.a);
 	ALPHA = clamp(body * fade, 0.0, 1.0);
 }
