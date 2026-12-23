@@ -22,6 +22,8 @@ const SIT_SWITCH_BLEND := 0.6
 signal attack_impact(clip: String)
 ## The staff's or bow's clip reached the moment its spell (a SpellBook id) leaves it. attack_impact stays silent for spells.
 signal spell_released(id: String)
+## The model changed to one that cannot sit a horse: the rider is off it, still standing in its place.
+signal unseated
 @export var model_scene: PackedScene = MODEL
 ## The starting model is a roster scene (faces +Z, carries a name label); set before entering the tree.
 var start_in_roster_layout := false
@@ -56,6 +58,19 @@ var can_sit := false
 var posture := ""
 # Which GroundSit pose ("knees" or "stretch") the current sit uses.
 var sit_pose := "knees"
+const Horse := preload("res://scripts/character_edit/preview_horse.gd")
+## Speeds from which the horse trots and gallops.
+const TROT_SPEED := 7.0
+const GALLOP_SPEED := 14.0
+## How quickly the horse comes round to a new heading, and leans into a slope.
+const HORSE_TURN := 9.0
+## The horse being ridden, null on foot.
+var horse: Horse
+## Ground height under (x, z), for the horse to follow the slope.
+var ground_height := Callable()
+# What the weapon panel shows while riding, when the weapon itself is put away.
+var _carried := "none"
+var _carried_sheathed := false
 var _impact_clip := ""
 var _impact_time := -1.0
 
@@ -148,6 +163,71 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	set_3d_enabled(use_3d)
 	if phase >= 0.0 and animation_player and animation_player.current_animation in [walk_clip, run_clip]:
 		animation_player.seek(phase * animation_player.current_animation_length, true)
+	if horse:
+		if can_ride(): _take_saddle()
+		else:
+			horse = null
+			unseated.emit()
+
+## Only the mini body has a riding pose.
+func can_ride() -> bool:
+	return mini != null and use_3d
+
+func is_riding() -> bool:
+	return horse != null
+
+## Gets on a horse standing nearby: the actor moves to its place. False while busy or unable to ride.
+func mount(target: Horse) -> bool:
+	if horse or not can_ride() or attacking or guarding or posture != "": return false
+	var from := global_position
+	var ahead := target.global_basis.z
+	horse = target
+	walking = false
+	running = false
+	global_position = target.global_position
+	world_facing = Vector3(ahead.x, 0, ahead.z).normalized()
+	_take_saddle()
+	model.model.hop(from)
+	return true
+
+## Gets off onto the ground at `to` (global), leaving the horse where it stands.
+func dismount(to: Vector3) -> void:
+	if not horse: return
+	var rider: Node3D = model.model
+	var from: Vector3 = rider.pivot.global_position
+	horse = null
+	rider.dismount()
+	sword_combat = model.equipment
+	walking = false
+	running = false
+	model.rotation = Vector3.ZERO
+	global_position = to
+	_update_model()
+	rider.hop(from)
+
+func _take_saddle() -> void:
+	_carried = "none"
+	_carried_sheathed = false
+	if sword_combat:
+		_carried = sword_combat.loadout
+		_carried_sheathed = sword_combat.stowed
+	# No weapon in hand: attacks, guard and spells all stay off.
+	sword_combat = null
+	model.model.mount(horse)
+	model.rotation = Vector3(0, -atan2(world_facing.z, world_facing.x), _slope())
+
+## Pitch of the ground along the heading, for the model that faces +X.
+func _slope() -> float:
+	if not ground_height.is_valid(): return 0.0
+	return Horse.slope(ground_height, global_position, world_facing)
+
+func _update_riding() -> void:
+	var weight := 1.0 - exp(-HORSE_TURN * get_process_delta_time())
+	model.rotation.y = lerp_angle(model.rotation.y, -atan2(world_facing.z, world_facing.x), weight)
+	model.rotation.z = lerpf(model.rotation.z, _slope(), weight)
+	var clip := "idle"
+	if walking: clip = "gallop" if locomotion_speed > GALLOP_SPEED else "run" if locomotion_speed > TROT_SPEED else "walk"
+	model.play_animation(clip)
 
 ## Re-equips the current model with a SwordCombat loadout, or "none" for bare hands.
 func set_weapon(loadout: String) -> void:
@@ -180,6 +260,7 @@ func attack_list() -> Array:
 
 ## True while the weapon is worn sheathed on the back.
 func is_sheathed() -> bool:
+	if horse: return _carried_sheathed
 	return sword_combat != null and sword_combat.stowed
 
 ## Rebuilds the current character on another Body (a CharacterDefinition body_id).
@@ -204,6 +285,7 @@ func current_face() -> String:
 
 ## The equipment the current model carries ("none" when unarmed).
 func current_weapon() -> String:
+	if horse: return _carried
 	return sword_combat.loadout if sword_combat else "none"
 
 func _add_run_cycle() -> void:
@@ -255,6 +337,9 @@ func _check_impact() -> void:
 func _update_model() -> void:
 	if not model: return
 	if attacking or guarding or posture != "": return
+	if horse:
+		_update_riding()
+		return
 	# The source character faces +X; turn its visual without rotating gameplay axes.
 	if not world_facing.is_zero_approx():
 		model.rotation.y = -atan2(world_facing.z, world_facing.x)
@@ -415,7 +500,7 @@ func set_guard(enabled: bool) -> void:
 ## Sits down in pose (a GroundSit.POSES key), or stands back up when seated in any pose. A toggle
 ## mid-way reverses from the same pose.
 func toggle_sit(pose := "knees") -> bool:
-	if not can_sit or not use_3d or attacking or guarding: return false
+	if horse or not can_sit or not use_3d or attacking or guarding: return false
 	var sitting := posture in ["", "up"]
 	# Reversing a stand-up keeps the pose it is rising from.
 	if posture == "": sit_pose = pose

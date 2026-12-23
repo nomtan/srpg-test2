@@ -56,6 +56,12 @@ const ARMPIT_RINGS: Array[Vector4] = [
 	Vector4(.050,.490,.062,.038), Vector4(.080,.490,.076,.046), Vector4(.094,.492,.068,.040),
 	Vector4(.112,.500,.048,.034), Vector4(.135,.494,.042,.030), Vector4(.160,.472,.040,.030), Vector4(.185,.456,.036,.030),
 ]
+const Horse := preload("res://scripts/character_edit/preview_horse.gd")
+## How far behind the middle of the rider the horse stands.
+const HORSE_BACK := 0.04
+## Seconds and height of the hop into the saddle and back down.
+const HOP_SECONDS := 0.42
+const HOP_HEIGHT := 0.22
 var pivot := Node3D.new()
 var models: Array[MeshInstance3D] = []
 var hairstyles: Array[MeshInstance3D] = []
@@ -97,6 +103,12 @@ const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 8
 	"two_tone": 2, "outfit": 7, "cloak": 2}
 
 var sheathed := false
+var weapon := 0
+## The horse under the character while mounted; it may stand anywhere in the tree and is carried along.
+var horse: Horse
+var mounted := false
+var hop_from := Vector3.ZERO
+var hop_time := HOP_SECONDS
 
 # Exported games have imported scenes. Raw GLB also works before the editor imports new parts.
 func _part_scene(path: String) -> Node:
@@ -367,7 +379,8 @@ func _change(key: String, value: Variant) -> void:
 		"brow_type":
 			brow = value
 		"weapon":
-			var id: String = Reference.WARDROBE.weapon.keys()[int(value)]
+			weapon = int(value)
+			var id: String = Reference.WARDROBE.weapon.keys()[weapon]
 			combat.materials = materials
 			combat.equip("stowed_" + id if sheathed and id != "" else id)
 			return
@@ -477,6 +490,61 @@ func _process(delta: float) -> void:
 			for key: String in face: combat._uniform(key, face[key])
 	elif combat.kind != "":
 		combat.animate(delta,phase,pace)
+	if mounted: _ride(delta)
+	elif hop_time < HOP_SECONDS:
+		pivot.position = _hop(Vector3.ZERO, delta)
+
+
+## Sits on the horse with both hands on the reins, the weapon put away.
+func mount(on: Horse) -> void:
+	horse = on
+	mounted = true
+	combat.equip("")
+	for flag in ["rigged", "grip_right", "grip_left"]:
+		combat._uniform(flag, true)
+
+
+## Back on the ground with the weapon it had.
+func dismount() -> void:
+	horse = null
+	mounted = false
+	pivot.position = Vector3.ZERO
+	_change("weapon", weapon)
+
+
+## Eases the body in from a global point: into the saddle or down from it.
+func hop(from: Vector3) -> void:
+	hop_from = to_local(from)
+	hop_time = 0.0
+
+
+func _hop(goal: Vector3, delta: float) -> Vector3:
+	hop_time = minf(hop_time + delta, HOP_SECONDS)
+	var t := hop_time / HOP_SECONDS
+	return hop_from.lerp(goal, smoothstep(0.0, 1.0, t)) + Vector3.UP * HOP_HEIGHT * sin(PI * t)
+
+
+func _ride(delta: float) -> void:
+	horse.advance(pace, delta)
+	var seat := Vector3(0, Horse.SIZE * (Horse.SEAT + horse.bounce) - combat.HIP.y * leg_ratio, 0)
+	var hopping := hop_time < HOP_SECONDS
+	pivot.position = _hop(seat, delta) if hopping else seat
+	horse.global_transform = global_transform * Transform3D(pivot.basis, pivot.basis * Vector3(0, 0, -HORSE_BACK))
+	var pose := combat._body({"pitch": 9.0 if pace == 3 else 5.0 if pace == 2 else 0.0})
+	for side: String in ["R", "L"]:
+		var x := combat._s(side)
+		var hip := combat._hip_rest(side)
+		pose["foot_" + side] = hip + Vector3(x*0.139, -0.182*leg_ratio, 0.012)
+		pose["knee_" + side] = Vector3(x*0.62, 0, 1)
+		pose["turn_" + side] = x*0.22
+		var grip := combat._shoulder(pose, side) + Vector3(-x*0.022, -0.103, 0.203)*combat.reach
+		combat._hold(pose, side, grip, Vector3.UP, Vector3(x*0.55,-1,0))
+	combat._apply(pose)
+	if hopping:
+		horse.drape()
+		return
+	for side: String in ["R", "L"]:
+		horse.rein(combat._s(side), horse.to_local(combat.hands[side].global_position))
 
 
 func build(data: Dictionary) -> void:

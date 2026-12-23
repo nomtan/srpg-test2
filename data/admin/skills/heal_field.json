@@ -1,0 +1,17 @@
+{
+  "id": "heal_field",
+  "name": "癒しの陣",
+  "type": "heal",
+  "targetType": "ALLY",
+  "rangeType": "MAGIC",
+  "element": "LIGHT",
+  "apCost": 14,
+  "power": 18,
+  "accuracyModifier": 0,
+  "minRange": 0,
+  "maxRange": 0,
+  "areaRadius": 2,
+  "requiresLineOfSight": false,
+  "scalingType": "HEALING",
+  "criticalModifier": 0
+}

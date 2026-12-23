@@ -15,7 +15,7 @@ func open(unit: BattleUnit, skills: Array[SkillData]) -> void:
 	var holder: Container = list
 	if skills.size() > 7:
 		holder = GridContainer.new()
-		(holder as GridContainer).columns = 3 if skills.size() > 20 else 2
+		(holder as GridContainer).columns = 4 if skills.size() > 30 else 3 if skills.size() > 20 else 2
 		list.add_child(holder)
 	for skill in skills:
 		var button := Button.new()

@@ -44,6 +44,7 @@ const Actor = preload("res://scripts/world_jrpg/pixel_actor.gd")
 const Explorer = preload("res://scripts/world_jrpg/explorer_actor.gd")
 const SpellBook = preload("res://scripts/magic/spell_book.gd")
 const MagicFx = preload("res://scripts/magic/magic_fx.gd")
+const MagicZone = preload("res://scripts/magic/magic_zone.gd")
 const SwordCombat = preload("res://scripts/world_jrpg/sword_combat.gd")
 const WALK_SPEED := 3.8
 const RUN_SPEED := 16.0
@@ -77,6 +78,9 @@ var spell_index := 0
 ## Meters per grid step of a spell's reach out in the field, and how far ahead one lands with nothing to aim at.
 const SPELL_STEP := 2.0
 const SPELL_AHEAD := 6.0
+## The domains standing in the field, oldest first, and how many of a kind there may be: the oldest closes for another.
+var zones: Array[Node3D] = []
+const ZONE_LIMIT := {"self": 1, "placed": 3}
 ## Body panel choices: CharacterDefinition body IDs (assets/characters/modular/body).
 const BODIES := ["body001", "body002", "body003", "body004", "body005", "body006", "body007", "body008", "body009", "body010", "body011", "body012", "body013", "body014"]
 var body_buttons: Dictionary = {}
@@ -668,7 +672,7 @@ func _setup_hud() -> void:
 	dialog_panel.add_child(dialog_text)
 	dialog_panel.hide()
 
-## The staff's spells in two rows (single spells above, their area versions below), each in its element's color.
+## The staff's spells in four rows (single, area, 陣, 宝珠), a column for each element in its color.
 func _setup_spell_panel() -> void:
 	spell_panel = _panel(Vector2.ZERO)
 	spell_panel.name = "SpellPanel"
@@ -701,7 +705,7 @@ func _sync_spell_panel() -> void:
 	spell_buttons.clear()
 	spell_buttons.resize(spells.size())
 	spell_label.text = "%s　　U / O・十字←→ : 選ぶ　　I・十字↑ : %s" % (["マジックアロー", "射る"] if SpellBook.is_arrow(spells[0]) else ["魔法", "唱える"])
-	# One row of single spells over one of area spells; one row for each size of volley.
+	# A row each for single spells, area spells and both domains; one row for each size of volley.
 	var rows := SpellBook.columns(spells)
 	spell_grid.columns = spells.size() / rows
 	for row in rows:
@@ -754,14 +758,36 @@ func _on_spell_released(id: String) -> void:
 	var spell := SpellBook.find(id)
 	var at := _spell_aim(spell)
 	var reach: float = (spell.radius + 0.5) * SPELL_STEP
+	if SpellBook.is_zone(spell):
+		_open_zone(spell, at, reach)
+		return
 	var fx = MagicFx.cast(self, spell, player.magic_tip(), at, reach, _surface, 1.0, _spell_marks(spell, at, reach))
 	fx.landed.connect(func() -> void: _spell_landed(spell, at, reach))
 
-## The ground point the explorer's spell goes to: its own feet for healing, straight ahead otherwise.
+## A domain stands where it was opened, striking (or healing) as it opens and with each of its waves.
+func _open_zone(spell: Dictionary, at: Vector3, reach: float) -> void:
+	zones = zones.filter(func(zone) -> bool: return is_instance_valid(zone) and not zone.is_closing())
+	var alike := zones.filter(func(zone: Node3D) -> bool: return zone.spell.zone == spell.zone)
+	if alike.size() >= ZONE_LIMIT[spell.zone]: alike[0].dismiss()
+	var fx = MagicZone.deploy(self, spell, player.magic_tip(), at, reach, _surface)
+	fx.landed.connect(func() -> void: _spell_landed(spell, at, reach))
+	fx.pulsed.connect(func() -> void: _spell_landed(spell, at, reach))
+	zones.append(fx)
+
+func _close_zones() -> void:
+	for zone in zones:
+		if is_instance_valid(zone): zone.dismiss()
+	zones.clear()
+
+## The ground point the explorer's spell goes to: its own feet for healing and the domain round it, straight ahead otherwise.
 func _spell_aim(spell: Dictionary) -> Vector3:
-	if SpellBook.heals(spell): return player.position
+	if _on_caster(spell): return player.position
 	var at: Vector3 = player.position + player.world_facing.normalized() * SPELL_AHEAD
 	return Vector3(at.x, _surface(at.x, at.z) + 0.05, at.z)
+
+## Whether a spell opens at the caster's own feet. An orb of healing is set down ahead like any other.
+func _on_caster(spell: Dictionary) -> bool:
+	return SpellBook.is_centered(spell) or (SpellBook.heals(spell) and not SpellBook.is_zone(spell))
 
 ## The ground points a volley's arrows are shared out among, nearest first; none scatters them round `at`.
 func _spell_marks(_spell: Dictionary, _at: Vector3, _reach: float) -> PackedVector3Array:
@@ -1145,8 +1171,9 @@ func _process(delta: float) -> void:
 			_focus_player()
 		player.running = Input.is_physical_key_pressed(KEY_SHIFT) or GamepadInput.held(JOY_BUTTON_RIGHT_SHOULDER)
 		# Starting and stopping stay immediate; only the walk/sprint change ramps.
-		var target_speed := RUN_SPEED if player.running else WALK_SPEED
-		move_speed = move_toward(maxf(move_speed, WALK_SPEED), target_speed, (RUN_ACCELERATION if move_speed < target_speed else RUN_DECELERATION) * delta)
+		var speeds := _travel_speeds()
+		var target_speed := speeds.y if player.running else speeds.x
+		move_speed = move_toward(maxf(move_speed, speeds.x), target_speed, (RUN_ACCELERATION if move_speed < target_speed else RUN_DECELERATION) * delta)
 		var velocity := (Vector3(cos(yaw), 0, -sin(yaw)) * motion.x + Vector3(sin(yaw), 0, cos(yaw)) * motion.y) * move_speed
 		player.world_facing = velocity.normalized()
 		var start_position: Vector3 = player.position
@@ -1176,6 +1203,10 @@ func _process(delta: float) -> void:
 		encounter_rearm = false
 	if not cleared and not encounter_rearm and player.position.distance_to(encounter_position) < float(story.encounter.radius):
 		_show_dialog(story.encounter.title, story.encounter.lines, _start_battle)
+
+## Walking and running speed.
+func _travel_speeds() -> Vector2:
+	return Vector2(WALK_SPEED, RUN_SPEED)
 
 func _update_follow_focus(delta: float) -> void:
 	# Horizontal lag varies with frame time and makes a fast runner rock

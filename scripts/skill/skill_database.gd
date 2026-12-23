@@ -24,7 +24,7 @@ func _spell_skill(spell: Dictionary) -> SkillData:
 	var heals := SpellBook.heals(spell)
 	var skill := SkillData.create(spell.id, spell.name, SkillData.SkillType.HEAL if heals else SkillData.SkillType.ATTACK,
 		SkillData.TargetType.ALLY if heals else SkillData.TargetType.ENEMY, SkillData.RangeType.MAGIC, SPELL_ELEMENTS[spell.element],
-		spell.ap, spell.skill_power, 0, 0 if heals else 1, spell.range, spell.radius, false)
+		spell.ap, spell.skill_power, 0, 0 if heals or SpellBook.is_centered(spell) else 1, spell.range, spell.radius, false)
 	skill.scaling_type = SkillData.ScalingType.HEALING if heals else SkillData.ScalingType.MAGICAL
 	return skill
 

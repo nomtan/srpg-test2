@@ -11,6 +11,8 @@ signal landed
 
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
+## Domains are opened by a script built on this one, so it is loaded when first needed.
+const ZONE_PATH := "res://scripts/magic/magic_zone.gd"
 enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS, LEAF}
 enum Ground {SIGIL, CRACKS, SHOCK, SCORCH, FROST, RIPPLE, ABYSS, POOL, WHIRL}
 enum Ribbon {BOLT, TENDRIL, THREAD}
@@ -79,7 +81,11 @@ var _rng := RandomNumberGenerator.new()
 
 ## Lets `cast_spell` loose from `from` (the staff's tip) at the ground point `to`; `reach` is how far around it
 ## an area spell strikes (m). A volley's arrows are shared out among `marks`, or scattered in reach without any.
+## A domain opens for its first blow alone; magic_zone.gd's deploy() lets it stand longer.
 static func cast(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector3, reach: float, ground_height := Callable(), size := 1.0, marks := PackedVector3Array()) -> Node3D:
+	if SpellBook.is_zone(cast_spell):
+		var zone := load(ZONE_PATH)
+		return zone.deploy(parent, cast_spell, from, to, reach, ground_height, size, zone.BRIEF)
 	var fx = _make(parent, cast_spell, from, to, reach, ground_height, size)
 	fx._marks = marks
 	fx._schedule_spell()
@@ -96,7 +102,9 @@ static func charge(parent: Node, cast_spell: Dictionary, at: Vector3, seconds: f
 	return fx
 
 static func _make(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector3, reach: float, ground_height: Callable, size: float) -> Node3D:
-	var fx = new()
+	return _prepare(new(), parent, cast_spell, from, to, reach, ground_height, size)
+
+static func _prepare(fx: Node3D, parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector3, reach: float, ground_height: Callable, size: float) -> Node3D:
 	fx.name = "MagicFx"
 	fx.spell = cast_spell
 	fx.ground = ground_height

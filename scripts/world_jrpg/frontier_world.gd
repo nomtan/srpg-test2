@@ -104,6 +104,20 @@ const F_SHOTS := {
 const WAYSTONES := [["見晴らしの丘", Vector2(150, 300)], ["灰風の大草原", Vector2(214, 838)], ["常夜の樹海", Vector2(640, 866)],
 	["砂葬都市ザハル", Vector2(1255, 584)], ["奈落の墓廊", Vector2(664, 1330)], ["冥蝕の荒野", Vector2(1216, 1326)]]
 
+## The horse waits beside the start: E / A gets on and off, F calls it over. Only mini characters ride.
+const Horse = preload("res://scripts/character_edit/preview_horse.gd")
+const HORSE_SCALE := Explorer.SavedCharacter.FIELD_SCALE
+const HORSE_SPEEDS := Vector2(6.0, 22.0)
+const HORSE_REACH := 2.6
+const HORSE_GIRTH := 0.9
+## From the horse's middle to its nose, kept out of walls and trunks.
+const HORSE_NOSE := 1.0
+const RIDER_RAISE := 0.8
+const NO_RIDER := "この体型のキャラクターは馬に乗れません（V で切替）"
+var horse: Horse
+# Camera offset easing out after the explorer steps to or from the saddle.
+var focus_shift := Vector3.ZERO
+
 var structures: Structures
 var mood: Mood
 var quality: Quality
@@ -139,6 +153,7 @@ func _ready() -> void:
 	quality.name = "Quality"
 	add_child(quality)
 	quality.setup(self, graphics_preset)
+	_add_horse()
 
 # --- Landforms ----------------------------------------------------------------
 
@@ -435,6 +450,7 @@ func _process(delta: float) -> void:
 	var eye := Vector2(camera.position.x, camera.position.z)
 	structures.update(eye, Vector2(player.position.x, player.position.z), delta)
 	mood.update(self, delta)
+	if horse: _update_horse()
 
 ## Inside the catacomb's walls.
 func in_catacomb(p: Vector2) -> bool:
@@ -471,13 +487,137 @@ func _region() -> String:
 
 ## Puts the explorer at a spot with everything around it loaded.
 func travel_to(at: Vector2) -> void:
+	var ridden: bool = horse != null and player.is_riding()
 	player.position = Vector3(at.x, _surface(at.x, at.y) + 0.05, at.y)
 	_warm_around_player()
 	structures.warm(at)
+	if horse and not ridden: _call_horse()
 	_focus_player()
 	_update_camera()
 
+# --- Horse ----------------------------------------------------------------------
+
+func _add_horse() -> void:
+	horse = Horse.new()
+	horse.name = "Horse"
+	add_child(horse)
+	player.ground_height = _surface
+	player.unseated.connect(_on_unseated)
+	_dye_horse()
+	_call_horse()
+
+## The horse wears the colours chosen for the current character.
+func _dye_horse() -> void:
+	var recipe: Dictionary = player.model.get_meta("field_recipe", {}).get("recipe", {}) if player.model else {}
+	horse.dye(recipe.get("settings", {}))
+
+## Open ground next to `at`, tried around it from the side given; Vector3.INF when hemmed in.
+func _ground_beside(at: Vector3, side: Vector3, reach: float) -> Vector3:
+	for turn: float in [0.0, PI, PI * 0.25, -PI * 0.25, PI * 0.75, -PI * 0.75, PI * 0.5, -PI * 0.5]:
+		var way := side.rotated(Vector3.UP, turn)
+		var last := at
+		var open := true
+		for step in 4:
+			var next := at + way * reach * (step + 1) / 4.0
+			if not _can_walk(next, last):
+				open = false
+				break
+			last = next
+		if open: return Vector3(last.x, _surface(last.x, last.z) + 0.05, last.z)
+	return Vector3.INF
+
+## Brings the riderless horse to the explorer's side; false when there is no room for it.
+func _call_horse() -> bool:
+	if player.is_riding(): return false
+	var ahead: Vector3 = player.world_facing
+	# Out of the way first, or it would block its own new place.
+	var before := horse.position
+	horse.position = Vector3.INF
+	var at := _ground_beside(player.position, Vector3(-ahead.z, 0, ahead.x), 1.8)
+	if not at.is_finite():
+		horse.position = before
+		return false
+	var turn := Basis(Vector3.UP, atan2(ahead.x, ahead.z)) * Basis(Vector3.RIGHT, -Horse.slope(_surface, at, ahead))
+	horse.transform = Transform3D(turn.scaled(Vector3.ONE * HORSE_SCALE), at)
+	return true
+
+func _horse_near() -> bool:
+	return horse != null and horse.visible and player.position.distance_to(horse.position) < HORSE_REACH
+
+func _toggle_ride() -> bool:
+	var before: Vector3 = player.position
+	if player.is_riding():
+		var ahead: Vector3 = player.world_facing
+		var at := _ground_beside(before, Vector3(ahead.z, 0, -ahead.x), 1.3)
+		if not at.is_finite(): return false
+		player.dismount(at)
+		# A is also the guard: not until it is pressed again.
+		guard_after_release = true
+	elif not player.mount(horse): return false
+	focus_shift += before - player.position
+	move_speed = 0.0
+	_sync_weapon_buttons()
+	return true
+
+## Switched to a character that cannot ride: it stands beside the horse.
+func _on_unseated() -> void:
+	var ahead: Vector3 = player.world_facing
+	var at := _ground_beside(player.position, Vector3(ahead.z, 0, -ahead.x), 1.3)
+	if at.is_finite(): player.position = at
+
+func _update_horse() -> void:
+	horse.visible = mode != "srpg"
+	if mode != "explore": return
+	if player.is_riding():
+		prompt_text.text = "E / A  :  馬から降りる"
+	elif _horse_near():
+		prompt_text.text = "E / A  :  馬に乗る" if player.can_ride() else NO_RIDER
+	if not player.is_riding():
+		horse.advance(0, get_process_delta_time())
+		horse.drape()
+
+func _travel_speeds() -> Vector2:
+	return HORSE_SPEEDS if horse and player.is_riding() else super._travel_speeds()
+
+func _update_follow_focus(delta: float) -> void:
+	focus_shift *= exp(-8.0 * delta)
+	var raise := RIDER_RAISE if horse and player.is_riding() else 0.0
+	focus.x = player.position.x + focus_shift.x
+	focus.z = player.position.z + focus_shift.z
+	focus.y = lerpf(focus.y, player.position.y + 1.0 + raise, 1.0 - exp(-10.0 * delta))
+
+func _can_walk(p: Vector3, from: Vector3) -> bool:
+	if not super._can_walk(p, from): return false
+	if horse == null: return true
+	if player.is_riding():
+		var way := Vector2(p.x - from.x, p.z - from.z).normalized()
+		return not _obstacle_at(Vector2(p.x, p.z) + way * HORSE_NOSE)
+	# On foot the horse is in the way, but never holds whoever already stands against it.
+	var at := Vector2(horse.position.x, horse.position.z)
+	var gap := at.distance_to(Vector2(p.x, p.z))
+	return gap > HORSE_GIRTH or gap >= at.distance_to(Vector2(from.x, from.z)) or not horse.visible
+
+func _set_srpg_mode(on: bool) -> void:
+	# Battles are fought on foot.
+	if on and horse and player.is_riding() and not _toggle_ride(): player.dismount(player.position)
+	super._set_srpg_mode(on)
+
+func _input(event: InputEvent) -> void:
+	var before: Node3D = player.model if player else null
+	super._input(event)
+	if horse and player.model != before: _dye_horse()
+
+func _horse_input(event: InputEvent) -> bool:
+	if horse == null or mode != "explore": return false
+	event = GamepadInput.as_key(event, {JOY_BUTTON_A: KEY_E})
+	if not (event is InputEventKey and event.pressed and not event.echo): return false
+	if event.keycode == KEY_F: return _call_horse()
+	return event.keycode == KEY_E and (player.is_riding() or _horse_near()) and _toggle_ride()
+
 func _unhandled_input(event: InputEvent) -> void:
+	if _horse_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and mode == "explore":
 		if event.keycode == KEY_F8:
 			waystone = (waystone + 1) % WAYSTONES.size()
@@ -493,4 +633,4 @@ func _unhandled_input(event: InputEvent) -> void:
 func _setup_hud() -> void:
 	super._setup_hud()
 	for label: Label in hud.find_children("*", "Label", true, false):
-		if label.text.begins_with("WASD"): label.text += "\nF8 : 次の土地へ移動　F9 : 画質切替（自動／低／中／高）"
+		if label.text.begins_with("WASD"): label.text += "\nE / A : 馬に乗る・降りる（馬のそばで）　F : 馬を呼ぶ\nF8 : 次の土地へ移動　F9 : 画質切替（自動／低／中／高）"

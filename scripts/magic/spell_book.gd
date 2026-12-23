@@ -7,6 +7,7 @@ extends RefCounted
 ## ap / skill_power: the tactics battle's (SkillData).
 ## arrows: how many a magic arrow looses at once (absent for the staff's). They share out the foes within the radius,
 ## nearest first, and all go for one that stands alone; power is what each of them deals.
+## zone: a domain of the element (magic_zone.gd), "self" round the caster or "placed" round an orb set down at the target.
 
 const SPELLS: Array[Dictionary] = [
 	{"id": "fireball", "name": "ファイアボール", "element": "fire", "range": 5, "radius": 0, "mp": 6, "power": 1.5, "ap": 6, "skill_power": 16},
@@ -36,6 +37,13 @@ const VOLLEYS: Array[Dictionary] = [
 	{"arrows": 3, "range": 6, "radius": 1, "mp": 9, "power": 0.6, "ap": 9, "skill_power": 12},
 	{"arrows": 7, "range": 6, "radius": 2, "mp": 18, "power": 0.42, "ap": 15, "skill_power": 12},
 ]
+## The domains of every element, healing too: the one round the caster (陣) and the one round an orb set down (宝珠).
+const ZONE_NAMES := {"fire": "炎", "ice": "氷", "thunder": "雷", "earth": "大地", "water": "水", "wind": "風", "light": "光", "dark": "闇", "heal": "癒し"}
+const ZONES: Array[Dictionary] = [
+	{"zone": "self", "range": 0, "radius": 2, "mp": 16, "power": 1.0, "ap": 14, "skill_power": 12},
+	{"zone": "placed", "range": 4, "radius": 1, "mp": 12, "power": 1.0, "ap": 11, "skill_power": 12},
+]
+const ZONE_HEALS := {"self": {"power": 60.0, "skill_power": 18, "heal": true}, "placed": {"power": 60.0, "skill_power": 18, "heal": true}}
 ## Per element: the menu glyph and the color of its buttons and of the staff casting it (magic_fx.gd has the effects').
 const ELEMENTS := {
 	"fire": {"glyph": "火", "glow": Color("#ff4a12")},
@@ -51,7 +59,22 @@ const ELEMENTS := {
 
 
 static var _arrows: Array[Dictionary] = []
+static var _staff: Array[Dictionary] = []
 
+## The staff's list: each element's single and area spell, then its two domains.
+static func staff() -> Array[Dictionary]:
+	if _staff.is_empty():
+		for index in range(0, SPELLS.size(), 2):
+			var element: String = SPELLS[index].element
+			_staff.append(SPELLS[index])
+			_staff.append(SPELLS[index + 1])
+			for kind in ZONES:
+				var placed: bool = kind.zone == "placed"
+				var spell := {"id": element + ("_orb" if placed else "_field"), "element": element, "name": ZONE_NAMES[element] + ("の宝珠" if placed else "の陣")}
+				spell.merge(kind)
+				if element == "heal": spell.merge(ZONE_HEALS[kind.zone], true)
+				_staff.append(spell)
+	return _staff
 
 ## The bow's list: each element's single arrow, its three and its seven.
 static func arrows() -> Array[Dictionary]:
@@ -65,18 +88,18 @@ static func arrows() -> Array[Dictionary]:
 	return _arrows
 
 static func all() -> Array[Dictionary]:
-	return SPELLS + arrows()
+	return staff() + arrows()
 
 ## What a weapon (a SwordCombat loadout) lets its bearer cast.
 static func of_loadout(loadout: String) -> Array[Dictionary]:
 	match loadout:
-		"staff": return SPELLS
+		"staff": return staff()
 		"bow": return arrows()
 	return []
 
-## How many columns a list is laid out in: single beside area spells, or the three volleys.
+## How many columns a list is laid out in: an element's single, area, 陣 and 宝珠 side by side, or the three volleys.
 static func columns(spells: Array) -> int:
-	return VOLLEYS.size() if not spells.is_empty() and is_arrow(spells[0]) else 2
+	return VOLLEYS.size() if not spells.is_empty() and is_arrow(spells[0]) else 2 + ZONES.size()
 
 static func find(id: String) -> Dictionary:
 	for spell in all():
@@ -85,6 +108,13 @@ static func find(id: String) -> Dictionary:
 
 static func is_arrow(spell: Dictionary) -> bool:
 	return spell.has("arrows")
+
+static func is_zone(spell: Dictionary) -> bool:
+	return spell.has("zone")
+
+## Whether it opens round the caster and is not aimed.
+static func is_centered(spell: Dictionary) -> bool:
+	return spell.get("zone", "") == "self"
 
 ## How many of a volley's arrows strike target `index` of `count`; 1 for any other spell.
 static func hits(spell: Dictionary, index: int, count: int) -> int:

@@ -13,7 +13,10 @@ const ORB := preload("res://scripts/magic/fx/fx_orb.gdshader")
 const ARROW := preload("res://scripts/magic/fx/fx_arrow.gdshader")
 const BLADE := preload("res://scripts/magic/fx/fx_blade.gdshader")
 const VEIL := preload("res://scripts/magic/fx/fx_veil.gdshader")
-const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL]
+const ZONE := preload("res://scripts/magic/fx/fx_zone.gdshader")
+const CURTAIN := preload("res://scripts/magic/fx/fx_curtain.gdshader")
+const CORE := preload("res://scripts/magic/fx/fx_core.gdshader")
+const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE]
 
 const BLAST := preload("res://assets/fx/magic/blast.png")
 const FLAME := preload("res://assets/fx/magic/flame.png")
@@ -32,6 +35,7 @@ static var _cylinder: ArrayMesh
 static var _sphere: SphereMesh
 static var _arrow: ArrayMesh
 static var _blade: ArrayMesh
+static var _dome: ArrayMesh
 static var _boulders: Array[ArrayMesh] = []
 
 
@@ -52,7 +56,7 @@ static func material(shader: Shader, parameters: Dictionary) -> ShaderMaterial:
 	var made := ShaderMaterial.new()
 	made.shader = shader
 	made.set_shader_parameter("noise_map", NOISE)
-	if shader == GROUND: made.set_shader_parameter("ground_map", GROUND_MAP)
+	if shader == GROUND or shader == ZONE: made.set_shader_parameter("ground_map", GROUND_MAP)
 	if shader == ROCK: made.set_shader_parameter("rock_map", ROCK_MAP)
 	for key in parameters: made.set_shader_parameter(key, parameters[key])
 	return made
@@ -149,6 +153,52 @@ static func drape(middle: Vector3, r: float, ground: Callable) -> ArrayMesh:
 			var b := a + steps + 1
 			for index in [a, a + 1, b, a + 1, b + 1, b]: tool.add_index(index)
 	return tool.commit()
+
+## Half a ball of radius 1 over y 0, UV = (way round, height along it from foot to crown).
+static func dome() -> ArrayMesh:
+	if _dome: return _dome
+	const SIDES := 48
+	const ROWS := 14
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in ROWS + 1:
+		var up := PI * 0.5 * row / ROWS
+		for side in SIDES + 1:
+			var angle := TAU * side / SIDES
+			var at := Vector3(cos(angle) * cos(up), sin(up), sin(angle) * cos(up))
+			tool.set_normal(at)
+			tool.set_uv(Vector2(float(side) / SIDES, float(row) / ROWS))
+			tool.add_vertex(at)
+	_index_rows(tool, SIDES, ROWS)
+	_dome = tool.commit()
+	return _dome
+
+## A strip round `middle` at `r`, every column's foot on its own ground; the shader raises it by UV y (0..1).
+static func curtain(middle: Vector3, r: float, ground: Callable) -> ArrayMesh:
+	const SIDES := 72
+	const ROWS := 5
+	var feet := PackedVector3Array()
+	for side in SIDES + 1:
+		var angle := TAU * (side % SIDES) / SIDES
+		var at := Vector3(cos(angle), 0, sin(angle)) * r
+		if ground.is_valid(): at.y = clampf(float(ground.call(middle.x + at.x, middle.z + at.z)) - middle.y, -r * 0.6, r * 0.6)
+		feet.append(at)
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in ROWS + 1:
+		for side in SIDES + 1:
+			tool.set_normal((feet[side] * Vector3(1, 0, 1)).normalized())
+			tool.set_uv(Vector2(float(side) / SIDES, float(row) / ROWS))
+			tool.add_vertex(feet[side])
+	_index_rows(tool, SIDES, ROWS)
+	return tool.commit()
+
+static func _index_rows(tool: SurfaceTool, sides: int, rows: int) -> void:
+	for row in rows:
+		for side in sides:
+			var a := row * (sides + 1) + side
+			var b := a + sides + 1
+			for index in [a, b, a + 1, a + 1, b, b + 1]: tool.add_index(index)
 
 ## Crystals or slabs standing out of the ground, all in one mesh. Each: at (its foot), way (unit vector it points
 ## along), height, radius, delay.

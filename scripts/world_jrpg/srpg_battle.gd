@@ -288,13 +288,14 @@ func _attack_cells(unit: Unit, corner: Vector2i) -> Dictionary:
 			if steps >= 1 and steps <= unit.reach: cells[cell] = true
 	return cells
 
-## The cells `cast` can be aimed at from where `unit` stands; its own only for healing.
+## The cells `cast` can be aimed at from where `unit` stands; its own only for healing
+## and for the domain that opens round it.
 func _spell_cells(unit: Unit, cast: Dictionary) -> Dictionary:
 	var cells := {}
 	for z in range(-cast.range, cast.range + 1):
 		for x in range(-cast.range, cast.range + 1):
 			var steps := absi(x) + absi(z)
-			if steps <= cast.range and (steps > 0 or SpellBook.heals(cast)): cells[unit.corner + Vector2i(x, z)] = true
+			if steps <= cast.range and (steps > 0 or SpellBook.heals(cast) or SpellBook.is_centered(cast)): cells[unit.corner + Vector2i(x, z)] = true
 	return cells
 
 ## The cells `cast` strikes when aimed at `cell`.

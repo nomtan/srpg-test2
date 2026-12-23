@@ -95,7 +95,7 @@ func set_expression(id: String) -> bool:
 func play_animation(clip: String) -> bool:
 	if not model: return false
 	if model is Mini:
-		var index := ["idle", "walk", "run"].find(clip)
+		var index := ["idle", "walk", "run", "gallop"].find(clip)
 		if index < 0: return false
 		if model.pace == index: return true
 		model.pace = index

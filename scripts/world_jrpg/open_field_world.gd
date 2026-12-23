@@ -3001,7 +3001,7 @@ func _on_player_attack_impact(clip: String) -> void:
 
 ## Attack spells home in on the nearest target ahead within reach, else land straight ahead.
 func _spell_aim(spell: Dictionary) -> Vector3:
-	if SpellBook.heals(spell): return player.position
+	if _on_caster(spell) or SpellBook.heals(spell): return super._spell_aim(spell)
 	var best: Node3D = null
 	var nearest: float = (spell.range + 0.5) * SPELL_STEP
 	for target in _spell_targets():
@@ -3043,7 +3043,7 @@ func _spell_landed(spell: Dictionary, at: Vector3, reach: float) -> void:
 	if srpg_battle: return
 	if SpellBook.heals(spell):
 		# Nothing in the field loses HP yet; the number shows what the spell is worth.
-		_show_heal(player.model, int(spell.power))
+		if not SpellBook.is_zone(spell) or player.position.distance_to(at) <= reach: _show_heal(player.model, int(spell.power))
 		if spell.radius > 0 and sparring_partner and sparring_partner.position.distance_to(at) <= reach: _show_heal(sparring_partner, int(spell.power))
 		return
 	for target in _spell_struck(spell, at, reach):
@@ -3246,6 +3246,7 @@ func _set_srpg_mode(on: bool) -> void:
 		srpg_saved = {"yaw": yaw, "pitch": pitch, "distance": distance, "grid": grid_debug,
 			"hud": hud.visible, "controls": field_weather.controls.visible}
 		mode = "srpg"
+		_close_zones()
 		player.walking = false
 		player.running = false
 		player.locomotion_speed = 0.0

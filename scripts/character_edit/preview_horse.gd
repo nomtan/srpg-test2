@@ -5,6 +5,8 @@ const HAIR_MASK := "res://assets/characters/tripo/horse/0001/hair_mask.png"
 # The painted colour of the mane and tail.
 const HAIR_COLOR := "3d3f41"
 const SIZE := 1.32
+## Shader parameter of each colour in a mini character's recipe.
+const COLORS := {"horse_color": "tint", "horse_mane": "mane_tint", "horse_tail": "tail_tint"}
 # Saddle centre in the source mesh, independent of the bounding box origin.
 const CENTER_X := 0.044
 # Height of the rider's hip joints in the source mesh. The seat of the saddle bottoms out at
@@ -80,6 +82,27 @@ func advance(pace: int, delta: float) -> void:
 	material.set_shader_parameter("bounce", bounce)
 	material.set_shader_parameter("stride", 0.55 if run else 0.28 if moving else 0.0)
 	material.set_shader_parameter("gallop", 1.0 if run else 0.0)
+
+
+## Pitch in radians of the ground under a field-sized horse at `at` heading `ahead`; ground is height(x, z).
+static func slope(ground: Callable, at: Vector3, ahead: Vector3) -> float:
+	const HALF := 0.75 # hooves to middle
+	var step := Vector3(ahead.x, 0, ahead.z).normalized() * HALF
+	var rise: float = ground.call(at.x + step.x, at.z + step.z) - ground.call(at.x - step.x, at.z - step.z)
+	return clampf(atan2(rise, HALF * 2.0), -0.7, 0.7)
+
+
+## The colours a mini character's recipe gives its horse; other recipes leave the painted ones.
+func dye(settings: Dictionary) -> void:
+	var plain := {"horse_color": "ffffff", "horse_mane": HAIR_COLOR, "horse_tail": HAIR_COLOR}
+	for key: String in COLORS:
+		material.set_shader_parameter(COLORS[key], Color.html(settings.get(key, plain[key])))
+
+
+## Lays the reins over the front of the saddle while nobody holds them.
+func drape() -> void:
+	for side: float in [-1.0, 1.0]:
+		rein(side, Vector3(side * 0.035, 0.735 + bounce, 0.13) * SIZE)
 
 
 func rein(side: float, grip: Vector3) -> void:

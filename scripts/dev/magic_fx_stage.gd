@@ -1,10 +1,11 @@
 extends Node3D
-## Every staff spell and magic arrow on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
+## Every staff spell, domain and magic arrow on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
 ## ←/→ choose, Space / Enter cast, A plays them all, Q/E turn, W/S tilt, wheel zooms, N night, T slow motion.
 ## Contact sheets: godot --path . scenes/dev/magic_fx_stage.tscn -- --capture-dir=<dir> [--spells=a,b]
 ##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night]
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const MagicFx := preload("res://scripts/magic/magic_fx.gd")
+const MagicZone := preload("res://scripts/magic/magic_zone.gd")
 const GRASS := preload("res://assets/texture/grass/grass_top_01_1.png")
 const REACH := 3.0
 const MARKS := [Vector3(0, 0.05, 0), Vector3(1.9, 0.05, 0.9)]
@@ -90,6 +91,9 @@ func _look() -> void:
 func _cast(at: int) -> Node3D:
 	var spell: Dictionary = SpellBook.all()[at]
 	var heals := SpellBook.heals(spell)
+	# A domain is shown as in the field: as wide, and as long.
+	if SpellBook.is_zone(spell):
+		return MagicZone.deploy(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), (spell.radius + 0.5) * 2.0, func(_x: float, _z: float) -> float: return 0.0)
 	return MagicFx.cast(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0, func(_x: float, _z: float) -> float: return 0.0, 1.0, PackedVector3Array(MARKS.slice(0, spell.get("arrows", 0)))) if not heals else MagicFx.cast(self, spell, CASTER, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0)
 
 func _process(delta: float) -> void:
@@ -119,7 +123,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_T: Engine.time_scale = 1.0 if Engine.time_scale < 1.0 else 0.25
 
 func _film(shown: Node3D, path: String) -> void:
-	for frame in 100:
+	for frame in (100 if not shown.has_method("dismiss") else 340):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s_%03d.jpg" % [path, frame], 0.92)
 		shown._process(1.0 / 30.0)
@@ -147,8 +151,11 @@ func _capture(options: Dictionary) -> void:
 		var shots: Array[Image] = []
 		var before := 0.0
 		for time: float in times:
-			shown._process(time - before)
-			before = time
+			# In small steps: a domain breathes as it goes.
+			while before < time - 0.0001:
+				var step := minf(time - before, 1.0 / 30.0)
+				shown._process(step)
+				before += step
 			for frame in 2: await RenderingServer.frame_post_draw
 			var shot := get_viewport().get_texture().get_image()
 			shot.convert(Image.FORMAT_RGB8)

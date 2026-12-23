@@ -1,9 +1,6 @@
 extends "res://scripts/character_edit/mini_model.gd"
 
-const Horse := preload("res://scripts/character_edit/preview_horse.gd")
-var horse: Horse
-const HORSE_COLORS := {"horse_color": "tint", "horse_mane": "mane_tint", "horse_tail": "tail_tint"}
-var mounted := false
+const HORSE_COLORS := Horse.COLORS
 var camera := Camera3D.new()
 var fields := {}
 var column: VBoxContainer
@@ -487,19 +484,3 @@ func apply_recipe(data: Dictionary) -> void:
 func _process(delta: float) -> void:
 	super._process(delta)
 	if expression_tour.button_pressed: _tour_expressions(delta)
-	if not mounted: return
-	horse.advance(pace, delta)
-	pivot.position.y = Horse.SIZE * (Horse.SEAT + horse.bounce) - combat.HIP.y * leg_ratio
-	horse.position = Vector3(0, -pivot.position.y, -0.04)
-	var pose := combat._body({"pitch": 9.0 if pace == 3 else 5.0 if pace == 2 else 0.0})
-	for side: String in ["R", "L"]:
-		var x := combat._s(side)
-		var hip := combat._hip_rest(side)
-		pose["foot_" + side] = hip + Vector3(x*0.139, -0.182*leg_ratio, 0.012)
-		pose["knee_" + side] = Vector3(x*0.62, 0, 1)
-		pose["turn_" + side] = x*0.22
-		var grip := combat._shoulder(pose, side) + Vector3(-x*0.022, -0.103, 0.203)*combat.reach
-		combat._hold(pose, side, grip, Vector3.UP, Vector3(x*0.55,-1,0))
-	combat._apply(pose)
-	for side: String in ["R", "L"]:
-		horse.rein(combat._s(side), horse.to_local(combat.hands[side].global_position))

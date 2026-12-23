@@ -1,0 +1,17 @@
+{
+  "id": "earth_field",
+  "name": "大地の陣",
+  "type": "attack",
+  "targetType": "ENEMY",
+  "rangeType": "MAGIC",
+  "element": "EARTH",
+  "apCost": 14,
+  "power": 12,
+  "accuracyModifier": 0,
+  "minRange": 0,
+  "maxRange": 0,
+  "areaRadius": 2,
+  "requiresLineOfSight": false,
+  "scalingType": "MAGICAL",
+  "criticalModifier": 0
+}

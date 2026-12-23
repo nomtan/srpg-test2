@@ -1,0 +1,17 @@
+{
+  "id": "heal_orb",
+  "name": "癒しの宝珠",
+  "type": "heal",
+  "targetType": "ALLY",
+  "rangeType": "MAGIC",
+  "element": "LIGHT",
+  "apCost": 11,
+  "power": 18,
+  "accuracyModifier": 0,
+  "minRange": 0,
+  "maxRange": 4,
+  "areaRadius": 1,
+  "requiresLineOfSight": false,
+  "scalingType": "HEALING",
+  "criticalModifier": 0
+}
