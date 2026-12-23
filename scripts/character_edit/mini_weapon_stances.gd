@@ -9,10 +9,12 @@ extends RefCounted
 ## turn: how far each foot points outwards, degrees.
 ## hands: at, the palm from its own shoulder in arm lengths (+Z forward, -X the character's right); elbow, the way the
 ##   elbow points; blade, where the weapon points; optionally roll, the forearm about its own axis (degrees, mirrored on
-##   the left), and bend, where the fingers of an empty hand point. shield instead of blade: where its face looks. hip instead of at: the palm on the hip.
+##   the left), and bend, where the fingers of an empty hand point. shield instead of blade: where its face looks. hip instead of at: the palm on the hip. quiver
+##   instead of at: the palm over the quiver's mouth, off its middle by this much.
+## The bow is the left hand's; its blade is the upper limb. quiver: it hangs at the right hip while the stance is chosen.
 ## planted: the weapon in the right hand stands on the ground, however long the arms and legs are.
 ## breath: seconds per breath.
-const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff"]
+const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow"]
 const STANCES := {
 	"sword_point": {
 		"label": "中腰（剣先を相手に）",
@@ -107,6 +109,31 @@ const STANCES := {
 		"hands": {
 			"R": {"at": Vector3(-.34, -.62, .28), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.08, .42, 1)},
 			"L": {"at": Vector3(.40, -.54, .56), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
+		},
+	},
+	"bow_watch": {
+		"label": "弓を前に構えて警戒",
+		"weapon": "bow",
+		"breath": 3.2,
+		"quiver": true,
+		"body": {"hip": Vector3(.02, -.08, 0), "stance": .24, "yaw": 5., "hip_yaw": -8., "pitch": 4., "look": 1., "nod": 1.,
+			"step": Vector3(0, 0, -.16), "back": Vector3(0, 0, .16)},
+		"turn": {"R": 50., "L": -10.},
+		"hands": {
+			"R": {"at": Vector3(-.26, -.30, .50), "elbow": Vector3(-1, -.75, -.3), "roll": 25., "bend": Vector3(.9, -.12, .5)},
+			"L": {"at": Vector3(.34, -.74, .54), "elbow": Vector3(1, 0, -.5), "blade": Vector3(.86, .44, -.16)},
+		},
+	},
+	"bow_quiver": {
+		"label": "弓を縦に構えて矢筒に手をかける",
+		"weapon": "bow",
+		"breath": 3.8,
+		"quiver": true,
+		"body": {"hip": Vector3(0, -.015, 0), "stance": .07, "yaw": 4., "look": 1.},
+		"turn": {"R": 12., "L": 32.},
+		"hands": {
+			"R": {"quiver": Vector3(-.004, .056, .010), "elbow": Vector3(-1, -.1, -.35), "bend": Vector3(.42, -1, -.12)},
+			"L": {"at": Vector3(.80, -.24, .48), "elbow": Vector3(.6, -1, -.2), "blade": Vector3(.09, 1, -.03)},
 		},
 	},
 }

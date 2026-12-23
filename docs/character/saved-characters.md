@@ -40,6 +40,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、`mini_greatsword.gd` |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
 | ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd` |
+| 弓の構えで腰に下がる矢筒（構えを選んでいる間だけ表示。位置と向きは `mini_combat.gd` の `QUIVER_*`） | `scripts/character_edit/mini_quiver.gd` |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 

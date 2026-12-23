@@ -33,6 +33,9 @@ func _pick(id: String) -> void:
 
 ## The weapons in hand as [grip frame, tip] per side.
 func _weapons() -> Array:
+	if rig.kind == "bow":
+		var bow: Transform3D = rig.hands.L.transform
+		return [[bow, bow * Vector3(0, rig.TIPS.bow, 0)], [bow, bow * Vector3(0, -rig.BOW_FOOT, 0)]]
 	var frames := [rig.staff.transform] if rig.kind == "staff" else [rig.hands.R.transform]
 	if rig.kind == "dual_daggers": frames.append(rig.hands.L.transform)
 	return frames.map(func(frame: Transform3D) -> Array: return [frame, frame * Vector3(0, rig.TIPS[rig.kind], 0)])
@@ -59,6 +62,10 @@ func _run() -> void:
 					_check((weapon[1] as Vector3).y > -.001, at + ": tip in the ground")
 				if rig.kind == "sword_shield":
 					_check((rig.hands.L.transform * Vector3(0, -rig.SHIELD_FOOT, 0)).y > -.001, at + ": shield in the ground")
+				if rig.kind == "bow":
+					_check(rig.quiver.visible and (rig.quiver.transform * Vector3(0, -.31, 0)).y > .02, at + ": quiver missing or in the ground")
+				if editor.Stances.STANCES[id].hands.R.has("quiver"):
+					_check(rig.hands.R.position.distance_to(rig.quiver.position) < .09, at + ": hand off the quiver")
 				if rig.kind == "staff":
 					var local: Vector3 = rig.staff.transform.affine_inverse() * rig.hands.R.position
 					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")
@@ -72,13 +79,17 @@ func _run() -> void:
 	for id: String in editor.Stances.STANCES:
 		_pick(id)
 		for i in 60: rig.animate(STEP, 0., 0)
+		var size: float = rig.hands.L.scale.x
 		for entry: Array in Motion.attacks(rig.kind, true):
 			rig.play(entry[1])
 			_check(not rig.action.is_empty(), "%s: %s does not start" % [id, entry[0]])
 			_settle(id, entry[0], 400, 0)
 		_settle(id, "walk", 60, 1)
 		_settle(id, "stand", 60, 0)
-		_check(rig.state == "idle" and is_equal_approx(rig.hands.L.scale.x, 1.), id + ": does not come back")
+		_check(rig.state == "idle" and is_equal_approx(rig.hands.L.scale.x, size) and (rig.kind == "bow" or is_equal_approx(size, 1.)), id + ": does not come back")
+		if rig.kind == "bow":
+			editor._select_stance(0)
+			_check(not rig.quiver.visible, id + ": quiver stays without the stance")
 	# The recipe keeps the stance by id, and an old recipe opens without one.
 	_pick("staff_point")
 	var path := Store.path_for("mini", "構え確認_%d" % Time.get_ticks_usec())
@@ -102,12 +113,13 @@ func _run() -> void:
 
 
 func _settle(id: String, what: String, frames: int, pace: int) -> void:
-	var before: Vector3 = rig.hands.R.position
+	var side := "L" if rig.kind == "bow" else "R"
+	var before: Vector3 = rig.hands[side].position
 	var state: String = rig.state
 	for i in frames:
 		if rig.player.is_playing(): rig.player.advance(STEP)
 		rig.animate(STEP, 0., pace)
-		var now: Vector3 = rig.hands.R.position
+		var now: Vector3 = rig.hands[side].position
 		if state != rig.state: _check(now.distance_to(before) < .06, "%s %s: the hand jumps %.3f" % [id, what, now.distance_to(before)])
 		before = now
 		state = rig.state

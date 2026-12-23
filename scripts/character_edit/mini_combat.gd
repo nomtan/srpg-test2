@@ -21,6 +21,7 @@ const StaffClips := preload("res://scripts/character_edit/attack_clips.gd")
 const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
 const StandPoses := preload("res://scripts/character_edit/mini_stand_poses.gd")
 const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
+const Quiver := preload("res://scripts/character_edit/mini_quiver.gd")
 
 # The mini body's joints at rest (mini.gdshader bends about the same points). Shoulder and hip for the left side
 # (x mirrored for the right), the knee and ankle from the hip; heights stretch with the legs slider.
@@ -62,13 +63,24 @@ const STANCE_OUT := .30
 # From the grip to the weapon's tip, and to the foot of the staff.
 const TIPS := {"sword_only": Gear.GRIP.y * Gear.SWORD_SCALE, "sword_shield": Gear.GRIP.y * Gear.SWORD_SCALE,
 	"greatsword": Gear.GS_GRIP.y * Gear.GS_SCALE,
-	"dual_daggers": Gear.DG_GRIP.y * Gear.DG_SCALE, "staff": .42}
+	"dual_daggers": Gear.DG_GRIP.y * Gear.DG_SCALE, "staff": .42, "bow": .53}
+# From the bow's grip to the end of its lower limb.
+const BOW_FOOT := Gear.BOW_GRIP.y * Gear.BOW_SCALE
+# The quiver's mouth from the pelvis (y in leg lengths) and the way its body hangs.
+const QUIVER_MOUTH := Vector3(-.172, .24, -.07)
+const QUIVER_WAY := Vector3(.68, -.70, -.26)
+# Under a cloak it hangs straight down the side instead of behind; over armour, clear of the belt's pouches.
+const QUIVER_MOUTH_CLOAKED := Vector3(-.180, .24, .005)
+const QUIVER_WAY_CLOAKED := Vector3(.10, -1, -.08)
+const QUIVER_ARMOR_OUT := Vector3(-.026, 0, -.022)
+# The bow set back in a stance's fist, so that the stud on its grip stays inside the hand.
+const BOW_SEAT := .014
 const STAFF_FOOT := .45
 const SHIELD_FOOT := Gear.SHIELD_GRIP.y * Gear.SHIELD_SCALE
 const GROUND_GAP := .02
 # Pose values only the weapon stances have, and what the other poses mean without them.
-const STANCE_VALUES := {"size_R": 1., "slide_R": 0., "wrist_R": 0., "roll_L": 0.}
-const DIRECTIONS := ["bend_L", "upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
+const STANCE_VALUES := {"size_R": 1., "size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0.}
+const DIRECTIONS := ["bend_R", "bend_L", "upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
 # ATTACKS field -> clip, per loadout.
 const CLIPS := {
 	"sword_only": {"slash_clip": Gear.SLASH, "overhead_clip": Gear.OVERHEAD},
@@ -88,6 +100,7 @@ var stance := "":
 		if value == stance: return
 		stance = value
 		if state == "idle": state = ""
+		_show_quiver()
 ## Body sliders: build (shoulder width), arm length and leg length.
 var body := 1.
 var reach := 1.
@@ -96,6 +109,8 @@ var legs := 1.
 var torso_offset := 0.0
 ## A cloak is worn: a shield on the back goes over it.
 var cloaked := false
+## An outfit with a belt and pouches is worn: the quiver hangs further out.
+var armored := false
 ## The materials of the mini's meshes, posed through their rig uniforms.
 var materials: Array = []
 var field_toon := false
@@ -129,6 +144,7 @@ var drawn: Array[Node3D] = []
 var sheath_rest := Transform3D.IDENTITY
 var sheath_drawn := Transform3D.IDENTITY
 var bow_model: Node3D
+var quiver: Quiver
 # Staff (preview_arsenal.gd's motion): the prop, its wake and spells, the casting light and the timing curves.
 var staff: Prop
 var staff_fx: StaffFx
@@ -168,6 +184,7 @@ func equip(id: String) -> void:
 	sheath = null
 	sheathed = null
 	bow_model = null
+	quiver = null
 	staff = null
 	staff_fx = null
 	# Stop the clip before its library goes (a clip of a library already gone stays assigned: leave it).
@@ -236,6 +253,11 @@ func equip(id: String) -> void:
 			shot.setup(bow_model, hands.R, player, Gear.BW_FX, _make_arrow, Gear.BOW_STRING_TOP, Gear.BOW_STRING_BOTTOM, Gear.BOW_ARROW_REST)
 			for clip: String in Gear.BW_FX: gear.impacts[clip] = {"impact": Gear.BW_FX[clip].release}
 			_fx(shot)
+			quiver = Quiver.new()
+			if field_toon: _toon_quiver()
+			rig.add_child(quiver)
+			fx_nodes.append(quiver)
+			_show_quiver()
 		"staff":
 			_equip_staff()
 	_describe()
@@ -250,11 +272,28 @@ func equip(id: String) -> void:
 		player.add_animation_library(library_name, library[library_name])
 	_uniform("rigged", id != "")
 	# The staff leaves the casting hand free. The bow's drawing hand closes on the string.
-	_uniform("grip_right", not id.begins_with("stowed_"))
+	_uniform("grip_right", _right_fist())
 	_uniform("grip_left", _left_fist())
 	_uniform("sword_wrist", Vector4(0, 0, 0, 1))
 	_uniform("left_wrist", Vector4(0, 0, 0, 1))
 	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_dual_daggers", "stowed_bow", "stowed_staff"])
+
+
+func _show_quiver() -> void:
+	if quiver != null: quiver.visible = _stance().get("quiver", false)
+
+
+func _toon_quiver() -> void:
+	var holder := Node3D.new()
+	holder.add_child(quiver)
+	Gear.apply_weapon_toon(holder, true)
+	holder.remove_child(quiver)
+	holder.free()
+
+
+## The bow's stances leave the drawing hand open.
+func _right_fist() -> bool:
+	return not kind.begins_with("stowed_") and not (kind == "bow" and state in ["", "idle"] and not _stance().is_empty())
 
 
 func _left_fist() -> bool:
@@ -344,6 +383,7 @@ func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
 		if not _stance().is_empty(): blend_length = STANCE_IN if wanted == "attack" else maxf(blend_length, STANCE_OUT)
 		state = wanted
 		_uniform("grip_left", _left_fist())
+		_uniform("grip_right", _right_fist())
 	var pose: Dictionary
 	match state:
 		"attack":
@@ -768,8 +808,10 @@ func _mix(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
 	for key: String in STANCE_VALUES:
 		if a.has(key) != b.has(key):
 			out[key] = lerpf(a.get(key, STANCE_VALUES[key]), b.get(key, STANCE_VALUES[key]), t)
-	if a.has("bend_L") != b.has("bend_L"):
-		out.bend_L = (a.get("bend_L", a.fore_L) as Vector3).slerp(b.get("bend_L", b.fore_L), t)
+	for side: String in ["R", "L"]:
+		var bend := "bend_" + side
+		if a.has(bend) != b.has(bend):
+			out[bend] = (a.get(bend, a["fore_" + side]) as Vector3).slerp(b.get(bend, b["fore_" + side]), t)
 	return out
 
 
@@ -986,7 +1028,9 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			continue
 		var from := _shoulder(still if planted else pose, side)
 		var drift := Vector3.ZERO if planted else Vector3(0, .012 * sin(at - .9), 0)
-		var target: Vector3 = from + (hand.at + drift) * _arm_length()
+		var target: Vector3
+		if hand.has("quiver"): target = _quiver_frame(pose) * ((hand.quiver as Vector3) + drift * .15)
+		else: target = from + (hand.at + drift) * _arm_length()
 		if hand.has("shield"): target.y = maxf(target.y, SHIELD_FOOT + GROUND_GAP)
 		_reach(pose, side, target, hand.elbow)
 		if hand.has("roll"): pose["roll_" + side] = deg_to_rad(hand.roll) * sign_x
@@ -1000,6 +1044,15 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			_rest_grip(pose, side)
 			continue
 		var palm: Vector3 = _arm_joints(pose, side)[2]
+		if kind == "bow":
+			# Its lower limb reaches lower than a short arm holds it: smaller by what keeps it off the ground.
+			# Measured without the breath, which must not swell it.
+			var held: float = _shoulder(still, side).y + hand.at.y * _arm_length()
+			var limb := (hand.blade as Vector3).normalized()
+			pose.grip_L = _grip(pose.fore_L, limb)
+			pose.seat_L = BOW_SEAT
+			pose.size_L = minf(1., (held - GROUND_GAP) / (BOW_FOOT * maxf(limb.y, .01)))
+			continue
 		pose["grip_" + side] = _grip(pose["fore_" + side], _above_ground(palm, hand.blade) if not planted else hand.blade)
 	if planted:
 		var height: float = _arm_joints(pose, "R")[2].y
@@ -1009,6 +1062,16 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		else: pose.size_R = height / TIPS[kind]
 	if kind == "staff": pose.wrist_R = 1.
 	return pose
+
+
+## The quiver on the pelvis: its mouth and the way it hangs.
+func _quiver_frame(pose: Dictionary) -> Transform3D:
+	var mouth := QUIVER_MOUTH_CLOAKED if cloaked else QUIVER_MOUTH
+	if armored: mouth += QUIVER_ARMOR_OUT * (Vector3(1, 1, 0) if cloaked else Vector3.ONE)
+	var at := _pelvis() + mouth * Vector3(1, _leg_length(), 1)
+	var up := -(QUIVER_WAY_CLOAKED if cloaked else QUIVER_WAY).normalized()
+	var side := up.cross(Vector3.BACK).normalized()
+	return (pose.hips as Transform3D) * Transform3D(Basis(side, up, side.cross(up)), at)
 
 
 ## The blade's direction, raised where the tip would go into the ground (long arms, short legs).
@@ -1228,7 +1291,7 @@ func _apply(pose: Dictionary) -> void:
 			if state == "idle":
 				rotation = _wrist_turn(fore, pose["grip_" + side], axis)
 			values["sword_wrist" if side == "R" else "left_wrist"] = Vector4(rotation.x, rotation.y, rotation.z, rotation.w)
-		elif side == "R" and ((chosen and state == "idle" and kind != "staff") or pose.get("wrist_R", 0.) > 0.):
+		elif side == "R" and ((chosen and state == "idle" and kind not in ["staff", "bow"]) or pose.get("wrist_R", 0.) > 0.):
 			var turn := _wrist_turn(fore, pose.grip_R, axis)
 			if kind == "staff": turn = Quaternion.IDENTITY.slerp(turn, pose.wrist_R)
 			values["sword_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
@@ -1247,8 +1310,11 @@ func _apply(pose: Dictionary) -> void:
 			if twist.w < 0:
 				twist = -twist
 			values["sword_wrist"] = Vector4(twist.x, twist.y, twist.z, twist.w)
-		var size: float = pose.get("size_R", 1.) if side == "R" else 1.
-		(hands[side] as Node3D).transform = Transform3D((pose["grip_" + side] as Basis).scaled(Vector3.ONE * size), joints[2])
+		elif side == "L" and kind == "bow" and chosen and state == "idle":
+			var turn := _wrist_turn(fore, pose.grip_L, axis)
+			values["left_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
+		var size: float = pose.get("size_" + side, 1.)
+		(hands[side] as Node3D).transform = Transform3D((pose["grip_" + side] as Basis).scaled(Vector3.ONE * size), joints[2] - (pose["grip_" + side] as Basis).x * pose.get("seat_" + side, 0.))
 		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
 		var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
 		var knee_rest := _knee_local(side)
@@ -1264,6 +1330,7 @@ func _apply(pose: Dictionary) -> void:
 		# Attacks and the loadout's own stance place the staff themselves (_staff_arms).
 		var held: Basis = pose.grip_R
 		staff.transform = Transform3D(held, hands.R.position + held.y * pose.get("slide_R", 0.))
+	if quiver != null: quiver.transform = _quiver_frame(pose)
 	if kind in ["stowed_greatsword", "stowed_bow", "stowed_staff"]:
 		var tip := Gear.GS_BACK_TIP.normalized()
 		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16)
