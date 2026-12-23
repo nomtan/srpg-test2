@@ -1,0 +1,17 @@
+{
+  "id": "holy",
+  "name": "ホーリー",
+  "type": "attack",
+  "targetType": "ENEMY",
+  "rangeType": "MAGIC",
+  "element": "LIGHT",
+  "apCost": 6,
+  "power": 16,
+  "accuracyModifier": 0,
+  "minRange": 1,
+  "maxRange": 5,
+  "areaRadius": 0,
+  "requiresLineOfSight": false,
+  "scalingType": "MAGICAL",
+  "criticalModifier": 0
+}

@@ -1,28 +1,46 @@
 extends Node3D
-## Plays one staff spell (spell_book.gd) from the staff's tip to its target: bold white shapes glowing in the
-## element's color (magic_fx.gdshader), laid out in time as short-lived pieces. `landed` tells the caller when the
-## blow (or the healing) arrives; the node frees itself after the last piece.
+## Plays one staff spell (spell_book.gd) from the staff's tip to its target. `landed` tells the caller when the blow
+## (or the healing) arrives; the node frees itself after the last part has died away.
 ## Shared by the field, the SRPG battle and the tactics battle: it knows nothing of units or grids.
+##
+## A spell is a list of parts, each a mesh with one of the shaders in fx/ and a time to appear: simulated fire and
+## smoke, clear crystals, torn stone, forked lightning, columns of light and what they leave on the ground. The
+## shaders move everything from the part's age alone, so nothing is updated here but that age.
 
 signal landed
 
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
-const SHADER := preload("res://scripts/magic/magic_fx.gdshader")
-enum {ORB, BOLT, BURST, RING, STAR, CRESCENT, COLUMN, SHARD, ROCK, FLAME, CROWN, CIRCLE, CROSS, SWIRL, CRACK, SLIVER}
-## How a piece faces: laid on the ground, toward the camera, or toward it while standing upright.
-enum Face {GROUND, CAMERA, UPRIGHT}
-## Pieces whose shape stands on the bottom edge of its quad: placed by their foot.
-const STANDING := [SHARD, FLAME, CROWN, COLUMN, BOLT]
+const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
+enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS}
+enum Ground {SIGIL, CRACKS, SHOCK, SCORCH, FROST, RIPPLE, ABYSS, POOL, WHIRL}
+enum Ribbon {BOLT, TENDRIL, THREAD}
+enum Beam {LIGHT, WATER}
+enum Orb {FIRE, WATER, VOID, BUBBLE, LIGHT}
 ## Projectile speed (m/s) and the bounds of its flight time.
-const SPEED := 17.0
-const FLIGHT := Vector2(0.18, 0.7)
+const SPEED := 15.0
+const FLIGHT := Vector2(0.22, 0.7)
 ## When an area spell's blow lands, after its circle has opened.
 const AREA_STRIKE := 0.6
 const CHEST := 0.9
-const LIGHT_RANGE := 6.0
+const LIGHT_RANGE := 9.0
+## Single spells are drawn this much larger than the unit they strike, to stand up to the big enemies.
+const SINGLE_SIZE := 1.35
+## How far the scene darkens under a spell (0 leaves it alone) and how hard its blow shakes the camera (m).
+const DIM := {"single": 0.42, "area": 0.58, "heal": 0.24}
+const SHAKE := {"single": 0.06, "area": 0.13}
+## Per element: the light it gives, its glow, its hottest tone.
+const COLORS := {
+	"fire": {"light": Color("ff8a3c"), "glow": Color("ff5a14"), "hot": Color("ffe2a0")},
+	"ice": {"light": Color("9fdcff"), "glow": Color("5cb8ff"), "hot": Color("ecfaff")},
+	"thunder": {"light": Color("c9ccff"), "glow": Color("6a6cff"), "hot": Color("fff3c4")},
+	"earth": {"light": Color("ffb86a"), "glow": Color("e0791e"), "hot": Color("ffdf9e")},
+	"water": {"light": Color("7fc4ff"), "glow": Color("2f8cf0"), "hot": Color("e2f6ff")},
+	"heal": {"light": Color("9cffb4"), "glow": Color("3fdc7c"), "hot": Color("eaffdc")},
+	"light": {"light": Color("fff0c0"), "glow": Color("ffc653"), "hot": Color("fffbea")},
+	"dark": {"light": Color("a04cff"), "glow": Color("7a1fe0"), "hot": Color("ff8ae0")},
+}
 
-static var _plane: PlaneMesh
-static var _quad: QuadMesh
+static var _warm := false
 
 var spell: Dictionary
 ## Returns the ground height at (x, z); without it the ground is level with the target.
@@ -36,9 +54,17 @@ var _reach := 1.0
 var _time := 0.0
 var _land_time := 0.0
 var _last := 0.0
-var _events: Array[Dictionary] = []
-var _pieces: Array[Dictionary] = []
+var _parts: Array[Dictionary] = []
+var _look: Dictionary
 var _light: OmniLight3D
+var _light_hold := 0.0
+var _veil: ShaderMaterial
+var _dim := 0.0
+var _dim_end := 0.0
+var _flash := 0.0
+var _shake := 0.0
+var _shaken: Camera3D
+var _shake_offset := Vector2.ZERO
 var _rng := RandomNumberGenerator.new()
 
 
@@ -53,11 +79,9 @@ static func cast(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector
 ## The circle that opens under a caster while the staff winds up, `seconds` long.
 static func charge(parent: Node, cast_spell: Dictionary, at: Vector3, seconds: float, ground_height := Callable(), size := 1.0) -> Node3D:
 	var fx = _make(parent, cast_spell, at, at, 1.0, ground_height, size)
-	fx._add(0.0, CIRCLE, Face.GROUND, at, 1.25, seconds + 0.35, {"spin_speed": 1.6, "glow": 0.1})
-	for index in 10:
-		var start: float = fx._rng.randf_range(0.05, maxf(seconds - 0.2, 0.1))
-		fx._add(start, SLIVER, Face.UPRIGHT, at + fx._around(0.5, 1.1) + Vector3.UP * 0.2, 0.3, 0.45, {"param": Vector4(0.1, 0, 0, 0), "drift": Vector3.UP * 2.2, "glow": 0.3})
+	fx._gather(seconds)
 	fx.has_landed = true
+	fx._warm_up(at)
 	fx._begin()
 	return fx
 
@@ -66,10 +90,11 @@ static func _make(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vecto
 	fx.name = "MagicFx"
 	fx.spell = cast_spell
 	fx.ground = ground_height
-	fx.unit = size
+	fx.unit = size * (1.0 if cast_spell.radius > 0 else SINGLE_SIZE)
 	fx._from = from
 	fx._to = to
 	fx._reach = reach
+	fx._look = COLORS[cast_spell.element]
 	fx._rng.randomize()
 	parent.add_child(fx)
 	return fx
@@ -77,37 +102,41 @@ static func _make(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vecto
 func _ready() -> void:
 	top_level = true
 	global_transform = Transform3D.IDENTITY
-	if _plane == null:
-		_plane = PlaneMesh.new()
-		_plane.size = Vector2(2, 2)
-		_quad = QuadMesh.new()
-		_quad.size = Vector2(2, 2)
 	_light = OmniLight3D.new()
-	_light.light_color = SpellBook.glow(spell)
-	_light.omni_range = LIGHT_RANGE * unit
+	_light.light_color = _look.light
+	_light.omni_range = LIGHT_RANGE * unit + (_reach if spell.radius > 0 else 0.0)
 	_light.light_energy = 0.0
 	_light.shadow_enabled = false
 	add_child(_light)
 
 func _begin() -> void:
-	_events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.t < b.t)
-	for event in _events: _last = maxf(_last, event.t + event.life)
+	for part in _parts: _last = maxf(_last, part.born + part.life)
 	_last = maxf(_last, _land_time)
 	_process(0.0)
 
 func _process(delta: float) -> void:
 	_time += delta
-	while not _events.is_empty() and _time >= _events[0].t:
-		_spawn(_events.pop_front())
-	for index in range(_pieces.size() - 1, -1, -1):
-		if not _advance(_pieces[index]):
-			_pieces[index].node.queue_free()
-			_pieces.remove_at(index)
+	for index in range(_parts.size() - 1, -1, -1):
+		var part: Dictionary = _parts[index]
+		var age: float = _time - part.born
+		if age < 0.0: continue
+		if age >= part.life:
+			part.node.queue_free()
+			_parts.remove_at(index)
+			continue
+		if not part.node.visible: part.node.show()
+		part.material.set_shader_parameter("time", age)
+		if part.has("move"): part.move.call(part.node, age / part.life)
 	_shine()
+	_darken()
+	_quake(delta)
 	if not has_landed and _time >= _land_time:
 		has_landed = true
 		landed.emit()
 	if _time >= _last: queue_free()
+
+func _exit_tree() -> void:
+	if is_instance_valid(_shaken): _offset_camera(Vector2.ZERO)
 
 ## Rides along with a projectile, flares as the spell lands and dies away.
 func _shine() -> void:
@@ -117,15 +146,59 @@ func _shine() -> void:
 	var way := clampf(_time / maxf(_land_time, 0.01), 0.0, 1.0)
 	_light.position = (_from if _is_thrown() else _to + Vector3.UP * unit).lerp(_to + Vector3.UP * unit, way)
 	var after := _time - _land_time
-	_light.light_energy = 1.2 * way if after < 0.0 else 4.0 * exp(-after * 5.0)
+	var tremble := 0.85 + 0.15 * sin(_time * 47.0) * sin(_time * 31.0)
+	if after < 0.0: _light.light_energy = 1.3 * way
+	else: _light.light_energy = (5.5 * exp(-after * 6.0) + 1.6 * clampf(1.0 - after / maxf(_light_hold, 0.01), 0.0, 1.0)) * tremble
 
 func _is_thrown() -> bool:
-	return spell.id in ["fireball", "blizzard", "water"]
+	return spell.id in ["fireball", "blizzard", "water", "dark"]
+
+## The veil closes as the spell begins, bursts white with the blow and lifts before the last part goes.
+func _darken() -> void:
+	if _veil == null: return
+	var show := clampf(_time / 0.22, 0.0, 1.0) * (1.0 - smoothstep(_dim_end - 0.5, _dim_end, _time))
+	var tone: Color = Color(0.008, 0.012, 0.04) if spell.element != "dark" else Color(0.02, 0.0, 0.035)
+	_veil.set_shader_parameter("color", Color(tone, _dim * show))
+	var after := _time - _land_time
+	_veil.set_shader_parameter("flash_amount", _flash * exp(-after * 15.0) if after >= 0.0 else 0.0)
+	var camera := get_viewport().get_camera_3d()
+	if camera and not camera.is_position_behind(_to):
+		_veil.set_shader_parameter("middle", camera.unproject_position(_to + Vector3.UP * unit) / get_viewport().get_visible_rect().size)
+
+func _quake(_delta: float) -> void:
+	var after := _time - _land_time
+	if _shake <= 0.0 or after < 0.0: return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null: return
+	if camera != _shaken:
+		if is_instance_valid(_shaken): _offset_camera(Vector2.ZERO)
+		_shaken = camera
+		_shake_offset = Vector2.ZERO
+	var power := _shake * exp(-after * 7.0)
+	_offset_camera(Vector2(sin(after * 83.0), cos(after * 71.0)) * power if power > 0.002 else Vector2.ZERO)
+
+## Moves the camera's frustum by the change since the last time, leaving whatever else shifts it in place.
+func _offset_camera(offset: Vector2) -> void:
+	_shaken.h_offset += offset.x - _shake_offset.x
+	_shaken.v_offset += offset.y - _shake_offset.y
+	_shake_offset = offset
+
+## Draws every shader once, too small to see, while the staff winds up: the first blow does not wait for them.
+func _warm_up(at: Vector3) -> void:
+	if _warm: return
+	_warm = true
+	for shader in Kit.SHADERS:
+		if shader == Kit.VEIL: continue
+		var node := _part(0.0, 0.2, Kit.quad(), shader, {})
+		node.scale = Vector3.ONE * 0.001
+		node.position = at + Vector3.UP * unit
 
 
 # --- Spells ---------------------------------------------------------------------------------------------------
 
 func _schedule_spell() -> void:
+	var area: bool = spell.radius > 0
+	var heals := SpellBook.heals(spell)
 	match spell.id:
 		"fireball": _fireball()
 		"fire_area": _fire_area()
@@ -137,171 +210,389 @@ func _schedule_spell() -> void:
 		"stone_area": _stone_area()
 		"water": _water()
 		"water_area": _water_area()
+		"holy": _holy()
+		"holy_area": _holy_area()
+		"dark": _dark()
+		"dark_area": _dark_area()
 		"cure": _cure()
 		"cure_area": _cure_area()
+	_stage(DIM.heal if heals else DIM.area if area else DIM.single, 0.0 if heals else SHAKE.area if area else SHAKE.single)
 
 func _fireball() -> void:
-	var hit := _throw(0.8, 0.48)
-	# Tongues of flame peel off behind the ball.
-	for index in 14:
-		var k := (index + 0.5) / 14.0
-		_add(_land_time * k, FLAME, Face.CAMERA, _from.lerp(hit, k) + _jitter(0.12) - Vector3.UP * 0.35 * unit, _rng.randf_range(0.3, 0.48), 0.32, {"param": Vector4(0.42, 0, 0, 0), "drift": Vector3.UP * 0.8})
+	var hit := _throw()
 	var t := _land_time
-	_impact(t, hit, 1.7, 13)
-	for index in 7:
-		var angle := TAU * index / 7.0 + _rng.randf_range(-0.3, 0.3)
-		var out := Vector3(cos(angle), 0, sin(angle))
-		_add(t + 0.03 + index * 0.012, FLAME, Face.UPRIGHT, _to + out * _rng.randf_range(0.35, 0.85) * unit, _rng.randf_range(0.55, 0.95), _rng.randf_range(0.5, 0.75), {"param": Vector4(0.34, 0, 0, 0), "drift": out * 0.5, "spin": _rng.randf_range(-0.25, 0.25)})
-	_ground_ring(t + 0.02, _to, 1.9, 0.45)
-	_embers(t, _to, 16, 0.9)
+	_orb(0.0, t, Orb.FIRE, _from, 0.27, {"color": Color("ff5208"), "hot": Color("ffdc7a"), "strength": 1.15}, _fly(_from, hit))
+	_halo(0.0, t, _from, hit, 0.95, Color("ff6a1c"))
+	# The flame streams off the ball: puffs of fire born along its way.
+	var way := hit - _from
+	_sprites(0.0, t + 0.5, Sprite.GAS, 26, func(i: int) -> Dictionary:
+		var k := (i + 0.5) / 26.0
+		return {"at": _from + way * k + _jitter(0.06), "v": way / t * 0.22 + _jitter(0.35), "size": _rng.randf_range(0.34, 0.5), "life": _rng.randf_range(0.26, 0.42), "delay": t * k, "gravity": -1.5, "grow": 1.5, "spin": 1.5, "color": Color(0.26, 0.2, 0.17)},
+		{"sheet": Kit.BLAST, "frames": Vector2(2, 34), "heat": 4.0, "cover": 0.55, "soft": 0.2})
+	_sprites(0.0, t + 0.7, Sprite.SPARK, 34, func(i: int) -> Dictionary:
+		var k := (i + 0.5) / 34.0
+		return {"at": _from + way * k + _jitter(0.12), "v": way / t * 0.3 + _jitter(1.4), "size": 0.022, "life": _rng.randf_range(0.25, 0.6), "delay": t * k, "gravity": 2.0, "stretch": 1.6, "color": Color("ff8a30"), "bright": 1.6})
+	_explode(t, hit, 1.7)
+	_flames(t + 0.05, _to, 7, 0.2, 0.85, 1.05, 1.0)
+	_smoke(t + 0.18, _to + Vector3.UP * 0.5 * unit, 7, 0.7, Color("2a2320"), 0.55, 1.3)
+	_ground(t, 2.6, Ground.SCORCH, _to, 1.75, {"color": Color("ff5a10"), "hot": Color("ffd080")})
+	_ground(t, 0.5, Ground.SHOCK, _to, 2.7, {"color": Color("ff7a28"), "hot": Color("ffe0a8")})
+	_light_hold = 1.0
 
 func _fire_area() -> void:
 	_land_time = AREA_STRIKE
-	_circle()
 	var t := _land_time
-	# The middle column goes up first, the ring of fire follows it round.
-	_add(t - 0.06, COLUMN, Face.UPRIGHT, _to, 2.6, 0.85, {"param": Vector4(0.2, 1.0, 0, 0)})
-	_impact(t, _to + Vector3.UP * CHEST * unit, 2.3, 16)
-	for index in 10:
-		var at := _to + _spoke(index, 10, _reach * 0.72)
-		_add(t + index * 0.022, FLAME, Face.UPRIGHT, at, _rng.randf_range(1.0, 1.5), _rng.randf_range(0.65, 0.95), {"param": Vector4(0.3, 0, 0, 0), "spin": _rng.randf_range(-0.2, 0.2)})
-	for index in 9:
-		_add(t + _rng.randf_range(0.1, 0.45), FLAME, Face.UPRIGHT, _to + _around(0.3, _reach * 0.85), _rng.randf_range(0.5, 0.95), _rng.randf_range(0.5, 0.8), {"param": Vector4(0.36, 0, 0, 0)})
-	_ground_ring(t, _to, _reach * 1.15, 0.55)
-	_ground_ring(t + 0.12, _to, _reach * 0.85, 0.5)
-	_embers(t, _to, 34, _reach * 0.8)
+	_sigil(1.5)
+	# Embers are drawn in and the ground begins to give before it all goes up.
+	_draw_in(0.05, t - 0.05, _to + Vector3.UP * 0.4 * unit, _reach * 1.1, 46, Color("ff8a30"))
+	_ground(t - 0.22, 2.4, Ground.CRACKS, _to, _reach * 1.25, {"color": Color("ff4a0a"), "hot": Color("ffd27a"), "strength": 1.4, "plates": 1.0})
+	_ground(t, 3.0, Ground.SCORCH, _to, _reach * 1.3, {"color": Color("ff5a10"), "hot": Color("ffd080")})
+	_explode(t, _to + Vector3.UP * 0.9 * unit, 2.5)
+	# The pillar in the middle, then fire breaking out round the circle.
+	_sprites(t, 1.35, Sprite.GAS, 5, func(i: int) -> Dictionary:
+		return {"at": _to + _around(0.0, 0.3), "size": _rng.randf_range(2.5, 3.3), "life": 1.0 + i * 0.07, "delay": i * 0.03, "color": Color(0.3, 0.24, 0.2)},
+		{"sheet": Kit.FLAME, "loop_rate": 34.0, "upright": 1.0, "heat": 0.6, "cover": 0.35, "soft": 0.15, "lift": 0.5 * unit})
+	for index in 8:
+		var at := _to + _spoke(index, 8, _reach * 0.72)
+		_explode(t + 0.07 + index * 0.035, at + Vector3.UP * 0.4 * unit, _rng.randf_range(0.9, 1.25), false)
+	_flames(t + 0.1, _to, 20, _reach * 0.3 / unit, _reach * 0.95 / unit, 1.35, 1.25)
+	_smoke(t + 0.35, _to + Vector3.UP * 1.0 * unit, 14, _reach * 0.7 / unit, Color("241d1a"), 0.9, 1.7)
+	_embers(t, _to, 90, _reach / unit, Color("ff8a30"))
+	_ground(t, 0.6, Ground.SHOCK, _to, _reach * 1.6, {"color": Color("ff7a28"), "hot": Color("ffe0a8"), "strength": 1.2})
+	_light_hold = 1.6
 
 func _blizzard() -> void:
-	var hit := _throw(0.0, 0.0)
-	var along := (hit - _from).normalized()
-	# Three crystals fly in a cluster, a cold wake turning behind them.
-	for index in 3:
-		var aside: Vector3 = along.cross(Vector3.UP).normalized() * [0.0, 0.26, -0.26][index] + Vector3.UP * [0.14, -0.1, -0.1][index]
-		_add(index * 0.03, STAR, Face.CAMERA, _from + aside * unit, 0.5, _land_time - index * 0.03, {"param": Vector4(0.22, 0, 0, 0), "drift": (hit - _from) / (_land_time - index * 0.03) / unit, "spin_speed": 9.0, "steady": true})
-	for index in 10:
-		var k := (index + 0.5) / 10.0
-		_add(_land_time * k, SWIRL if index % 3 == 0 else STAR, Face.CAMERA, _from.lerp(hit, k) + _jitter(0.2), 0.42 if index % 3 == 0 else 0.22, 0.4, {"param": Vector4(3, 0.5, 0.16, 0) if index % 3 == 0 else Vector4(0.12, 0, 0, 0), "spin_speed": 5.0})
+	# As in the reference: ice breaks out of the ground in a line that runs at the target and ends in the greatest.
+	var hit := _throw()
+	_land_time = maxf(_land_time, 0.34)
 	var t := _land_time
-	_impact(t, hit, 1.5, 12)
-	# Crystals burst out of the ground around the target's feet.
-	for index in 7:
-		var lean := (index - 3) / 3.0
-		_add(t + absf(lean) * 0.06, SHARD, Face.UPRIGHT, _to + _spoke(index, 7, 0.5), lerpf(1.15, 0.62, absf(lean)) * _rng.randf_range(0.9, 1.1), 0.95, {"param": Vector4(0.2, 1, 0, 0), "spin": lean * 0.34, "priority": 3 - absi(index - 3)})
-	_ground_ring(t, _to, 1.7, 0.5)
-	_twinkles(t, _to, 14, 1.1)
+	var start := Vector3(_from.x, _to.y, _from.z)
+	var line := _to - start
+	var away := maxf(line.length(), 0.01)
+	var ahead := line / away
+	var aside := ahead.cross(Vector3.UP).normalized()
+	var list: Array[Dictionary] = []
+	var steps := clampi(int((away - 1.0 * unit) / (0.72 * unit)), 0, 9)
+	var feet: Array[Vector3] = []
+	for index in steps:
+		var k := (index + 0.5) / maxf(steps, 1.0)
+		var foot := start + ahead * lerpf(0.95 * unit, away - 0.75 * unit, k) + aside * _rng.randf_range(-0.14, 0.14) * unit
+		foot.y = _height(foot)
+		feet.append(foot)
+		var delay := t * lerpf(0.12, 0.92, k)
+		_cluster(list, foot, lerpf(1.0, 1.55, k) * _rng.randf_range(0.9, 1.15), delay, 4, 1.15)
+		_ice_break(delay, foot, 0.62 + 0.2 * k)
+	_cluster(list, _to, 2.7, t, 8, 1.25)
+	_crystals(0.0, list, 1.15)
+	_halo(0.0, t, _from, hit, 0.7, Color("8fd4ff"))
+	_sprites(0.0, t + 0.5, Sprite.GLINT, 26, func(i: int) -> Dictionary:
+		var k := (i + 0.5) / 26.0
+		return {"at": _from.lerp(hit, k) + _jitter(0.18), "v": _jitter(0.5), "size": _rng.randf_range(0.08, 0.2), "life": _rng.randf_range(0.25, 0.5), "delay": t * k, "color": Color("a8e0ff"), "bright": 1.3})
+	_ice_break(t, _to, 1.7)
+	_flare(t, _to + Vector3.UP * 0.35 * unit, 2.1, 0.42, Color("bfe8ff"))
+	_mist(t, _to, 12, 1.0, 1.1)
+	for foot in feet: _mist(t * 0.6, foot, 3, 0.4, 0.75)
+	_ground(t, 2.6, Ground.FROST, _to, 2.1, {"color": Color("7cc6f5"), "hot": Color("e8f8ff"), "seed": _rng.randf()})
+	for index in feet.size():
+		if index % 2 == 0: _ground(t * 0.5, 2.2, Ground.FROST, feet[index], 1.0, {"color": Color("7cc6f5"), "seed": _rng.randf()})
+	_melt(t + 1.15, list)
+	_light_hold = 1.5
 
 func _blizzard_area() -> void:
 	_land_time = AREA_STRIKE
-	_circle()
 	var t := _land_time
-	# Wind blades sweep round before the ice breaks through.
-	for index in 5:
-		var angle := TAU * index / 5.0
-		_add(0.18 + index * 0.06, CRESCENT, Face.GROUND, _to + Vector3.UP * 0.35 * unit, _reach * _rng.randf_range(0.7, 1.0) / unit, 0.42, {"param": Vector4(0.2, 0.86, 0, 0), "spin": angle, "spin_speed": -7.0, "glow": 0.1})
-	_add(0.15, SWIRL, Face.GROUND, _to, _reach / unit, 0.8, {"param": Vector4(4, 0.55, 0.1, 0), "spin_speed": 6.0, "glow": 0.1})
-	_impact(t, _to + Vector3.UP * CHEST * unit, 2.1, 14)
-	for index in 5:
-		_add(t + index * 0.012, SHARD, Face.UPRIGHT, _to + _spoke(index, 5, 0.45), _rng.randf_range(1.3, 1.75), 1.15, {"param": Vector4(0.2, 1, 0, 0), "spin": _rng.randf_range(-0.22, 0.22), "priority": 3})
-	for index in 14:
-		var ring := 0.55 if index % 2 == 0 else 0.88
-		_add(t + 0.06 + ring * 0.14 + index * 0.006, SHARD, Face.UPRIGHT, _to + _spoke(index, 14, _reach * ring), _rng.randf_range(0.6, 1.1), _rng.randf_range(0.85, 1.05), {"param": Vector4(0.22, 1, 0, 0), "spin": _rng.randf_range(-0.34, 0.34)})
-	_ground_ring(t, _to, _reach * 1.15, 0.6)
-	_twinkles(t, _to, 32, _reach)
+	_sigil(1.4)
+	# Snow is swept into the circle, then the ice breaks out from the middle to its rim.
+	_swirl(0.05, t + 0.35, _to, _reach * 1.05, 90, Color("cfeeff"))
+	_ground(0.2, 3.2, Ground.FROST, _to, _reach * 1.35, {"color": Color("7cc6f5"), "hot": Color("e8f8ff"), "seed": _rng.randf()})
+	var list: Array[Dictionary] = []
+	_cluster(list, _to, 3.1, t, 8, 1.35)
+	for ring in 2:
+		var count := 6 + ring * 5
+		for index in count:
+			var foot := _to + _spoke(index, count, _reach * (0.52 + 0.4 * ring))
+			foot.y = _height(foot)
+			_cluster(list, foot, _rng.randf_range(1.15, 1.75) - ring * 0.35, t + 0.05 + 0.08 * ring + _rng.randf_range(0.0, 0.04), 3, 1.0, (foot - _to).normalized() * 0.32)
+			if (index + ring) % 2 == 0: _ice_break(t + 0.05 + 0.08 * ring, foot, 0.8)
+	_crystals(0.0, list, 1.3)
+	_ice_break(t, _to, 2.4)
+	_flare(t, _to + Vector3.UP * 0.5 * unit, 3.2, 0.5, Color("bfe8ff"))
+	_mist(t, _to, 30, _reach / unit, 1.5)
+	_ground(t, 0.6, Ground.SHOCK, _to, _reach * 1.6, {"color": Color("7cc6ff"), "hot": Color("f0fbff")})
+	_melt(t + 1.35, list)
+	_light_hold = 1.8
 
 func _thunder() -> void:
-	_land_time = 0.3
-	var sky := _to + Vector3.UP * 5.6 * unit
-	_add(0.0, RING, Face.GROUND, sky, 1.4, 0.45, {"param": Vector4(0.9, 0.35, 0.09, 0.4), "spin_speed": 6.0})
-	_add(0.05, CIRCLE, Face.GROUND, _to, 1.15, 0.7, {"spin_speed": 3.0, "glow": 0.1})
+	_land_time = 0.34
 	var t := _land_time
-	_strike(t - 0.04, _to, 3.0, 0.3)
-	_strike(t + 0.1, _to, 3.0, 0.24)
-	_impact(t, _to + Vector3.UP * 0.5 * unit, 1.8, 11)
-	_sparks_on_ground(t, _to, 1.7, 5)
-	_ground_ring(t, _to, 1.7, 0.35)
-	_add(t + 0.02, STAR, Face.CAMERA, _to + Vector3.UP * 0.5 * unit, 1.6, 0.35, {"param": Vector4(0.1, 0, 0, 0)})
+	var sky := _to + Vector3(_rng.randf_range(-0.6, 0.6), 7.0, _rng.randf_range(-0.6, 0.6)) * unit
+	_cloud(0.0, t + 0.75, sky, 9, 1.0)
+	# A feeler finds the way, the great stroke follows it and strikes twice more.
+	_bolts(t - 0.12, 0.2, [_stroke(sky, _to, 0.1, 0.0, 2)], 0.45, 0.1)
+	_strike(t, sky, _to, 0.46, 9)
+	_strike(t + 0.13, sky, _to, 0.34, 6)
+	_strike(t + 0.27, sky, _to, 0.17, 4)
+	_ground_arcs(t, _to, 1.7, 7)
+	_ground_arcs(t + 0.18, _to, 1.4, 5)
+	_flare(t, _to + Vector3.UP * 0.25 * unit, 1.9, 0.28, Color("a8a8ff"))
+	_spatter(t, _to + Vector3.UP * 0.15 * unit, 46, 6.5, Color("ffe6a0"))
+	_ground(t, 0.42, Ground.SHOCK, _to, 2.6, {"color": Color("7a7cff"), "hot": Color.WHITE})
+	_ground(t, 2.2, Ground.SCORCH, _to, 1.35, {"color": Color("8a8cff"), "hot": Color("ffffff")})
+	_ground(t, 1.0, Ground.CRACKS, _to, 1.7, {"color": Color("5a5cff"), "hot": Color("f4f2ff"), "seed": _rng.randf()})
+	_smoke(t + 0.12, _to, 5, 0.4, Color("4a4850"), 0.35, 1.0)
+	_light_hold = 0.6
 
 func _thunder_area() -> void:
 	_land_time = AREA_STRIKE + 0.1
-	_circle()
 	var t := _land_time
+	_sigil(1.5)
+	var sky := _to + Vector3.UP * 8.0 * unit
+	_cloud(0.0, t + 1.0, sky, 24, _reach * 0.75 / unit)
 	# Bolts walk round the circle, then the great one falls in the middle.
-	for index in 6:
-		var at := _to + _spoke(index * 2 + index / 3, 6, _reach * _rng.randf_range(0.55, 0.85))
-		var when := 0.24 + index * 0.065
-		_strike(when, at, 2.6, 0.26)
-		_add(when + 0.03, BURST, Face.CAMERA, at + Vector3.UP * 0.25 * unit, 0.8, 0.28, {"param": Vector4(9, 0.18, 0.09, 0)})
-	for repeat in 3: _strike(t - 0.04 + repeat * 0.1, _to, 3.6, 0.28, 0.055)
-	_impact(t, _to + Vector3.UP * 0.6 * unit, 2.8, 15)
-	_sparks_on_ground(t, _to, _reach * 1.1, 8)
-	_sparks_on_ground(t + 0.16, _to, _reach * 0.85, 6)
-	_ground_ring(t, _to, _reach * 1.2, 0.45)
-	_ground_ring(t + 0.1, _to, _reach * 0.8, 0.4)
+	for index in 7:
+		var at := _to + _spoke(index * 3, 7, _reach * _rng.randf_range(0.55, 0.9))
+		at.y = _height(at)
+		var when := 0.2 + index * 0.062
+		_strike(when, at + Vector3(_rng.randf_range(-1, 1), 7.4, _rng.randf_range(-1, 1)) * unit, at, 0.16, 3)
+		_flare(when, at + Vector3.UP * 0.2 * unit, 1.0, 0.24, Color("a8a8ff"))
+		_spatter(when, at + Vector3.UP * 0.1 * unit, 12, 4.0, Color("ffe6a0"))
+		_ground(when, 1.6, Ground.SCORCH, at, 0.7, {"color": Color("8a8cff"), "hot": Color.WHITE})
+	_strike(t, sky, _to, 0.8, 13)
+	_strike(t + 0.11, sky + _jitter(0.8), _to, 0.6, 10)
+	_strike(t + 0.24, sky + _jitter(0.8), _to, 0.3, 8)
+	_strike(t + 0.4, sky + _jitter(0.8), _to, 0.2, 6)
+	for index in 5:
+		var at := _to + _spoke(index, 5, _reach * 0.8)
+		_strike(t + 0.05 + index * 0.06, sky + _jitter(1.0), Vector3(at.x, _height(at), at.z), 0.13, 3)
+	_ground_arcs(t, _to, _reach * 1.25 / unit, 12)
+	_ground_arcs(t + 0.2, _to, _reach / unit, 9)
+	_flare(t, _to + Vector3.UP * 0.4 * unit, 3.2, 0.34, Color("a8a8ff"))
+	_spatter(t, _to + Vector3.UP * 0.2 * unit, 90, 9.0, Color("ffe6a0"))
+	_orb(t, 0.4, Orb.BUBBLE, _to + Vector3.UP * 0.3 * unit, _reach * 1.2 / unit, {"color": Color("7a7cff"), "hot": Color.WHITE}, _swell(0.15))
+	_ground(t, 0.5, Ground.SHOCK, _to, _reach * 1.7, {"color": Color("7a7cff"), "hot": Color.WHITE, "strength": 1.3})
+	_ground(t, 1.3, Ground.CRACKS, _to, _reach * 1.25, {"color": Color("5a5cff"), "hot": Color("f4f2ff"), "seed": _rng.randf(), "strength": 1.3})
+	_ground(t, 2.4, Ground.SCORCH, _to, _reach, {"color": Color("8a8cff"), "hot": Color.WHITE})
+	_smoke(t + 0.2, _to, 12, _reach * 0.6 / unit, Color("4a4850"), 0.4, 1.4)
+	_light_hold = 1.0
 
 func _stone() -> void:
 	_land_time = 0.62
 	var t := _land_time
-	_add(0.0, CIRCLE, Face.GROUND, _to, 1.15, 0.75, {"spin_speed": -1.5, "glow": 0.1})
-	# Rubble gathers overhead into a boulder that drops on the target.
-	var top := _to + Vector3.UP * 3.6 * unit
-	for index in 8:
-		var start := _to + _spoke(index, 8, 1.2)
-		_add(0.02 * index, ROCK, Face.CAMERA, start, _rng.randf_range(0.16, 0.28), 0.34, {"param": Vector4(0.75, 0, 0, 0), "drift": (top - start) / 0.34 / unit, "spin_speed": 5.0, "steady": true, "glow": 0.2})
-	var fall := (_to + Vector3.UP * 0.9 * unit - top) / unit
-	_add(0.3, ROCK, Face.CAMERA, top, 0.95, 0.16, {"param": Vector4(0.8, 0, 0, 0), "spin_speed": 1.5, "steady": true, "grow_from": 0.3, "priority": 3})
-	_add(0.46, ROCK, Face.CAMERA, top, 0.95, t - 0.46, {"param": Vector4(0.8, 0, 0, 0), "drift": fall / (t - 0.46), "spin_speed": 1.5, "steady": true, "priority": 3})
-	for index in 4:
-		_add(0.48 + index * 0.02, SLIVER, Face.UPRIGHT, top + _jitter(0.6), 0.9, 0.22, {"param": Vector4(0.05, 0, 0, 0), "drift": fall * 2.5})
-	_impact(t, _to + Vector3.UP * 0.6 * unit, 1.7, 10)
-	_add(t, CRACK, Face.GROUND, _to, 2.1, 0.9, {"param": Vector4(8, 0.06, 0, 0), "glow": 0.1})
-	_ground_ring(t, _to, 1.8, 0.45)
-	_rubble(t, _to + Vector3.UP * 0.5 * unit, 12, 0.3)
+	var top := _to + Vector3.UP * 4.3 * unit
+	_ground(0.0, 0.9, Ground.CRACKS, _to, 1.1, {"color": Color("d8601a"), "hot": Color("ffc87a"), "strength": 0.8, "plates": 1.0})
+	# Stones are torn up and close into a boulder that comes down on the target.
+	_rubble(0.0, 0.44, 22, func(i: int) -> Dictionary:
+		var at := _to + _around(0.7, 1.7)
+		at.y = _height(at)
+		var delay := _rng.randf_range(0.0, 0.14)
+		var life := 0.42 - delay
+		return {"at": at, "v": (top + _jitter(0.35) - at) / life / unit, "size": _rng.randf_range(0.07, 0.22), "life": life * 1.3, "delay": delay, "spin": _rng.randf_range(4, 10)}, 1.6)
+	_mist(0.05, _to, 5, 0.9, 0.55, Color("c4a884"))
+	var fall := t - 0.44
+	_boulder(0.24, t - 0.24, top, 0.92, func(node: Node3D, k: float) -> void:
+		var age := k * (t - 0.24)
+		var drop := clampf((age - 0.2) / fall, 0.0, 1.0)
+		node.position = top.lerp(_to + Vector3.UP * 0.7 * unit, drop * drop)
+		node.scale = Vector3.ONE * 0.92 * unit * smoothstep(0.0, 0.16, age))
+	_sprites(0.42, fall + 0.3, Sprite.SPARK, 24, func(i: int) -> Dictionary:
+		return {"at": top + _jitter(0.7) - Vector3.UP * _rng.randf_range(0, 2.0) * unit, "v": Vector3.DOWN * 13.0, "size": 0.02, "life": 0.22, "delay": _rng.randf_range(0.0, fall), "stretch": 5.0, "color": Color("ffb468"), "bright": 0.7})
+	_crash(t, _to, 1.0)
+	_ground(t, 2.6, Ground.CRACKS, _to, 2.5, {"color": Color("d8601a"), "hot": Color("ffc87a"), "seed": _rng.randf(), "strength": 0.9, "plates": 1.0})
+	var list: Array[Dictionary] = []
+	for index in 9:
+		var foot := _to + _spoke(index, 9, _rng.randf_range(0.6, 1.0))
+		foot.y = _height(foot)
+		var out := (foot - _to).normalized()
+		list.append({"at": foot, "way": (Vector3.UP + out * _rng.randf_range(0.5, 1.0)).normalized(), "height": _rng.randf_range(0.5, 1.05) * unit, "radius": _rng.randf_range(0.17, 0.3) * unit, "delay": t + _rng.randf_range(0.0, 0.04)})
+	_slabs(list, 0.85)
+	_light_hold = 0.7
 
 func _stone_area() -> void:
 	_land_time = AREA_STRIKE
-	_circle()
 	var t := _land_time
+	_sigil(1.4)
+	_ground(0.15, 3.0, Ground.CRACKS, _to, _reach * 1.35, {"color": Color("d8601a"), "hot": Color("ffc87a"), "strength": 0.9, "plates": 1.0})
+	_rubble(0.1, 0.9, 40, func(i: int) -> Dictionary:
+		var at := _to + _around(0.2, _reach * 0.95 / unit)
+		at.y = _height(at)
+		return {"at": at, "v": Vector3(0, _rng.randf_range(0.8, 2.4), 0), "size": _rng.randf_range(0.03, 0.12), "life": 0.8, "delay": _rng.randf_range(0.0, 0.2), "gravity": 0.5, "spin": _rng.randf_range(1, 5)}, 1.2)
+	# Slabs heave up from the middle outward, leaning away from it.
+	var list: Array[Dictionary] = []
+	for index in 6:
+		var foot := _to + _spoke(index, 6, _reach * 0.2)
+		foot.y = _height(foot)
+		list.append({"at": foot, "way": (Vector3.UP * 2.4 + (foot - _to).normalized() * _rng.randf_range(0.2, 0.9)).normalized(), "height": _rng.randf_range(1.9, 3.0) * unit, "radius": _rng.randf_range(0.4, 0.6) * unit, "delay": t + _rng.randf_range(0.0, 0.04)})
+	for ring in 2:
+		var count := 10 + ring * 7
+		for index in count:
+			var foot := _to + _spoke(index, count, _reach * (0.52 + 0.4 * ring))
+			foot.y = _height(foot)
+			list.append({"at": foot, "way": (Vector3.UP * 1.5 + (foot - _to).normalized() * _rng.randf_range(0.5, 1.2) + _jitter(0.2)).normalized(), "height": (_rng.randf_range(1.0, 1.9) - ring * 0.4) * unit, "radius": _rng.randf_range(0.24, 0.42) * unit, "delay": t + 0.07 + ring * 0.08 + _rng.randf_range(0.0, 0.05)})
+	_slabs(list, 1.0)
+	_crash(t, _to, 1.7)
 	for index in 7:
-		_add(0.12 + index * 0.05, ROCK, Face.CAMERA, _to + _around(0.4, _reach * 0.8), _rng.randf_range(0.12, 0.22), 0.4, {"param": Vector4(0.75, 0, 0, 0), "drift": Vector3.UP * 1.6, "spin_speed": 3.0, "glow": 0.2})
-	_add(t - 0.05, CRACK, Face.GROUND, _to, _reach * 1.15 / unit, 1.1, {"param": Vector4(10, 0.05, 0, 0), "glow": 0.08})
-	# Slabs heave up from the middle outward.
-	for index in 4:
-		_add(t + index * 0.015, SHARD, Face.UPRIGHT, _to + _spoke(index, 4, 0.45), _rng.randf_range(1.1, 1.5), 1.1, {"param": Vector4(0.4, 0.8, 0, 0), "spin": _rng.randf_range(-0.3, 0.3), "priority": 3})
-	for index in 12:
-		var ring := 0.5 if index % 2 == 0 else 0.85
-		_add(t + 0.05 + ring * 0.2, SHARD, Face.UPRIGHT, _to + _spoke(index, 12, _reach * ring), _rng.randf_range(0.5, 0.95), _rng.randf_range(0.8, 1.0), {"param": Vector4(0.42, 0.8, 0, 0), "spin": _rng.randf_range(-0.4, 0.4)})
-	_impact(t, _to + Vector3.UP * 0.7 * unit, 2.2, 11)
-	_ground_ring(t, _to, _reach * 1.2, 0.5)
-	_rubble(t, _to + Vector3.UP * 0.6 * unit, 24, 0.32)
+		var at := _to + _spoke(index, 7, _reach * 0.8)
+		at.y = _height(at)
+		_mist(t + 0.1 + index * 0.015, at, 3, 0.5, 1.0, Color("c4a884"))
+	_ground(t, 0.6, Ground.SHOCK, _to, _reach * 1.6, {"color": Color("c89a62"), "hot": Color("ffe6c0")})
+	_light_hold = 1.0
 
 func _water() -> void:
-	var hit := _throw(0.72, 0.44)
-	for index in 12:
-		var k := (index + 0.5) / 12.0
-		var at := _from.lerp(hit, k)
-		_add(_land_time * k, SWIRL if index % 2 == 0 else ORB, Face.CAMERA, at + _jitter(0.14), 0.5 if index % 2 == 0 else 0.2, 0.32, {"param": Vector4(2, 0.7, 0.24, 0) if index % 2 == 0 else Vector4(0.55, 0, 0, 0), "spin_speed": 8.0, "drift": Vector3.DOWN * 0.6})
+	var hit := _throw()
 	var t := _land_time
-	_impact(t, hit, 1.35, 9)
-	_add(t, CROWN, Face.UPRIGHT, _to, 1.5, 0.7, {"param": Vector4(0.75, 1.5, 0, 0)})
-	_add(t + 0.07, CROWN, Face.UPRIGHT, _to, 1.1, 0.6, {"param": Vector4(0.8, 1.6, 0, 0)})
-	for index in 3: _ground_ring(t + index * 0.1, _to, 1.9 - index * 0.35, 0.55)
-	_drops(t, _to + Vector3.UP * 0.4 * unit, 16)
+	_orb(0.0, t, Orb.WATER, _from, 0.34, {"color": Color("3c9cf0"), "hot": Color("e6f8ff"), "bend": 0.07}, _fly(_from, hit))
+	_halo(0.0, t, _from, hit, 0.75, Color("3a8cf0"))
+	# Two threads of water wind about its path.
+	var lines: Array[Dictionary] = []
+	for thread in 3: lines.append({"points": _helix(_from, hit, 0.3, 2.2, TAU * thread / 3.0), "width": 0.075 * unit, "delay": 0.0, "taper": 0.8})
+	_ribbon(0.0, t + 0.22, Ribbon.THREAD, lines, {"color": Color("4aa4ff"), "hot": Color("e0f5ff"), "draw_time": t + 0.16, "tail": 0.45})
+	var way := hit - _from
+	_drops(0.0, t + 0.6, 44, func(i: int) -> Dictionary:
+		var k := (i + 0.5) / 44.0
+		return {"at": _from + way * k + _jitter(0.16), "v": way / t * 0.25 + _jitter(0.9), "size": _rng.randf_range(0.02, 0.055), "life": _rng.randf_range(0.3, 0.55), "delay": t * k, "gravity": 8.0})
+	_splash(t, _to, 2.25, 0.95)
+	for index in 3:
+		var side := _to + _spoke(index, 3, 0.7)
+		_splash(t + 0.04 + index * 0.03, Vector3(side.x, _height(side), side.z), _rng.randf_range(1.2, 1.6), 0.8)
+	_gush(t, _to + Vector3.UP * 0.3 * unit, 70, 5.4)
+	_flare(t, hit, 1.6, 0.22, Color("8fd0ff"), false)
+	_mist(t + 0.04, _to, 8, 0.8, 0.9, Color("bfe0ff"), 0.6)
+	_orb(t, 0.32, Orb.BUBBLE, hit, 1.6, {"color": Color("5cb0ff"), "hot": Color.WHITE}, _swell(0.2))
+	_ground(t, 2.2, Ground.RIPPLE, _to, 2.4, {"color": Color("2f7fd0"), "hot": Color("d8f2ff"), "seed": _rng.randf()})
+	_light_hold = 0.7
 
 func _water_area() -> void:
 	_land_time = AREA_STRIKE
-	_circle()
 	var t := _land_time
+	_sigil(1.2)
 	# A whirlpool draws in, then the geysers break out of it.
-	_add(0.1, SWIRL, Face.GROUND, _to, _reach * 1.05 / unit, 1.15, {"param": Vector4(3, 0.8, 0.16, 0), "spin_speed": 7.0, "glow": 0.1})
-	_add(t - 0.05, COLUMN, Face.UPRIGHT, _to, 2.4, 0.8, {"param": Vector4(0.26, 0.8, 0, 0)})
-	_add(t, CROWN, Face.UPRIGHT, _to, 2.4, 0.85, {"param": Vector4(0.8, 1.35, 0, 0), "priority": 3})
+	_ground(0.05, 2.1, Ground.WHIRL, _to, _reach * 1.2, {"color": Color("2f86e0"), "hot": Color("e0f6ff")})
+	_swirl(0.05, t + 0.3, _to, _reach * 1.05, 60, Color("9cd4ff"))
+	_beam(t - 0.02, 1.15, Beam.WATER, _to, 0.72, 4.6, {"color": Color("3f97ea"), "hot": Color("eafaff"), "flare": 0.9})
+	_beam(t, 1.05, Beam.WATER, _to, 0.45, 5.2, {"color": Color("58aef5"), "hot": Color("ffffff"), "flare": 0.5, "seed": 0.4})
+	_splash(t, _to, 3.3, 1.1)
 	for index in 7:
-		var at := _to + _spoke(index, 7, _reach * 0.7)
-		_add(t + 0.04 + index * 0.03, COLUMN, Face.UPRIGHT, at, _rng.randf_range(1.0, 1.4), 0.65, {"param": Vector4(0.26, 0.9, 0, 0)})
-		_add(t + 0.08 + index * 0.03, CROWN, Face.UPRIGHT, at, 0.8, 0.55, {"param": Vector4(0.8, 1.3, 0, 0)})
-	_impact(t, _to + Vector3.UP * CHEST * unit, 1.9, 9)
-	for index in 3: _ground_ring(t + index * 0.13, _to, _reach * (1.25 - index * 0.2), 0.65)
-	_drops(t, _to + Vector3.UP * 0.8 * unit, 34)
+		var at := _to + _spoke(index, 7, _reach * 0.75)
+		at.y = _height(at)
+		var when := t + 0.06 + index * 0.035
+		_beam(when, 0.85, Beam.WATER, at, 0.3, _rng.randf_range(1.9, 2.7), {"color": Color("3f97ea"), "hot": Color("eafaff"), "flare": 0.9, "seed": _rng.randf()})
+		_splash(when, at, 1.5, 0.85)
+	_gush(t, _to + Vector3.UP * 1.0 * unit, 150, 7.0, _reach * 0.25 / unit)
+	_mist(t + 0.05, _to, 24, _reach / unit, 1.3, Color("bfe0ff"), 0.6)
+	_flare(t, _to + Vector3.UP * 0.8 * unit, 2.8, 0.26, Color("8fd0ff"), false)
+	_orb(t, 0.42, Orb.BUBBLE, _to + Vector3.UP * 0.2 * unit, _reach * 1.25 / unit, {"color": Color("5cb0ff"), "hot": Color.WHITE}, _swell(0.2))
+	_ground(t + 0.1, 2.4, Ground.RIPPLE, _to, _reach * 1.5, {"color": Color("2f7fd0"), "hot": Color("d8f2ff"), "seed": _rng.randf()})
+	_light_hold = 1.0
+
+func _holy() -> void:
+	_land_time = 0.55
+	var t := _land_time
+	var gold := Color("ffc653")
+	_ground(0.0, 1.7, Ground.SIGIL, _to, 1.6, {"color": gold, "hot": Color("fffbe8")})
+	# Threads of light wind down onto the target, then the sky opens over it.
+	var lines: Array[Dictionary] = []
+	for thread in 5:
+		var angle := TAU * thread / 5.0
+		var high := _to + Vector3(cos(angle) * 1.7, 5.4, sin(angle) * 1.7) * unit
+		lines.append({"points": _helix(high, _to + Vector3.UP * 0.6 * unit, 0.5, 1.2, angle, true), "width": 0.07 * unit, "delay": thread * 0.02, "taper": 0.6})
+	_ribbon(0.0, t + 0.1, Ribbon.THREAD, lines, {"color": gold, "hot": Color("fffbe8"), "draw_time": t, "tail": 0.42, "strength": 1.2})
+	_draw_in(0.05, t, _to + Vector3.UP * CHEST * unit, 2.0, 36, Color("ffe08a"))
+	_orb(0.1, t - 0.08, Orb.LIGHT, _to + Vector3.UP * CHEST * unit, 0.3, {"color": gold, "hot": Color("fffef4")}, func(node: Node3D, k: float) -> void: node.scale = Vector3.ONE * 0.3 * unit * sin(k * PI * 0.5) * (1.0 - smoothstep(0.86, 1.0, k)))
+	_beam(t - 0.06, 1.05, Beam.LIGHT, _to, 0.95, 9.0, {"color": Color("ffc24a"), "hot": Color("fffdf2"), "strength": 1.15, "flare": 0.3})
+	_beam(t - 0.06, 0.8, Beam.LIGHT, _to, 0.42, 9.0, {"color": Color("ffe8a8"), "hot": Color.WHITE, "strength": 1.3})
+	_flare(t, _to + Vector3.UP * CHEST * unit, 3.2, 0.55, Color("ffe08a"))
+	_star(t, _to + Vector3.UP * CHEST * unit, 2.6, 0.6, Color("fff0c0"))
+	_orb(t, 0.5, Orb.BUBBLE, _to + Vector3.UP * CHEST * unit, 2.1, {"color": gold, "hot": Color.WHITE, "strength": 1.4}, _swell(0.15))
+	_ground(t, 0.6, Ground.SHOCK, _to, 3.0, {"color": Color("ffcf62"), "hot": Color("fffbe8"), "strength": 1.2})
+	_ground(t, 1.5, Ground.POOL, _to, 2.6, {"color": gold, "hot": Color("fffbe8"), "strength": 1.1})
+	_spatter(t, _to + Vector3.UP * CHEST * unit, 40, 6.0, Color("ffe6a0"), 2.0)
+	_motes(t, _to, 46, 1.2, 1.3, Color("ffe08a"))
+	_light_hold = 1.1
+
+func _holy_area() -> void:
+	_land_time = AREA_STRIKE + 0.12
+	var t := _land_time
+	var gold := Color("ffc653")
+	_sigil(1.9)
+	_ground(0.1, 2.0, Ground.POOL, _to, _reach * 1.5, {"color": gold, "hot": Color("fffbe8"), "strength": 0.8})
+	_draw_in(0.05, t, _to + Vector3.UP * 1.4 * unit, _reach * 1.2, 60, Color("ffe08a"))
+	# Spears of light fall round the circle one after another; the last is the heaven's whole weight.
+	for index in 8:
+		var at := _to + _spoke(index * 3, 8, _reach * 0.78)
+		at.y = _height(at)
+		var when := 0.16 + index * 0.06
+		_beam(when, 0.75, Beam.LIGHT, at, 0.27, 8.0, {"color": gold, "hot": Color("fffdf2"), "strength": 1.1, "open_time": 0.07, "flare": 0.6})
+		_flare(when + 0.05, at + Vector3.UP * 0.15 * unit, 1.1, 0.3, Color("ffe08a"))
+		_ground(when + 0.05, 0.5, Ground.SHOCK, at, 1.1, {"color": Color("ffcf62"), "hot": Color("fffbe8")})
+		_spatter(when + 0.05, at + Vector3.UP * 0.1 * unit, 9, 3.6, Color("ffe6a0"), 3.0)
+	_beam(t - 0.06, 1.35, Beam.LIGHT, _to, _reach * 0.82 / unit, 11.0, {"color": Color("ffb840"), "hot": Color("ffe9b0"), "strength": 0.75, "flare": 0.2})
+	_beam(t - 0.06, 1.15, Beam.LIGHT, _to, _reach * 0.34 / unit, 11.0, {"color": Color("ffe8a8"), "hot": Color.WHITE, "strength": 1.3, "flare": 0.4})
+	_flare(t, _to + Vector3.UP * 1.2 * unit, 5.2, 0.65, Color("ffe08a"))
+	_star(t, _to + Vector3.UP * 1.2 * unit, 4.2, 0.75, Color("fff0c0"))
+	_orb(t, 0.65, Orb.BUBBLE, _to, _reach * 1.4 / unit, {"color": gold, "hot": Color.WHITE, "strength": 1.5}, _swell(0.1))
+	_ground(t, 0.7, Ground.SHOCK, _to, _reach * 1.8, {"color": Color("ffcf62"), "hot": Color("fffbe8"), "strength": 1.4})
+	_ground(t + 0.14, 0.7, Ground.SHOCK, _to, _reach * 1.4, {"color": Color("ffcf62"), "hot": Color("fffbe8")})
+	_spatter(t, _to + Vector3.UP * unit, 80, 8.5, Color("ffe6a0"), 2.0)
+	_motes(t, _to, 110, _reach / unit, 1.7, Color("ffe08a"))
+	_light_hold = 1.6
+
+func _dark() -> void:
+	var hit := _throw()
+	var flight := _land_time
+	_land_time += 0.36
+	var t := _land_time
+	var violet := Color("8a2be8")
+	# A seed of darkness flies out, opens on the target, drags the light in and bursts.
+	_orb(0.0, flight, Orb.VOID, _from, 0.34, {"color": violet, "hot": Color("ffb0ec"), "bend": 0.05}, _fly(_from, hit))
+	var way := hit - _from
+	_sprites(0.0, flight + 0.6, Sprite.GAS, 24, func(i: int) -> Dictionary:
+		var k := (i + 0.5) / 24.0
+		return {"at": _from + way * k + _jitter(0.07), "v": _jitter(0.4), "size": _rng.randf_range(0.3, 0.46), "life": _rng.randf_range(0.35, 0.55), "delay": flight * k, "grow": 1.5, "spin": 2.0, "color": Color(0.05, 0.012, 0.09, 0.8)},
+		_shadow_fire({"sheet": Kit.BLAST, "frames": Vector2(3, 40), "soft": 0.2}))
+	_orb(flight, t - flight + 0.05, Orb.VOID, hit, 1.0, {"color": violet, "hot": Color("ffb0ec"), "bend": 0.12, "strength": 1.3}, func(node: Node3D, k: float) -> void: node.scale = Vector3.ONE * unit * (1.05 * smoothstep(0.0, 0.45, k) + 0.34) * (1.0 - pow(k, 9.0)))
+	_draw_in(flight - 0.05, t, hit, 2.4, 60, Color("c070ff"))
+	_ground(flight - 0.05, 1.9, Ground.ABYSS, _to, 2.0, {"color": violet, "hot": Color("ff9ae8")})
+	_tendrils(flight, t - flight + 0.65, _to, 8, 1.15, 1.9)
+	_shadow_burst(t, hit, 1.75)
+	_spatter(t, hit, 44, 6.5, Color("c878ff"), 1.0)
+	_ground(t, 0.55, Ground.SHOCK, _to, 2.8, {"color": violet, "hot": Color("f0b8ff"), "strength": 1.2})
+	_orb(t, 0.36, Orb.BUBBLE, hit, 2.0, {"color": violet, "hot": Color("f0c8ff"), "strength": 1.2}, _swell(0.2))
+	_smoke(t + 0.1, _to + Vector3.UP * 0.4 * unit, 8, 0.8, Color("120818"), 0.6, 1.3)
+	_motes(t, _to, 26, 1.1, 1.1, Color("b45cff"))
+	_light_hold = 0.8
+
+func _dark_area() -> void:
+	_land_time = AREA_STRIKE + 0.2
+	var t := _land_time
+	var violet := Color("8a2be8")
+	var core := _to + Vector3.UP * 2.1 * unit
+	_sigil(1.2)
+	# The ground falls away into the abyss; what lives in it reaches up, and the black sun over it collapses.
+	_ground(0.12, 2.5, Ground.ABYSS, _to, _reach * 1.4, {"color": violet, "hot": Color("ff9ae8"), "strength": 1.2})
+	_tendrils(0.3, t + 0.5, _to, 14, _reach * 0.85 / unit, 3.0)
+	_orb(0.15, t - 0.1, Orb.VOID, core, 1.0, {"color": violet, "hot": Color("ffb0ec"), "bend": 0.16, "strength": 1.4}, func(node: Node3D, k: float) -> void: node.scale = Vector3.ONE * unit * 1.75 * smoothstep(0.0, 0.7, k) * (1.0 - pow(k, 10.0)) + Vector3.ONE * 0.01)
+	_draw_in(0.1, t, core, _reach * 1.35, 130, Color("c070ff"))
+	_sprites(t, 1.5, Sprite.GAS, 7, func(i: int) -> Dictionary:
+		return {"at": _to + _around(0.0, 0.7), "size": _rng.randf_range(2.6, 3.9), "life": 1.05 + i * 0.06, "delay": i * 0.03, "color": Color(0.05, 0.012, 0.09)},
+		_shadow_fire({"sheet": Kit.FLAME, "loop_rate": 34.0, "upright": 1.0, "cover": 1.0, "soft": 0.15, "lift": 0.4 * unit}))
+	_shadow_burst(t, _to + Vector3.UP * 1.1 * unit, 2.7)
+	for index in 7:
+		var at := _to + _spoke(index, 7, _reach * 0.75)
+		at.y = _height(at)
+		_shadow_burst(t + 0.05 + index * 0.03, at + Vector3.UP * 0.4 * unit, _rng.randf_range(0.85, 1.15), false)
+	# Thorns of black glass stand up all round.
+	var list: Array[Dictionary] = []
+	for index in 15:
+		var foot := _to + _spoke(index, 15, _reach * _rng.randf_range(0.5, 0.98))
+		foot.y = _height(foot)
+		list.append({"at": foot, "way": (Vector3.UP * 1.8 + (_to - foot).normalized() * _rng.randf_range(-0.2, 0.9)).normalized(), "height": _rng.randf_range(1.1, 2.3) * unit, "radius": _rng.randf_range(0.12, 0.2) * unit, "delay": t + 0.03 + _rng.randf_range(0.0, 0.1)})
+	_crystals(0.0, list, 0.85, {"color": Color("4a1490"), "deep": Color("05010a"), "hot": Color("b070f0"), "clarity": 0.1, "root_light": 0.2})
+	_melt(t + 0.85, list, Color("c070ff"))
+	_spatter(t, core, 80, 8.5, Color("c878ff"), 1.0)
+	_ground(t, 0.65, Ground.SHOCK, _to, _reach * 1.75, {"color": violet, "hot": Color("f0b8ff"), "strength": 1.4})
+	_orb(t, 0.5, Orb.BUBBLE, core, _reach * 1.15 / unit, {"color": violet, "hot": Color("f0c8ff"), "strength": 1.3}, _swell(0.15))
+	_smoke(t + 0.15, _to + Vector3.UP * 0.6 * unit, 18, _reach * 0.8 / unit, Color("120818"), 0.8, 1.6)
+	_light_hold = 1.2
 
 func _cure() -> void:
 	_land_time = 0.45
@@ -309,87 +600,401 @@ func _cure() -> void:
 
 func _cure_area() -> void:
 	_land_time = AREA_STRIKE
-	_circle(1.6)
-	_heal_on(_to, 1.15)
-	for index in 6:
-		var at := _to + _spoke(index, 6, _reach * 0.7)
-		_add(0.25 + index * 0.05, COLUMN, Face.UPRIGHT, at, 1.0, 0.9, {"param": Vector4(0.13, 0.7, 0, 0)})
-		_add(0.3 + index * 0.05, CROSS, Face.CAMERA, at + Vector3.UP * 0.5 * unit, 0.36, 1.0, {"param": Vector4(0.2, 0, 0, 0), "drift": Vector3.UP * 1.1, "glow": 0.3})
-	_ground_ring(_land_time, _to, _reach * 1.1, 0.7)
-	_twinkles(0.3, _to, 26, _reach * 0.9)
-
-## Rings of light climb the healed one, with crosses and sparks floating off.
-func _heal_on(at: Vector3, size: float) -> void:
-	_add(0.0, CIRCLE, Face.GROUND, at, 1.3 * size, 1.3, {"spin_speed": 1.2, "glow": 0.1})
-	_add(0.12, COLUMN, Face.UPRIGHT, at, 1.5 * size, 1.05, {"param": Vector4(0.3, 0.75, 0, 0), "opacity": 0.45})
-	for index in 4:
-		_add(0.1 + index * 0.13, RING, Face.GROUND, at + Vector3.UP * 0.1 * unit, 0.95 * size, 0.75, {"param": Vector4(0.88, 0.62, 0.06, 0.7), "drift": Vector3.UP * 2.4, "spin_speed": 5.0, "glow": 0.2})
+	_sigil(1.8)
+	_heal_on(_to, 1.2)
+	_ground(0.1, 2.0, Ground.POOL, _to, _reach * 1.45, {"color": _look.glow, "hot": _look.hot, "strength": 0.8})
 	for index in 7:
-		_add(0.2 + index * 0.08, CROSS, Face.CAMERA, at + _around(0.35, 0.95) + Vector3.UP * _rng.randf_range(0.2, 0.9) * unit, _rng.randf_range(0.2, 0.34), 0.95, {"param": Vector4(0.2, 0, 0, 0), "drift": Vector3.UP * _rng.randf_range(0.7, 1.3), "glow": 0.3})
-	_add(_land_time, STAR, Face.CAMERA, at + Vector3.UP * CHEST * unit, 1.15 * size, 0.5, {"param": Vector4(0.13, 0, 0, 0)})
-	_add(_land_time, RING, Face.CAMERA, at + Vector3.UP * CHEST * unit, 1.3 * size, 0.5, {"param": Vector4(0.2, 0.85, 0.05, 0.3)})
-	_twinkles(0.15, at, 12, 0.9)
+		var at := _to + _spoke(index, 7, _reach * 0.74)
+		at.y = _height(at)
+		_beam(0.22 + index * 0.05, 1.35, Beam.LIGHT, at, 0.3, 3.0, {"color": _look.glow, "hot": _look.hot, "strength": 0.75, "falling": 0.0, "open_time": 0.35, "seed": _rng.randf()})
+	_motes(0.2, _to, 90, _reach / unit, 1.7, Color("8effa8"))
+	_ground(_land_time, 0.8, Ground.SHOCK, _to, _reach * 1.5, {"color": _look.glow, "hot": _look.hot, "strength": 0.8})
+	_light_hold = 1.4
+
+## Soft light wells up round the healed one, threads of it winding upward.
+func _heal_on(at: Vector3, size: float) -> void:
+	var t := _land_time
+	if spell.radius == 0: _ground(0.0, 1.8, Ground.SIGIL, at, 1.35 * size, {"color": _look.glow, "hot": _look.hot})
+	_ground(0.1, 1.7, Ground.POOL, at, 2.1 * size, {"color": _look.glow, "hot": _look.hot})
+	_beam(0.12, 1.55, Beam.LIGHT, at, 0.85 * size, 4.2, {"color": _look.glow, "hot": _look.hot, "strength": 0.6, "falling": 0.0, "open_time": 0.35})
+	var lines: Array[Dictionary] = []
+	for thread in 4:
+		lines.append({"points": _helix(at + Vector3.UP * 0.05 * unit, at + Vector3.UP * 2.9 * unit, 0.78 * size, 1.6, TAU * thread / 4.0), "width": 0.085 * unit, "delay": thread * 0.09, "taper": 0.5})
+	_ribbon(0.1, 1.5, Ribbon.THREAD, lines, {"color": _look.glow, "hot": _look.hot, "draw_time": 1.05, "tail": 0.38, "strength": 1.1})
+	_motes(0.1, at, 52, 0.95 * size, 1.6, Color("8effa8"))
+	_sprites(0.2, 1.5, Sprite.GLINT, 18, func(i: int) -> Dictionary:
+		return {"at": at + _around(0.2, 0.95 * size) + Vector3.UP * _rng.randf_range(0.2, 1.9) * unit, "v": Vector3.UP * 0.5, "size": _rng.randf_range(0.14, 0.34), "life": _rng.randf_range(0.4, 0.7), "delay": _rng.randf_range(0.0, 0.8), "color": Color("c8ffc8"), "bright": 1.2})
+	_flare(t, at + Vector3.UP * CHEST * unit, 1.7 * size, 0.55, _look.glow, false)
+	_star(t, at + Vector3.UP * CHEST * unit, 1.3 * size, 0.6, _look.hot)
+	_light_hold = maxf(_light_hold, 1.1)
 
 
-# --- Building blocks -------------------------------------------------------------------------------------------
+# --- What spells are made of -------------------------------------------------------------------------------------
 
-## A projectile from the staff to the target's chest, setting the moment it lands; `size` 0 leaves the ball out.
-func _throw(size: float, core: float) -> Vector3:
+## The circle under a caster and the element gathering at it.
+func _gather(seconds: float) -> void:
+	_ground(0.0, seconds + 0.5, Ground.SIGIL, _to, 1.35, {"color": _look.glow, "hot": _look.hot})
+	_ground(0.0, seconds + 0.5, Ground.POOL, _to, 1.7, {"color": _look.glow, "hot": _look.hot, "strength": 0.6})
+	_motes(0.0, _to, 26, 1.1, seconds + 0.45, _look.light)
+	_draw_in(0.0, seconds, _to + Vector3.UP * 1.3 * unit, 1.5, 22, _look.light)
+
+## Sets the flight of a projectile from the staff to the target's chest, and the flash it leaves with.
+func _throw() -> Vector3:
 	var hit := _to + Vector3.UP * CHEST * unit
 	_land_time = clampf(_from.distance_to(hit) / (SPEED * unit), FLIGHT.x, FLIGHT.y)
-	_add(0.0, BURST, Face.CAMERA, _from, 0.75, 0.25, {"param": Vector4(10, 0.15, 0.08, 0)})
-	_add(0.0, RING, Face.CAMERA, _from, 0.8, 0.3, {"param": Vector4(0.15, 0.85, 0.07, 0.3)})
-	if size > 0.0:
-		_add(0.0, ORB, Face.CAMERA, _from, size, _land_time, {"param": Vector4(core, 0, 0, 0), "drift": (hit - _from) / _land_time / unit, "steady": true, "glow": 0.3, "priority": 3})
+	_flare(0.0, _from, 0.75, 0.2, _look.light)
+	_spatter(0.0, _from, 12, 2.6, _look.light)
 	return hit
 
-## The spiky flash and the brushed ring where the blow lands.
-func _impact(t: float, at: Vector3, size: float, rays: int) -> void:
-	# Near enough to the camera that the ground does not cut off its lower half.
-	var lift := maxf(0.8, size * 1.2)
-	_add(t, BURST, Face.CAMERA, at, size, 0.38, {"param": Vector4(rays, 0.26, 0.07, 0), "priority": 4, "lift": lift})
-	_add(t + 0.02, RING, Face.CAMERA, at, size * 1.05, 0.42, {"param": Vector4(0.25, 0.86, 0.075, 0.6), "priority": 2, "lift": lift})
-	for index in rays:
-		var out := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-0.3, 1), _rng.randf_range(-1, 1)).normalized()
-		_add(t + 0.03, STAR, Face.CAMERA, at + out * 0.3 * size * unit, _rng.randf_range(0.1, 0.22), _rng.randf_range(0.3, 0.5), {"param": Vector4(0.3, 0, 0, 0), "drift": out * size * 1.8, "glow": 0.35})
+func _sigil(life: float) -> void:
+	_ground(0.0, life, Ground.SIGIL, _to, _reach * 1.22, {"color": _look.glow, "hot": _look.hot})
+	_sprites(0.0, 0.9, Sprite.SPARK, 34, func(i: int) -> Dictionary:
+		return {"at": _to + _spoke(i, 34, _reach * 1.13), "v": Vector3.UP * _rng.randf_range(1.5, 4.0), "size": 0.022, "life": _rng.randf_range(0.3, 0.6), "delay": 0.34 * i / 34.0, "stretch": 2.6, "color": _look.light, "bright": 1.2})
 
-func _circle(life := 1.15) -> void:
-	_add(0.0, CIRCLE, Face.GROUND, _to, _reach * 1.08 / unit, life, {"spin_speed": 1.4, "glow": 0.07})
-	for index in 10:
-		_add(_rng.randf_range(0.1, 0.45), SLIVER, Face.UPRIGHT, _to + _spoke(index, 10, _reach * 0.95), 0.45, 0.4, {"param": Vector4(0.07, 0, 0, 0), "drift": Vector3.UP * 2.0, "glow": 0.25})
+## A fireball going up: rolling fire turning to smoke, its flash, sparks and pressure.
+func _explode(t: float, at: Vector3, size: float, whole := true) -> void:
+	_sprites(t, 1.15, Sprite.GAS, 1, func(_i: int) -> Dictionary:
+		return {"at": at + Vector3.UP * 0.15 * size * unit, "size": size, "life": 1.05, "grow": 1.18, "color": Color(0.3, 0.26, 0.24)},
+		{"sheet": Kit.BLAST, "frames": Vector2(4, 48), "heat": 3.4, "lift": 0.6 * size * unit, "soft": 0.5})
+	if whole:
+		_sprites(t, 1.0, Sprite.GAS, 6, func(i: int) -> Dictionary:
+			var out := _spoke(i, 6, 1.0) / (1.0 if spell.radius > 0 else unit)
+			return {"at": at + out * 0.35 * size * unit, "v": out * size * 1.3 + Vector3.UP * _rng.randf_range(0.1, 0.9), "size": size * _rng.randf_range(0.5, 0.72), "life": _rng.randf_range(0.6, 0.9), "delay": 0.02 + i * 0.012, "drag": 3.0, "grow": 1.3, "spin": _rng.randf_range(-0.5, 0.5), "color": Color(0.3, 0.26, 0.24)},
+			{"sheet": Kit.BLAST, "frames": Vector2(3, 48), "heat": 3.2, "soft": 0.5})
+		_orb(t, 0.3, Orb.BUBBLE, at, size * 1.35, {"color": Color("ff9a50"), "hot": Color("fff0d0")}, _swell(0.25))
+	_flare(t, at, size * 1.3, 0.22, Color("ff9a48"), false)
+	_spatter(t, at, int(26 * size), 5.0 * sqrt(size), Color("ff9a3c"))
+	if whole: _embers(t, at - Vector3.UP * 0.6 * unit, int(24 * size), size * 0.7, Color("ff8a30"))
 
-func _ground_ring(t: float, at: Vector3, size: float, life: float) -> void:
-	_add(t, RING, Face.GROUND, at, size / unit if spell.radius > 0 else size, life, {"param": Vector4(0.2, 0.88, 0.07, 0.5), "glow": 0.1})
+## Darkness going up the same way, its fire violet over black smoke.
+func _shadow_burst(t: float, at: Vector3, size: float, whole := true) -> void:
+	_sprites(t, 1.3, Sprite.GAS, 6 if whole else 1, func(i: int) -> Dictionary:
+		var out := (_spoke(i, 5, 1.0) / (1.0 if spell.radius > 0 else unit)) if i > 0 else Vector3.ZERO
+		return {"at": at + out * 0.3 * size * unit, "v": out * size * 1.3, "size": size * (1.0 if i == 0 else _rng.randf_range(0.5, 0.72)), "life": _rng.randf_range(0.9, 1.2), "delay": i * 0.012, "drag": 3.0, "grow": 1.25, "spin": 0.0 if i == 0 else 0.5, "color": Color(0.05, 0.012, 0.09)},
+		_shadow_fire({"sheet": Kit.BLAST, "frames": Vector2(4, 48), "lift": 0.5 * size * unit}))
+	_flare(t, at, size * 1.3, 0.26, Color("a050ff"), false)
 
-func _strike(t: float, at: Vector3, height: float, life: float, width := 0.045) -> void:
-	_add(t, BOLT, Face.UPRIGHT, at, height, life, {"param": Vector4(width, 0.17, 11, 0.45), "glow": 0.09, "priority": 3})
+func _shadow_fire(options: Dictionary) -> Dictionary:
+	options.merge({"heat": 3.0 if options.sheet == Kit.BLAST else 0.4, "heat_low": Color("3a0a8c"), "heat_mid": Color("a02cf0"), "heat_high": Color("ff9af0")})
+	return options
 
-## Lightning crawling out over the ground.
-func _sparks_on_ground(t: float, at: Vector3, size: float, count: int) -> void:
-	_add(t, CRACK, Face.GROUND, at, size / unit if spell.radius > 0 else size, 0.4, {"param": Vector4(count, 0.07, 0, 0), "glow": 0.1})
+## Fire standing on the ground between `inner` and `outer` (m, times unit).
+func _flames(t: float, at: Vector3, count: int, inner: float, outer: float, size: float, life: float) -> void:
+	_sprites(t, life + 0.45, Sprite.GAS, count, func(i: int) -> Dictionary:
+		var foot := at + _around(inner, outer)
+		foot.y = _height(foot)
+		return {"at": foot, "size": size * _rng.randf_range(0.65, 1.15), "life": life * _rng.randf_range(0.75, 1.1), "delay": _rng.randf_range(0.0, 0.25), "color": Color(0.3, 0.24, 0.2)},
+		{"sheet": Kit.FLAME, "loop_rate": 36.0, "upright": 1.0, "heat": 0.55, "cover": 0.3, "soft": 0.12, "lift": 0.3 * unit})
 
-func _embers(t: float, at: Vector3, count: int, spread: float) -> void:
-	for index in count:
-		_add(t + _rng.randf_range(0.0, 0.35), ORB if index % 3 else STAR, Face.CAMERA, at + _around(0.1, spread) + Vector3.UP * _rng.randf_range(0.1, 0.9) * unit, _rng.randf_range(0.07, 0.15), _rng.randf_range(0.5, 0.9),
-			{"param": Vector4(0.4, 0, 0, 0), "drift": Vector3(_rng.randf_range(-0.5, 0.5), _rng.randf_range(1.4, 3.0), _rng.randf_range(-0.5, 0.5)), "glow": 0.45})
+func _smoke(t: float, at: Vector3, count: int, spread: float, color: Color, opacity: float, life: float) -> void:
+	_sprites(t, life + 0.3, Sprite.GAS, count, func(i: int) -> Dictionary:
+		return {"at": at + _around(0.0, spread) + Vector3.UP * _rng.randf_range(0.0, 0.5) * unit, "v": Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf_range(0.6, 1.5), _rng.randf_range(-0.4, 0.4)), "size": _rng.randf_range(0.6, 1.0), "life": life * _rng.randf_range(0.75, 1.0), "delay": _rng.randf_range(0.0, 0.25), "drag": 1.0, "grow": 1.8, "spin": _rng.randf_range(-0.4, 0.4), "color": Color(color, opacity)},
+		{"sheet": Kit.PUFF, "frames": Vector2(6, 63), "heat": 0.0, "soft": 0.7})
 
-func _twinkles(t: float, at: Vector3, count: int, spread: float) -> void:
-	for index in count:
-		_add(t + _rng.randf_range(0.0, 0.7), STAR, Face.CAMERA, at + _around(0.1, spread) + Vector3.UP * _rng.randf_range(0.1, 1.9) * unit, _rng.randf_range(0.12, 0.3), _rng.randf_range(0.35, 0.6), {"param": Vector4(0.14, 0, 0, 0), "drift": Vector3.UP * 0.3, "glow": 0.25})
+## Cold fog or dust rolling out over the ground.
+func _mist(t: float, at: Vector3, count: int, spread: float, size: float, color := Color("e4f3ff"), opacity := 0.8) -> void:
+	_sprites(t, 1.7, Sprite.GAS, count, func(i: int) -> Dictionary:
+		var out := _spoke(i, count, 1.0) / (1.0 if spell.radius > 0 else unit)
+		return {"at": at + out * spread * 0.4 * unit + Vector3.UP * 0.18 * size * unit, "v": out * spread * _rng.randf_range(1.2, 2.6) + Vector3.UP * _rng.randf_range(0.1, 0.5), "size": size * _rng.randf_range(0.6, 0.95), "life": _rng.randf_range(0.9, 1.6), "drag": 2.8, "grow": 1.9, "spin": _rng.randf_range(-0.5, 0.5), "color": Color(color, opacity)},
+		{"sheet": Kit.PUFF, "frames": Vector2(8, 63), "heat": 0.0, "soft": 0.8})
 
-func _rubble(t: float, at: Vector3, count: int, size: float) -> void:
-	for index in count:
+## A dark lid of cloud that a storm gathers under.
+func _cloud(t: float, life: float, at: Vector3, count: int, spread: float) -> void:
+	_sprites(t, life, Sprite.GAS, count, func(i: int) -> Dictionary:
+		var out := _around(0.0, spread)
+		return {"at": at + out, "v": Vector3(-out.z, 0, out.x) * 0.6 / unit, "size": _rng.randf_range(1.0, 1.7), "life": life * _rng.randf_range(0.85, 1.0), "grow": 1.35, "spin": 0.4, "color": Color(0.14, 0.14, 0.2, 0.75)},
+		{"sheet": Kit.PUFF, "frames": Vector2(14, 60), "heat": 0.0, "soft": 0.0})
+
+## A flash of light and the needles it throws.
+func _flare(t: float, at: Vector3, size: float, life: float, color: Color, rays := true) -> void:
+	_sprites(t, life, Sprite.GLOW, 2, func(i: int) -> Dictionary: return {"at": at, "size": size * (1.0 if i == 0 else 0.5), "life": life * (1.0 if i == 0 else 0.6), "color": color, "bright": 1.15}, {"soft": 0.0, "lift": size * 0.9 * unit})
+	if rays: _sprites(t, life * 1.25, Sprite.RAYS, 2, func(i: int) -> Dictionary: return {"at": at, "size": size * (1.1 - 0.35 * i), "life": minf(life, 0.32), "color": color, "bright": 1.0, "grow": 1.3}, {"soft": 0.0, "lift": size * 1.2 * unit})
+
+## The long four-pointed gleam of light and healing.
+func _star(t: float, at: Vector3, size: float, life: float, color: Color) -> void:
+	_sprites(t, life, Sprite.GLINT, 1, func(_i: int) -> Dictionary: return {"at": at, "size": size, "life": life, "color": color, "bright": 1.5, "grow": 1.2}, {"soft": 0.0, "lift": size * 0.5 * unit})
+
+func _halo(t: float, life: float, from: Vector3, to: Vector3, size: float, color: Color) -> void:
+	# Its light would fade over its life: several, one taking over from another.
+	_sprites(t, life, Sprite.GLOW, 7, func(i: int) -> Dictionary:
+		var k := i / 7.0
+		return {"at": from.lerp(to, k), "v": (to - from) / life / unit, "size": size, "life": life * 0.34, "delay": life * k, "color": color, "bright": 1.1}, {"lift": 0.2 * unit})
+
+## Sparks bursting out of a point, falling back and skidding over the ground.
+func _spatter(t: float, at: Vector3, count: int, speed: float, color: Color, gravity := 9.0) -> void:
+	_sprites(t, 1.0, Sprite.SPARK, count, func(_i: int) -> Dictionary:
+		var out := Vector3(_rng.randfn(), absf(_rng.randfn()) * 0.9 + 0.1, _rng.randfn()).normalized()
+		return {"at": at, "v": out * speed * _rng.randf_range(0.35, 1.25), "size": _rng.randf_range(0.018, 0.042), "life": _rng.randf_range(0.3, 0.85), "gravity": gravity, "drag": 2.2, "stretch": 2.4, "color": color, "bright": 1.6}, {"floor_y": _to.y + 0.03, "soft": 0.0})
+
+func _embers(t: float, at: Vector3, count: int, spread: float, color: Color) -> void:
+	_sprites(t, 1.9, Sprite.SPARK, count, func(_i: int) -> Dictionary:
+		return {"at": at + _around(0.0, spread) + Vector3.UP * _rng.randf_range(0.0, 0.8) * unit, "v": Vector3(_rng.randf_range(-0.9, 0.9), _rng.randf_range(1.4, 3.8), _rng.randf_range(-0.9, 0.9)), "size": _rng.randf_range(0.02, 0.042), "life": _rng.randf_range(0.6, 1.5), "delay": _rng.randf_range(0.0, 0.35), "gravity": -0.4, "drag": 1.1, "stretch": 0.5, "color": color, "bright": 1.7})
+
+## Points of light drifting up.
+func _motes(t: float, at: Vector3, count: int, spread: float, life: float, color: Color) -> void:
+	_sprites(t, life, Sprite.GLOW, count, func(_i: int) -> Dictionary:
+		var own := life * _rng.randf_range(0.4, 0.75)
+		return {"at": at + _around(0.1, spread) + Vector3.UP * _rng.randf_range(0.0, 1.2) * unit, "v": Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf_range(0.5, 1.6), _rng.randf_range(-0.3, 0.3)), "size": _rng.randf_range(0.05, 0.13), "life": own, "delay": _rng.randf_range(0.0, life - own), "color": color, "bright": 1.9})
+
+## Light streaming into a point from all round.
+func _draw_in(t: float, until: float, at: Vector3, spread: float, count: int, color: Color) -> void:
+	var span := maxf(until - t, 0.1)
+	_sprites(t, span, Sprite.SPARK, count, func(_i: int) -> Dictionary:
+		var out := Vector3(_rng.randfn(), _rng.randfn() * 0.6 + 0.2, _rng.randfn()).normalized() * spread * _rng.randf_range(0.6, 1.1) * (1.0 if spell.radius > 0 else unit)
+		var delay := span * _rng.randf_range(0.0, 0.62)
+		var own := minf(span - delay, _rng.randf_range(0.22, 0.4))
+		return {"at": at + out, "v": -out / own / unit * 0.94, "size": _rng.randf_range(0.02, 0.04), "life": own, "delay": delay, "stretch": 1.5, "color": color, "bright": 1.5})
+
+## Flakes or spray swept round the circle in short arcs, closing in.
+func _swirl(t: float, life: float, at: Vector3, r: float, count: int, color: Color) -> void:
+	_sprites(t, life, Sprite.SPARK, count, func(i: int) -> Dictionary:
+		var out := _spoke(i, count, _rng.randf_range(0.35, 1.05) * r)
+		var round_way := Vector3(-out.z, 0, out.x).normalized()
+		return {"at": at + out + Vector3.UP * _rng.randf_range(0.05, 1.3) * unit, "v": (round_way * 5.5 - out.normalized() * 1.8 + Vector3.UP * 0.6), "size": _rng.randf_range(0.018, 0.034), "life": _rng.randf_range(0.2, 0.36), "delay": _rng.randf_range(0.0, life - 0.36), "stretch": 1.1, "color": color, "bright": 1.0})
+
+func _splash(t: float, at: Vector3, size: float, life: float) -> void:
+	_sprites(t, life, Sprite.SPLASH, 1, func(_i: int) -> Dictionary: return {"at": at, "size": size, "life": life, "color": Color("6cb8f4")},
+		{"sheet": Kit.SPLASH, "cells": Vector2(8, 6), "frames": Vector2(5, 47), "upright": 1.0, "soft": 0.15, "lift": 0.6 * unit})
+
+func _gush(t: float, at: Vector3, count: int, speed: float, spread := 0.2) -> void:
+	_drops(t, 1.2, count, func(_i: int) -> Dictionary:
+		var out := Vector3(_rng.randfn() * 0.5, absf(_rng.randfn()) * 0.6 + 0.7, _rng.randfn() * 0.5).normalized()
+		return {"at": at + _around(0.0, spread), "v": out * speed * _rng.randf_range(0.5, 1.15), "size": _rng.randf_range(0.02, 0.07), "life": _rng.randf_range(0.6, 1.1), "gravity": 10.0})
+
+func _drops(t: float, life: float, count: int, each: Callable) -> void:
+	_sprites(t, life, Sprite.DROP, count, func(i: int) -> Dictionary:
+		var drop: Dictionary = each.call(i)
+		drop.merge({"stretch": 0.32, "color": Color("9ad4ff"), "bright": 1.1})
+		return drop, {"floor_y": _to.y + 0.02, "soft": 0.0})
+
+## A tall crystal and smaller ones leaning away round its foot. `size` is its height.
+func _cluster(list: Array[Dictionary], foot: Vector3, size: float, delay: float, around: int, girth := 1.0, lean := Vector3.ZERO) -> void:
+	list.append({"at": foot, "way": (Vector3.UP + lean + _jitter(0.07) / unit).normalized(), "height": size * unit, "radius": size * 0.135 * girth * unit, "delay": delay})
+	for index in around:
+		var angle := TAU * (index + _rng.randf_range(-0.3, 0.3)) / around
+		var out := Vector3(cos(angle), 0, sin(angle))
+		var tall := size * _rng.randf_range(0.26, 0.56)
+		var at := foot + out * size * _rng.randf_range(0.12, 0.24) * unit
+		at.y = _height(at)
+		list.append({"at": at, "way": (Vector3.UP + lean + out * _rng.randf_range(0.35, 0.85)).normalized(), "height": tall * unit, "radius": tall * _rng.randf_range(0.15, 0.22) * unit, "delay": delay + _rng.randf_range(0.015, 0.07)})
+
+## Raises `list` (delays counted from `t`); the crystals stand for `hold` seconds, then go from the tip down.
+func _crystals(t: float, list: Array[Dictionary], hold: float, look := {}) -> void:
+	var last := 0.0
+	for spike in list: last = maxf(last, spike.delay)
+	var parameters := {"break_at": hold, "break_time": 0.6}
+	parameters.merge(look, true)
+	for spike in list: spike.at -= _to
+	var node := _part(t, last + hold + 0.65, Kit.spikes(list, false, _rng), Kit.CRYSTAL, parameters)
+	for spike in list: spike.at += _to
+	node.position = _to
+	node.material_override.render_priority = -1
+
+## Sparkling dust where crystals go.
+func _melt(t: float, list: Array[Dictionary], color := Color("bfe8ff")) -> void:
+	_sprites(t, 1.35, Sprite.GLINT, mini(list.size() * 7, 220), func(i: int) -> Dictionary:
+		var spike: Dictionary = list[i % list.size()]
+		var up := _rng.randf_range(0.1, 1.0)
+		return {"at": spike.at + spike.way * spike.height * up + _jitter(0.1), "v": Vector3(_rng.randf_range(-0.25, 0.25), _rng.randf_range(0.1, 0.7), _rng.randf_range(-0.25, 0.25)), "size": _rng.randf_range(0.05, 0.15), "life": _rng.randf_range(0.35, 0.75), "delay": (1.0 - up) * 0.45 + _rng.randf_range(0.0, 0.15), "gravity": 0.6, "color": color, "bright": 1.4})
+
+## Ice breaking out at `at`: light at the root, needles, chips flying.
+func _ice_break(t: float, at: Vector3, size: float) -> void:
+	_flare(t, at + Vector3.UP * 0.12 * unit, size, 0.36, Color("bfe8ff"))
+	_spatter(t, at + Vector3.UP * 0.1 * unit, int(14 * size), 3.4 * sqrt(size), Color("d8f2ff"), 6.0)
+
+func _slabs(list: Array[Dictionary], hold: float) -> void:
+	var last := 0.0
+	for spike in list: last = maxf(last, spike.delay)
+	for spike in list: spike.at -= _to
+	var node := _part(0.0, last + hold + 0.5, Kit.spikes(list, true, _rng), Kit.ROCK, {"sink_at": hold, "glow": 2.2})
+	node.position = _to
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func _boulder(t: float, life: float, at: Vector3, size: float, move: Callable) -> void:
+	var node := _part(t, life, Kit.boulder(0), Kit.ROCK, {"sink_at": 99.0, "glow": 2.6, "grain": 0.4}, move)
+	node.position = at
+	node.scale = Vector3.ONE * size * unit
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func _rubble(t: float, life: float, count: int, each: Callable, glow := 0.8) -> void:
+	for kind in 2:
+		var node := _part(t, life, _cloud_of(Kit.boulder(kind), int(ceil(count / 2.0)), each), Kit.ROCK, {"flying": true, "glow": glow, "floor_y": _to.y + 0.05 * unit, "grain": 0.9})
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## Something heavy coming down: stones and dust thrown out all round.
+func _crash(t: float, at: Vector3, size: float) -> void:
+	_rubble(t, 1.7, int(46 * size), func(_i: int) -> Dictionary:
 		var out := _around(1.0, 1.0).normalized()
-		_add(t, ROCK, Face.CAMERA, at + out * 0.3 * unit, size * _rng.randf_range(0.4, 1.0), _rng.randf_range(0.55, 0.85), {"param": Vector4(0.75, 0, 0, 0), "drift": out * _rng.randf_range(1.5, 4.0) + Vector3.UP * _rng.randf_range(2.5, 5.5), "gravity": 13.0, "spin_speed": _rng.randf_range(-8, 8), "glow": 0.2})
+		return {"at": at + out * 0.4 * size * unit + Vector3.UP * 0.4 * unit, "v": out * _rng.randf_range(1.0, 4.6) * sqrt(size) + Vector3.UP * _rng.randf_range(2.2, 6.4), "size": _rng.randf_range(0.035, 0.17), "life": _rng.randf_range(1.1, 1.7), "gravity": 14.0, "spin": _rng.randf_range(4, 14)})
+	_mist(t, at, int(16 * size), size * 1.15, 1.25, Color("c4a884"), 0.9)
+	_smoke(t + 0.03, at + Vector3.UP * 0.4 * unit, int(7 * size), 0.6 * size, Color("a88c6c"), 0.7, 1.3)
+	_flare(t, at + Vector3.UP * 0.3 * unit, 1.7 * size, 0.2, Color("ffc88a"), false)
+	_spatter(t, at + Vector3.UP * 0.3 * unit, int(24 * size), 5.0, Color("ffb468"))
+	if size <= 1.0: _ground(t, 0.5, Ground.SHOCK, at, 2.8, {"color": Color("c89a62"), "hot": Color("ffe6c0")})
 
-func _drops(t: float, at: Vector3, count: int) -> void:
+## One stroke's lines from `from` down to `to`.
+func _stroke(from: Vector3, to: Vector3, width: float, delay: float, branches: int, fine := 60) -> Array[Dictionary]:
+	return Kit.bolt(from, to, width * unit, delay, branches, _rng, 0.13, fine)
+
+func _strike(t: float, from: Vector3, to: Vector3, width: float, branches: int) -> void:
+	_bolts(t, 0.36, [_stroke(from, to, width, 0.0, branches)], 1.0, 0.025)
+
+func _bolts(t: float, life: float, strokes: Array, strength: float, draw_time: float) -> void:
+	var lines: Array[Dictionary] = []
+	for stroke in strokes: lines.append_array(stroke)
+	_ribbon(t, life, Ribbon.BOLT, lines, {"color": _look.glow, "hot": Color("e6e2ff"), "strength": strength, "draw_time": draw_time, "seed": _rng.randf()})
+
+## Lightning crawling away over the ground, in low hops.
+func _ground_arcs(t: float, at: Vector3, size: float, count: int) -> void:
+	var strokes := []
 	for index in count:
-		var out := _around(1.0, 1.0).normalized()
-		_add(t + _rng.randf_range(0.0, 0.12), ORB, Face.CAMERA, at + out * 0.3 * unit, _rng.randf_range(0.08, 0.2), _rng.randf_range(0.5, 0.8), {"param": Vector4(0.5, 0, 0, 0), "drift": out * _rng.randf_range(0.8, 3.0) + Vector3.UP * _rng.randf_range(2.5, 5.0), "gravity": 11.0, "glow": 0.4})
+		var end := at + _spoke(index, count, 1.0).normalized() * size * _rng.randf_range(0.65, 1.1) * unit
+		end.y = _height(end) + 0.06 * unit
+		var stroke := _stroke(at + Vector3.UP * 0.12 * unit, end, 0.1, _rng.randf_range(0.0, 0.08), 2, 30)
+		for line in stroke:
+			for point in line.points.size():
+				line.points[point].y = maxf(line.points[point].y, _height(line.points[point]) + 0.05 * unit)
+		strokes.append(stroke)
+	_bolts(t, 0.45, strokes, 0.9, 0.07)
+
+## Arms of darkness rising out of the ground, bending in over the target.
+func _tendrils(t: float, life: float, at: Vector3, count: int, r: float, tall: float) -> void:
+	var lines: Array[Dictionary] = []
+	for index in count:
+		var foot := at + _spoke(index, count, 1.0).normalized() * r * _rng.randf_range(0.7, 1.1) * unit
+		foot.y = _height(foot) - 0.1 * unit
+		var inward := (at - foot) * Vector3(1, 0, 1)
+		var bend := inward.cross(Vector3.UP).normalized() * _rng.randf_range(-0.8, 0.8) * unit
+		var high := tall * _rng.randf_range(0.7, 1.15) * unit
+		var points := PackedVector3Array()
+		for step in 25:
+			var k := step / 24.0
+			# Up and outward first, then hooked inward at the end.
+			points.append(foot + Vector3.UP * high * (1.0 - pow(1.0 - k, 1.7)) + inward * (0.95 * pow(k, 2.4) - 0.35 * sin(k * PI)) + bend * sin(k * PI * 1.3) * k)
+		lines.append({"points": points, "width": _rng.randf_range(0.11, 0.21) * unit, "delay": _rng.randf_range(0.0, 0.14), "taper": 0.1, "root": 0.12})
+	_ribbon(t, life, Ribbon.TENDRIL, lines, {"color": Color("8a2be8"), "hot": Color("ff9ae8"), "draw_time": 0.3, "seed": _rng.randf()})
+
+## A line winding from one point to another; `closing` narrows it to nothing on the way.
+func _helix(from: Vector3, to: Vector3, r: float, turns: float, phase: float, closing := false) -> PackedVector3Array:
+	var along := (to - from).normalized()
+	var right := along.cross(Vector3.UP if absf(along.y) < 0.9 else Vector3.RIGHT).normalized()
+	var up := right.cross(along)
+	var points := PackedVector3Array()
+	for step in 49:
+		var k := step / 48.0
+		var angle := phase + TAU * turns * k
+		var wide := r * unit * ((1.0 - k) if closing else (0.55 + 0.45 * sin(k * PI)))
+		points.append(from.lerp(to, k) + (right * cos(angle) + up * sin(angle)) * wide)
+	return points
+
+func _fly(from: Vector3, to: Vector3) -> Callable:
+	return func(node: Node3D, k: float) -> void: node.position = from.lerp(to, k)
+
+## Swells from `start` of its size to all of it, fast at first.
+func _swell(start: float) -> Callable:
+	return func(node: Node3D, k: float) -> void: node.scale = node.get_meta("size") * lerpf(start, 1.0, 1.0 - pow(1.0 - k, 3.0))
+
+
+# --- Parts -------------------------------------------------------------------------------------------------------
+
+## A mesh with one of the shaders in fx/, shown from `t` for `life` seconds. `move` (node, 0..1) places it each frame.
+func _part(t: float, life: float, mesh: Resource, shader: Shader, parameters: Dictionary, move := Callable()) -> GeometryInstance3D:
+	var node: GeometryInstance3D
+	if mesh is MultiMesh:
+		node = MultiMeshInstance3D.new()
+		node.multimesh = mesh
+	else:
+		node = MeshInstance3D.new()
+		node.mesh = mesh
+	var material := Kit.material(shader, parameters)
+	material.set_shader_parameter("life", life)
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visible = false
+	add_child(node)
+	var part := {"node": node, "material": material, "born": maxf(t, 0.0), "life": life}
+	if move.is_valid(): part.move = move
+	_parts.append(part)
+	return node
+
+func _ground(t: float, life: float, kind: int, at: Vector3, size: float, parameters: Dictionary) -> void:
+	var middle := Vector3(at.x, _height(at), at.z)
+	parameters.kind = kind
+	parameters.lift = 0.3 * unit
+	# Single spells are sized for a unit; area spells in meters.
+	var r := size * (1.0 if spell.radius > 0 and size > _reach * 0.9 else unit)
+	var node := _part(t, life, Kit.drape(middle, r, ground), Kit.GROUND, parameters)
+	node.position = middle
+	# Burns and holes under the light that lies on them.
+	node.material_override.render_priority = -3 if kind in [Ground.SCORCH, Ground.ABYSS, Ground.FROST, Ground.WHIRL, Ground.RIPPLE] else -2
+
+func _orb(t: float, life: float, kind: int, at: Vector3, size: float, parameters: Dictionary, move := Callable()) -> void:
+	parameters.kind = kind
+	var node := _part(t, life, Kit.sphere(), Kit.ORB, parameters, move)
+	node.position = at
+	node.scale = Vector3.ONE * size * unit
+	node.set_meta("size", node.scale)
+
+func _beam(t: float, life: float, kind: int, at: Vector3, r: float, tall: float, parameters: Dictionary) -> void:
+	parameters.kind = kind
+	var node := _part(t, life, Kit.cylinder(), Kit.BEAM, parameters)
+	node.position = at
+	node.scale = Vector3(r, tall, r) * unit
+	node.extra_cull_margin = r * unit
+
+func _ribbon(t: float, life: float, kind: int, lines: Array[Dictionary], parameters: Dictionary) -> void:
+	parameters.kind = kind
+	parameters.lift = 0.25 * unit
+	var node := _part(t, life, Kit.ribbons(lines), Kit.RIBBON, parameters)
+	node.extra_cull_margin = unit
+
+## `each` gives a sprite's at, v, size, life, delay, gravity, drag, spin, grow, stretch, seed, color and bright;
+## lengths but `at` are times `unit`.
+func _sprites(t: float, life: float, kind: int, count: int, each: Callable, options := {}) -> void:
+	options.kind = kind
+	if options.has("soft"): options.soft *= unit
+	else: options.soft = 0.25 * unit
+	var node := _part(t, life, _cloud_of(Kit.quad(), count, each), Kit.SPRITE, options)
+	node.material_override.render_priority = 2 if kind == Sprite.RAYS or kind == Sprite.GLINT or kind == Sprite.GLOW else 1
+
+func _cloud_of(mesh: Mesh, count: int, each: Callable) -> MultiMesh:
+	var cloud := MultiMesh.new()
+	cloud.transform_format = MultiMesh.TRANSFORM_3D
+	cloud.use_colors = true
+	cloud.use_custom_data = true
+	cloud.mesh = mesh
+	cloud.instance_count = count
+	for index in count:
+		var one: Dictionary = each.call(index)
+		cloud.set_instance_transform(index, Transform3D(Basis((one.get("v", Vector3.ZERO) as Vector3) * unit, Vector3(one.size * unit, one.life, one.get("delay", 0.0)), Vector3(one.get("gravity", 0.0) * unit, one.get("drag", 0.0), one.get("spin", 0.0))), one.at))
+		cloud.set_instance_color(index, one.get("color", Color.WHITE))
+		cloud.set_instance_custom_data(index, Color(one.get("seed", _rng.randf()), one.get("grow", 1.0), one.get("stretch", 0.0) / unit, one.get("bright", 1.0)))
+	# The shader flies them: the engine cannot tell where they are.
+	var room := (_reach + 12.0) * maxf(unit, 0.5)
+	cloud.custom_aabb = AABB(_to - Vector3.ONE * room, Vector3.ONE * room * 2.0).expand(_from)
+	return cloud
+
+## Ground height under a point: the target's own level where the caller knows no ground.
+func _height(at: Vector3) -> float:
+	return float(ground.call(at.x, at.z)) if ground.is_valid() else _to.y
+
+## Darkens the scene for the length of the spell and sets how its blow is felt.
+func _stage(dim: float, shake: float) -> void:
+	_dim = dim
+	_shake = shake * unit
+	_flash = 0.0 if SpellBook.heals(spell) else 0.3 if spell.radius > 0 else 0.16
+	for part in _parts:
+		_dim_end = maxf(_dim_end, part.born + part.life)
+		if part.material.shader in [Kit.ORB, Kit.CRYSTAL]: part.material.set_shader_parameter("dimmed", dim * 0.65)
+	_dim_end = minf(_dim_end, _land_time + (1.9 if spell.radius > 0 else 1.5))
+	var node := _part(0.0, _dim_end, Kit.quad(), Kit.VEIL, {})
+	node.extra_cull_margin = 16384.0
+	_veil = node.material_override
+	_veil.render_priority = -100
 
 func _around(inner: float, outer: float) -> Vector3:
 	var angle := _rng.randf() * TAU
-	var r := sqrt(_rng.randf_range(inner * inner, outer * outer)) * (1.0 if spell.radius > 0 else unit)
+	var r := sqrt(_rng.randf_range(inner * inner, outer * outer)) * unit
 	return Vector3(cos(angle) * r, 0, sin(angle) * r)
 
 ## Point `index` of `count` round a circle of `r`, a little off its place.
@@ -399,63 +1004,3 @@ func _spoke(index: int, count: int, r: float) -> Vector3:
 
 func _jitter(amount: float) -> Vector3:
 	return Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * amount * unit
-
-## One piece from time `t`: `size` is half its quad's side. Options: param (the shape's knobs), drift (m/s), gravity,
-## spin, spin_speed, glow (its width), opacity, priority, steady (keeps its shape for its whole life), grow_from, lift.
-func _add(t: float, mode: int, face: int, at: Vector3, size: float, life: float, options := {}) -> void:
-	_events.append({"t": maxf(t, 0.0), "mode": mode, "face": face, "at": at, "size": size, "life": life, "options": options})
-
-
-# --- Pieces ----------------------------------------------------------------------------------------------------
-
-func _spawn(event: Dictionary) -> void:
-	var options: Dictionary = event.options
-	var laid: bool = event.face == Face.GROUND
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = _plane if laid else _quad
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var material := ShaderMaterial.new()
-	material.shader = SHADER
-	var colors: Dictionary = SpellBook.ELEMENTS[spell.element]
-	material.set_shader_parameter("mode", event.mode)
-	material.set_shader_parameter("billboard", event.face)
-	material.set_shader_parameter("seed", _rng.randf_range(0.0, 50.0))
-	material.set_shader_parameter("param", options.get("param", Vector4.ZERO))
-	material.set_shader_parameter("glow_size", options.get("glow", 0.16))
-	material.set_shader_parameter("glow_color", colors.glow)
-	material.set_shader_parameter("edge_color", colors.edge)
-	material.set_shader_parameter("opacity", options.get("opacity", 1.0))
-	material.set_shader_parameter("lift", options.get("lift", 0.45 if laid else 0.15) * unit)
-	material.render_priority = options.get("priority", 0 if laid else 1)
-	mesh.material_override = material
-	var at: Vector3 = event.at
-	var size: float = event.size * unit
-	var tilt := Basis.IDENTITY
-	# Whatever starts at the target's feet follows the ground where it stands.
-	if ground.is_valid() and absf(at.y - _to.y) < 0.02:
-		at.y = ground.call(at.x, at.z) + 0.05 * unit
-		if laid: tilt = _ground_basis(at, size * 0.6)
-	if event.mode in STANDING and event.face == Face.UPRIGHT: at.y += size
-	add_child(mesh)
-	var piece := {"node": mesh, "material": material, "born": event.t, "life": event.life, "at": at, "size": size, "tilt": tilt, "options": options}
-	_pieces.append(piece)
-
-func _ground_basis(at: Vector3, r: float) -> Basis:
-	var x := Vector3(2.0 * r, float(ground.call(at.x + r, at.z)) - float(ground.call(at.x - r, at.z)), 0.0).normalized()
-	var z := Vector3(0.0, float(ground.call(at.x, at.z + r)) - float(ground.call(at.x, at.z - r)), 2.0 * r).normalized()
-	var up := z.cross(x).normalized()
-	return Basis(x, up, x.cross(up).normalized())
-
-func _advance(piece: Dictionary) -> bool:
-	var age: float = _time - piece.born
-	var k: float = age / piece.life
-	if k >= 1.0: return false
-	var options: Dictionary = piece.options
-	var at: Vector3 = piece.at + (options.get("drift", Vector3.ZERO) as Vector3) * unit * age
-	at.y -= 0.5 * options.get("gravity", 0.0) * unit * age * age
-	var size: float = piece.size * lerpf(options.get("grow_from", 1.0), 1.0, k)
-	(piece.node as Node3D).global_transform = Transform3D((piece.tilt as Basis).scaled_local(Vector3.ONE * size), at)
-	var material: ShaderMaterial = piece.material
-	material.set_shader_parameter("progress", 0.38 if options.get("steady", false) else k)
-	material.set_shader_parameter("spin", options.get("spin", 0.0) + options.get("spin_speed", 0.0) * age)
-	return true

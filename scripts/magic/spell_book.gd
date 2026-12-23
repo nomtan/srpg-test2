@@ -18,17 +18,23 @@ const SPELLS: Array[Dictionary] = [
 	{"id": "stone_area", "name": "ストーン範囲魔法", "element": "earth", "range": 4, "radius": 1, "mp": 14, "power": 1.2, "ap": 12, "skill_power": 14},
 	{"id": "water", "name": "ウォーター", "element": "water", "range": 5, "radius": 0, "mp": 6, "power": 1.5, "ap": 6, "skill_power": 16},
 	{"id": "water_area", "name": "ウォーター範囲魔法", "element": "water", "range": 4, "radius": 1, "mp": 14, "power": 1.2, "ap": 12, "skill_power": 14},
+	{"id": "holy", "name": "ホーリー", "element": "light", "range": 5, "radius": 0, "mp": 6, "power": 1.5, "ap": 6, "skill_power": 16},
+	{"id": "holy_area", "name": "ホーリー範囲魔法", "element": "light", "range": 4, "radius": 1, "mp": 14, "power": 1.2, "ap": 12, "skill_power": 14},
+	{"id": "dark", "name": "ダーク", "element": "dark", "range": 5, "radius": 0, "mp": 6, "power": 1.5, "ap": 6, "skill_power": 16},
+	{"id": "dark_area", "name": "ダーク範囲魔法", "element": "dark", "range": 4, "radius": 1, "mp": 14, "power": 1.2, "ap": 12, "skill_power": 14},
 	{"id": "cure", "name": "ケアル", "element": "heal", "range": 4, "radius": 0, "mp": 6, "power": 90.0, "ap": 6, "skill_power": 25, "heal": true},
 	{"id": "cure_area", "name": "範囲ケアル", "element": "heal", "range": 3, "radius": 1, "mp": 14, "power": 70.0, "ap": 12, "skill_power": 20, "heal": true},
 ]
-## Per element: the menu glyph, the glow around the white shapes and the tint just inside their edge.
+## Per element: the menu glyph and the color of its buttons and of the staff casting it (magic_fx.gd has the effects').
 const ELEMENTS := {
-	"fire": {"glyph": "火", "glow": Color("#ff4a12"), "edge": Color("#ffc65c")},
-	"ice": {"glyph": "氷", "glow": Color("#35d3ff"), "edge": Color("#c4f7ff")},
-	"thunder": {"glyph": "雷", "glow": Color("#ffc400"), "edge": Color("#fff08a")},
-	"earth": {"glyph": "土", "glow": Color("#8f5a1e"), "edge": Color("#dcb27c")},
-	"water": {"glyph": "水", "glow": Color("#1f62ff"), "edge": Color("#9cc8ff")},
-	"heal": {"glyph": "癒", "glow": Color("#2fe070"), "edge": Color("#c2ffc8")},
+	"fire": {"glyph": "火", "glow": Color("#ff4a12")},
+	"ice": {"glyph": "氷", "glow": Color("#35d3ff")},
+	"thunder": {"glyph": "雷", "glow": Color("#ffc400")},
+	"earth": {"glyph": "土", "glow": Color("#8f5a1e")},
+	"water": {"glyph": "水", "glow": Color("#1f62ff")},
+	"light": {"glyph": "光", "glow": Color("#ffd873")},
+	"dark": {"glyph": "闇", "glow": Color("#8a35e6")},
+	"heal": {"glyph": "癒", "glow": Color("#2fe070")},
 }
 
 

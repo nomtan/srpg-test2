@@ -1,0 +1,162 @@
+shader_type spatial;
+// Clouds of camera-facing sprites, one MultiMesh each, flown here from their start values:
+//   instance basis x = velocity (m/s), y = (size, life, delay), z = (gravity, drag, spin), origin = start
+//   INSTANCE_CUSTOM = (seed, growth over life, stretch along the flight, brightness), COLOR = tint and opacity
+render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, blend_premul_alpha, fog_disabled, skip_vertex_transform;
+#include "fx_common.gdshaderinc"
+
+const int GLOW = 0;    // soft light
+const int SPARK = 1;   // hot streak
+const int GAS = 2;     // blast / flame / puff flipbook
+const int GLINT = 3;   // thin four-point flare
+const int SPLASH = 4;  // water flipbook
+const int DROP = 5;    // bead of water
+const int RAYS = 6;    // fine needles of light out of one point
+
+uniform int kind = 0;
+uniform sampler2D depth_map : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler2D sheet : repeat_disable, filter_linear_mipmap;
+uniform vec2 cells = vec2(8.0, 8.0);
+uniform vec2 frames = vec2(0.0, 63.0); // first and last frame shown over a sprite's life
+uniform float loop_rate = 0.0;         // frames a second instead, round and round
+uniform float floor_y = -10000.0;
+uniform float lift = 0.0;              // meters drawn nearer the camera
+uniform float soft = 0.35;
+uniform float cover = 1.0;             // how much gas hides what is behind it
+uniform float heat = 1.0;
+uniform float upright = 0.0;           // 1: turns about the vertical only and stands on its foot
+uniform vec3 heat_low : source_color = vec3(0.62, 0.17, 0.03);
+uniform vec3 heat_mid : source_color = vec3(1.0, 0.5, 0.1);
+uniform vec3 heat_high : source_color = vec3(1.0, 0.86, 0.45);
+
+varying float k;
+varying float spark_seed;
+varying float bright;
+varying vec4 tint;
+
+void vertex() {
+	vec3 v = MODEL_MATRIX[0].xyz;
+	vec3 shape = MODEL_MATRIX[1].xyz;
+	vec3 forces = MODEL_MATRIX[2].xyz;
+	float age = time - shape.z;
+	k = age / max(shape.y, 0.001);
+	spark_seed = INSTANCE_CUSTOM.x;
+	bright = INSTANCE_CUSTOM.w;
+	tint = COLOR;
+	if (k < 0.0 || k >= 1.0) {
+		VERTEX = vec3(0.0, 0.0, 10.0);
+	} else {
+		float drag = max(forces.y, 0.001);
+		float gone = (1.0 - exp(-drag * age)) / drag;
+		vec3 at = MODEL_MATRIX[3].xyz + v * gone;
+		at.y -= 0.5 * forces.x * age * age;
+		vec3 speed = v * exp(-drag * age) - vec3(0.0, forces.x * age, 0.0);
+		if (at.y < floor_y) { at.y = floor_y; speed.y = 0.0; }
+		float size = shape.x * mix(1.0, INSTANCE_CUSTOM.y, 1.0 - (1.0 - k) * (1.0 - k));
+		vec3 center = (VIEW_MATRIX * vec4(at, 1.0)).xyz;
+		vec2 corner = UV * 2.0 - 1.0;
+		corner.y = -corner.y;
+		vec3 off;
+		if (INSTANCE_CUSTOM.z > 0.0) {
+			vec3 along = (VIEW_MATRIX * vec4(speed, 0.0)).xyz;
+			float flat_speed = length(along.xy);
+			vec2 dir = flat_speed > 0.001 ? along.xy / flat_speed : vec2(0.0, 1.0);
+			off = vec3((dir * corner.y * (1.0 + INSTANCE_CUSTOM.z * flat_speed) + vec2(dir.y, -dir.x) * corner.x) * size, 0.0);
+		} else if (upright > 0.5) {
+			vec3 up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+			// Seen from above a standing sheet would shrink: it leans back to keep most of its height.
+			up = normalize(mix(up, vec3(0.0, 1.0, 0.0), 0.45));
+			off = vec3(1.0, 0.0, 0.0) * corner.x * size * (spark_seed > 0.5 ? 1.0 : -1.0) + up * (corner.y + 0.74) * size;
+		} else {
+			float a = forces.z * age + (abs(forces.z) > 0.0001 ? spark_seed * 6.283 : 0.0);
+			off = vec3(corner.x * cos(a) - corner.y * sin(a), corner.x * sin(a) + corner.y * cos(a), 0.0) * size;
+		}
+		VERTEX = center + off;
+		VERTEX += normalize(-center) * lift;
+	}
+	NORMAL = vec3(0.0, 0.0, 1.0);
+}
+
+vec4 cell(float index, vec2 uv) {
+	index = floor(index);
+	return texture(sheet, (vec2(mod(index, cells.x), floor(index / cells.x)) + uv) / cells);
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float fade = soft > 0.0 ? soften(depth_map, SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX.z, soft) : 1.0;
+	vec3 light = vec3(0.0);
+	float body = 0.0;
+	if (kind == GLOW) {
+		float g = max(1.0 - r, 0.0);
+		float open = smoothstep(0.0, 0.08, k) * (1.0 - k) * (1.0 - k);
+		g = g * g * (3.0 - 2.0 * g);
+		float halo = g * g * 0.6;
+		float core = pow(g, 12.0);
+		light = (tint.rgb * halo + mix(tint.rgb, vec3(1.0), 0.85) * core) * open * bright;
+		body = halo * open * 0.3;
+	} else if (kind == SPARK) {
+		float across = abs(p.x);
+		float end = 1.0 - pow(abs(p.y), 2.0);
+		float core = max(0.0, 1.0 - across / max(end * 0.35, 0.01));
+		float halo = pow(max(1.0 - across, 0.0), 3.0) * end;
+		float cool = 1.0 - k;
+		float flick = 0.75 + 0.25 * sin(time * 60.0 + spark_seed * 40.0);
+		light = (tint.rgb * halo * 0.7 + mix(tint.rgb, vec3(1.0), 0.55 * cool) * core) * cool * flick * bright;
+		body = core * cool * 0.8;
+	} else if (kind == GLINT) {
+		float pulse = sin(3.1416 * k) * (0.65 + 0.35 * sin(time * 30.0 + spark_seed * 50.0));
+		float arms = max(0.0, 1.0 - abs(p.x) * 16.0 * (0.35 + abs(p.y))) * pow(max(1.0 - abs(p.y), 0.0), 2.0)
+			+ max(0.0, 1.0 - abs(p.y) * 16.0 * (0.35 + abs(p.x))) * pow(max(1.0 - abs(p.x), 0.0), 2.0);
+		float g = pow(max(1.0 - r, 0.0), 6.0);
+		light = (mix(tint.rgb, vec3(1.0), 0.6) * arms + tint.rgb * g + vec3(1.0) * smoothstep(0.12, 0.0, r)) * pulse * bright;
+		body = clamp(arms + g, 0.0, 1.0) * pulse * 0.5;
+	} else if (kind == GAS) {
+		float at = loop_rate > 0.0 ? mod(time * loop_rate + spark_seed * 64.0, 63.0) : mix(frames.x, frames.y, pow(k, 0.75));
+		vec4 c = mix(cell(at, UV), cell(min(at + 1.0, 63.0), UV), fract(at));
+		float h = c.g * 1.8;
+		h = h * h * heat * bright;
+		// Folds of the cloud shade the fire inside them, which keeps it round.
+		// Nothing ends at the top edge of its picture.
+		float lid = smoothstep(0.02, 0.24, UV.y);
+		h *= lid;
+		if (loop_rate > 0.0) {
+			// Standing flames end in a ragged foot, not in the straight edge of the burner.
+			float foot = 0.9 - 0.75 * p.x * p.x - 0.05 * sin(p.x * 23.0 + time * 9.0 + spark_seed * 30.0);
+			h = pow(max(h, 0.0), 0.75) * smoothstep(0.0, 0.16, foot - UV.y);
+			lid *= smoothstep(0.05, 0.3, foot - UV.y);
+		} else h *= mix(0.22, 1.35, smoothstep(0.1, 0.85, c.r * 0.75 + c.b * 0.35));
+		// Fire breaks up from its cooler edge as it dies.
+		float dying = loop_rate > 0.0 ? smoothstep(0.0, 0.12, k) * (1.0 - smoothstep(0.45, 1.0, k)) : 1.0 - smoothstep(0.75, 1.0, k);
+		if (loop_rate > 0.0) h = max(h * mix(0.6, 1.0, dying) - (1.0 - dying) * 1.1, 0.0);
+		vec3 fire = heat_color(h, heat_low, heat_mid, heat_high);
+		float hide = c.a * lid * cover * tint.a * (loop_rate > 0.0 ? dying : 1.0 - smoothstep(0.35, 1.0, k));
+		light = laid(tint.rgb * (0.8 * c.r + 0.38 * c.b + 0.12), hide * fade) + shine(fire * tint.a * (loop_rate > 0.0 ? 1.0 : dying) * fade);
+		body = max(hide, clamp(max(fire.r, max(fire.g, fire.b)) * 0.9, 0.0, 1.0) * tint.a);
+	} else if (kind == SPLASH) {
+		float at = mix(frames.x, frames.y, k);
+		vec4 c = mix(cell(at, UV), cell(min(at + 1.0, frames.y), UV), fract(at));
+		vec3 water = mix(tint.rgb * 0.3, mix(tint.rgb, vec3(1.0), 0.45), pow(c.g, 1.8));
+		float dying = 1.0 - smoothstep(0.8, 1.0, k);
+		body = c.a * tint.a * dying * mix(0.62, 0.95, c.g);
+		light = laid((water + c.r * 1.1) * bright, body * fade);
+	} else if (kind == DROP) {
+		float inside = smoothstep(1.0, 0.75, r);
+		float gleam = smoothstep(0.35, 0.05, length(p - vec2(-0.3, -0.35)));
+		float rim = smoothstep(0.3, 0.95, r) * inside;
+		body = inside * 0.75 * (1.0 - smoothstep(0.7, 1.0, k));
+		light = laid((tint.rgb * (0.45 + 0.5 * rim) + gleam) * bright, body * fade);
+	} else {
+		float a = atan(p.y, p.x) / 6.2832 + spark_seed;
+		float needle = pow(texture(noise_map, vec2(a * 4.0, spark_seed)).r, 2.5) * 1.8;
+		float fine = pow(texture(noise_map, vec2(a * 17.0, spark_seed + 0.37)).g, 3.5) * 2.6;
+		float reach = clamp(needle * 0.75 + fine * 0.45, 0.05, 1.0) * smoothstep(0.0, 0.25, k);
+		float ray = pow(max(1.0 - r / reach, 0.0), 1.3) * smoothstep(0.02, 0.16, r + k * 0.1) * (fine + 0.3);
+		float shut = pow(1.0 - k, 1.7);
+		light = mix(tint.rgb, vec3(1.0), ray * 0.6) * ray * shut * bright;
+		body = clamp(ray * shut, 0.0, 1.0) * 0.4;
+	}
+	ALBEDO = kind == GAS || kind == SPLASH || kind == DROP ? light : shine(light * fade * tint.a);
+	ALPHA = clamp(body * fade, 0.0, 1.0);
+}

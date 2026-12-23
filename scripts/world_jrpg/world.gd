@@ -682,7 +682,8 @@ func _setup_spell_panel() -> void:
 	label.add_theme_font_size_override("font_size", 15)
 	box.add_child(label)
 	var grid := GridContainer.new()
-	grid.columns = 6
+	# One row of single spells over one of area spells.
+	grid.columns = SpellBook.SPELLS.filter(func(spell: Dictionary) -> bool: return spell.radius == 0).size()
 	box.add_child(grid)
 	spell_buttons.resize(SpellBook.SPELLS.size())
 	for area in [false, true]:
@@ -691,9 +692,9 @@ func _setup_spell_panel() -> void:
 			if (spell.radius > 0) != area: continue
 			var button := Button.new()
 			button.text = "%s %s" % [SpellBook.glyph(spell), spell.name]
-			button.custom_minimum_size = Vector2(168, 34)
+			button.custom_minimum_size = Vector2(150, 34)
 			button.focus_mode = Control.FOCUS_NONE
-			button.add_theme_font_size_override("font_size", 14)
+			button.add_theme_font_size_override("font_size", 13)
 			button.pressed.connect(_on_spell_pressed.bind(index))
 			grid.add_child(button)
 			spell_buttons[index] = button
