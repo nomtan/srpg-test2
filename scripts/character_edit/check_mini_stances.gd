@@ -69,6 +69,10 @@ func _run() -> void:
 					_check((rig.hands.L.transform * Vector3(0, -rig.SHIELD_FOOT, 0)).y > -.001, at + ": shield in the ground")
 				if rig.kind == "bow":
 					_check(rig.quiver.visible and (rig.quiver.transform * Vector3(0, -.31, 0)).y > .02, at + ": quiver missing or in the ground")
+				if rig.kind == "katana":
+					_check(rig.blade_out, at + ": blade not drawn")
+					var low: Vector3 = rig.hands.R.transform * Vector3(0, -rig.Gear.GS_HAND_SPACING, 0)
+					_check(rig.hands.L.position.distance_to(low) < .006, at + ": left hand off the handle %.3f" % rig.hands.L.position.distance_to(low))
 				if editor.Stances.STANCES[id].hands.R.has("quiver"):
 					_check(rig.hands.R.position.distance_to(rig.quiver.position) < .09, at + ": hand off the quiver")
 				if rig.kind == "staff":
@@ -142,6 +146,8 @@ func _settle(id: String, what: String, frames: int, pace: int) -> void:
 	var side := "L" if rig.kind == "bow" else "R"
 	var before: Vector3 = rig.hands[side].position
 	var state: String = rig.state
+	var out: bool = rig.blade_out
+	var gap_before := INF
 	for i in frames:
 		if rig.player.is_playing(): rig.player.advance(STEP)
 		rig.animate(STEP, 0., pace)
@@ -149,3 +155,10 @@ func _settle(id: String, what: String, frames: int, pace: int) -> void:
 		if state != rig.state: _check(now.distance_to(before) < .06, "%s %s: the hand jumps %.3f" % [id, what, now.distance_to(before)])
 		before = now
 		state = rig.state
+		if rig.kind != "katana": continue
+		# On the hilt in the frame of the change or the one before.
+		var gap: float = rig.hands.R.position.distance_to(rig.sheath.position)
+		if out != rig.blade_out:
+			_check(minf(gap, gap_before) < .03, "%s %s: the blade changes places %.3f from the scabbard" % [id, what, gap])
+		out = rig.blade_out
+		gap_before = gap

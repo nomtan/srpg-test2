@@ -12,9 +12,12 @@ extends RefCounted
 ##   the left), and bend, where the fingers of an empty hand point. shield instead of blade: where its face looks. hip instead of at: the palm on the hip. quiver
 ##   instead of at: the palm over the quiver's mouth, off its middle by this much.
 ## The bow is the left hand's; its blade is the upper limb. quiver: it hangs at the right hip while the stance is chosen.
+## handle instead of at: the left hand on the handle below the right one. The katana is out of its scabbard while a
+## stance is chosen; edge: the way its cutting edge looks.
+## shrug: the shoulder carried along with a raised arm, in arm lengths; at is then from where it ends up.
 ## planted: the staff stands on the ground, however long the arms and legs are; the greatsword is stuck into it.
 ## breath: seconds per breath.
-const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow"]
+const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana"]
 const STANCES := {
 	"sword_point": {
 		"label": "中腰（剣先を相手に）",
@@ -135,6 +138,30 @@ const STANCES := {
 		"hands": {
 			"R": {"quiver": Vector3(-.004, .056, .010), "elbow": Vector3(-1, -.1, -.35), "bend": Vector3(.42, -1, -.12)},
 			"L": {"at": Vector3(.80, -.24, .48), "elbow": Vector3(.6, -1, -.2), "blade": Vector3(.09, 1, -.03)},
+		},
+	},
+	"katana_chudan": {
+		"label": "中段の構え（正眼）",
+		"weapon": "katana",
+		"breath": 3.4,
+		"body": {"hip": Vector3(0, -.08, 0), "stance": .22, "yaw": 4., "pitch": 3., "look": 1.,
+			"step": Vector3(0, 0, .06), "back": Vector3(0, 0, -.06)},
+		"turn": {"R": 20., "L": 34.},
+		"hands": {
+			"R": {"at": Vector3(.42, -.60, .58), "elbow": Vector3(-1, -.6, -.1), "blade": Vector3(.25, .58, .77), "edge": Vector3(.1, -1, .6)},
+			"L": {"handle": true, "elbow": Vector3(1, -.7, -.2)},
+		},
+	},
+	"katana_jodan": {
+		"label": "上段の構え（火の構え）",
+		"weapon": "katana",
+		"breath": 3.,
+		"body": {"hip": Vector3(0, -.08, 0), "stance": .32, "yaw": -54., "hip_yaw": -4., "pitch": 3., "look": 1., "nod": -7., "tilt": -7.,
+			"step": Vector3(0, 0, -.16), "back": Vector3(0, 0, .16)},
+		"turn": {"R": 52., "L": -12.},
+		"hands": {
+			"R": {"at": Vector3(-.40, .66, .66), "shrug": Vector3(-.04, .12, .10), "elbow": Vector3(-1, -.5, -.1), "blade": Vector3(.80, .54, .25), "edge": Vector3(-.5, .8, -.15)},
+			"L": {"handle": true, "shrug": Vector3(-.05, .10, .05), "elbow": Vector3(.1, -1, .3)},
 		},
 	},
 }
