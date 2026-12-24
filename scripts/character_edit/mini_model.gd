@@ -48,6 +48,7 @@ const FEMALE_EAR_REACHES := {"外ハネ": Vector3(.004,0,-.006), "姫カット":
 const BEARD_ROOT := "res://assets/characters/tripo/beard/"
 const PAINTED_BEARDS := ["なし","口髭","あご髭","フルビアード"]
 const BEARDS := {"立体髭 0001": "0001", "カイゼル髭": "0002", "フルベアード": "0003", "仙人ひげ２": "0004"}
+const Ears := preload("res://scripts/character_edit/mini_ears.gd")
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
 const ARMPIT_COLOR := Color("141416")
@@ -65,6 +66,8 @@ const HOP_SECONDS := 0.42
 const HOP_HEIGHT := 0.22
 var pivot := Node3D.new()
 var models: Array[MeshInstance3D] = []
+var base_meshes: Array[Mesh] = [] # of the male and the female body, with their own ears
+var ears := 0
 var hairstyles: Array[MeshInstance3D] = []
 var beards: Array[MeshInstance3D] = []
 var scarf := MeshInstance3D.new()
@@ -103,7 +106,7 @@ static func asset_choices() -> Dictionary:
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
 	"eye_type": 10, "brow_type": 10, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "outfit": 9, "cloak": 2}
+	"two_tone": 2, "outfit": 9, "cloak": 2, "ears": 2}
 
 var sheathed := false
 var weapon := 0
@@ -149,6 +152,7 @@ func _build_model(settings := {}) -> void:
 		item.mesh = mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
 		_attach(item,1 if is_hair or is_beard else 0,source.albedo_texture)
+		if not is_hair and not is_beard: base_meshes.append(item.mesh)
 		if is_beard:
 			item.set_meta("index", BEARDS.keys().find(file))
 			beards.append(item)
@@ -401,7 +405,12 @@ func _change(key: String, value: Variant) -> void:
 		"female":
 			models[0].visible = value == 0
 			models[1].visible = value == 1
+			_fit_ears()
 			value = value == 1
+		"ears":
+			ears = int(value)
+			_fit_ears()
+			return
 		"head_scale":
 			head_scale = value
 		"neck_offset":
@@ -456,6 +465,13 @@ func _change(key: String, value: Variant) -> void:
 		value = Vector3(value.r,value.g,value.b)
 	for mat in materials:
 		mat.set_shader_parameter(key,value)
+
+## Gives the body on show the chosen ears.
+func _fit_ears() -> void:
+	for i in base_meshes.size():
+		if not models[i].visible: continue
+		models[i].mesh = Ears.elf(base_meshes[i], i == 1) if ears == 1 else base_meshes[i]
+		models[i].material_override.set_shader_parameter("elf_ears", ears == 1)
 
 ## Metres from the soles to the crown standing upright, without hair or gear, at the edit screen's scale.
 ## Follows mini.gdshader: the base bodies are 1 m tall and the head grows about y = .655.

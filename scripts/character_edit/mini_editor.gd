@@ -8,6 +8,7 @@ var swatches: Array[Callable] = [] # puts back each colour of the category being
 var panel := PanelContainer.new()
 var details := PanelContainer.new()
 var height_label: Label
+var ear_length_row: Control
 var categories := VBoxContainer.new()
 var category_group := ButtonGroup.new()
 var pages := TabContainer.new()
@@ -69,6 +70,7 @@ func _change(key: String, value: Variant) -> void:
 		return
 	if key != "weapon":
 		super._change(key, value)
+		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1
 		if key in ["arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
 		return
 	for button in actions.get_children():
@@ -257,6 +259,10 @@ func _ui() -> void:
 	_category("顔")
 	_pick("顔立ち","face_style",["ノーマル","少し大人","まあまあ大人","かなり大人","大人"],1)
 	_slider("しわ","wrinkle",0,100,0)
+	_pick("耳の種類","ears",Ears.LABELS)
+	_slider("耳の長さ","ear_length",roundi(Ears.LENGTHS.x*100.),roundi(Ears.LENGTHS.y*100.))
+	ear_length_row = column.get_child(-1)
+	ear_length_row.hide()
 	_pick("目の形","shape",["ノーマル","丸目","ツリ目","猫目","大人し目","タレ目","キツネ目","不気味目",
 		"ツリ目三白眼","キレ目","四白眼","切れ長クール目","ジト目","死んだ魚の目","眠たげタレジト目","見下しツリ半目"])
 	_pick("瞳の種類","eye_type",["標準","糸目","竜眼","魔族","魔眼","悪魔","渦巻き","星眼","白濁","異形"])
@@ -475,7 +481,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else 1. if key == "ear_length" else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

@@ -45,6 +45,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣・杖の「標準」は `STANDARD`） |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | ミニキャラの目の形（9番目の「ツリ目三白眼」以降の8種類） | 輪郭は `tools/bake_mini_drawn_eyes.py`（実行すると `mini_drawn_eyes.png` を書き出す）、瞳の位置・大きさは `mini.gdshader` の `DRAWN_IRIS`、瞳の絵は不気味目と共通の `eerie_iris` |
+| ミニキャラのエルフの耳（「顔」の「耳の種類」「耳の長さ」。キャラと一緒に保存） | `scripts/character_edit/mini_ears.gd`（素体の耳を先端へ伸ばす。向きと長さは `REACH`、反りは `LIFT`、細さは `TAPER`、スライダーの範囲は `LENGTHS`）。確認：`godot --headless --path . --script res://test/mini_ears_test.gd` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 
 待機の構えの確認：`godot --headless --path . --script scripts/character_edit/check_mini_stances.gd`

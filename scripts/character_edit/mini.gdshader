@@ -81,6 +81,8 @@ uniform float hair_shade = 1.; // evens out atlases painted paler than the other
 uniform bool has_hair;
 uniform float scalp_tone = 1.; // brightness of the hair painted on the scalp
 uniform vec3 ear_reach = vec3(0.); // moves the ears: outwards, then the left and the right one forwards
+uniform bool elf_ears; // the mesh is one of mini_ears.gd, with the shape of the ears in its custom channels
+uniform float ear_length = 1.;
 uniform bool own_sideburns; // the hair mesh has them: paint none in front of the ear
 uniform vec3 tips;
 uniform vec3 under;
@@ -457,6 +459,10 @@ void vertex() {
 		float out_w = clamp((abs(p.x)-.126)/.030,0.,1.)*(1.-smoothstep(1.,1.35,about));
 		p.x += sign(p.x)*ear_reach.x*out_w;
 		p.z += (p.x > 0. ? ear_reach.y : ear_reach.z)*out_w;
+	}
+	if (part == 0 && elf_ears) {
+		p += CUSTOM0.xyz+CUSTOM1.xyz*ear_length;
+		NORMAL = normalize(NORMAL+mix(CUSTOM2.xyz,CUSTOM3.xyz,clamp((ear_length-.4)/1.6,0.,1.))); // LENGTHS in mini_ears.gd
 	}
 	float side = sign(p.x);
 	vec3 arm_axis = vec3(side,-1.,0.)*.70710678;
