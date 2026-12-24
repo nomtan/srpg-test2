@@ -7,6 +7,7 @@ var column: VBoxContainer
 var swatches: Array[Callable] = [] # puts back each colour of the category being built
 var panel := PanelContainer.new()
 var details := PanelContainer.new()
+var height_label: Label
 var categories := VBoxContainer.new()
 var category_group := ButtonGroup.new()
 var pages := TabContainer.new()
@@ -225,6 +226,7 @@ func _ui() -> void:
 	panel.add_child(stack)
 	_label(stack,"CHARACTER   /   02",14,ACCENT)
 	_label(stack,"キャラクターエディット",17)
+	height_label = _label(stack,"",17,ACCENT)
 	stack.add_child(HSeparator.new())
 	categories.add_theme_constant_override("separation",8)
 	stack.add_child(categories)
@@ -282,12 +284,12 @@ func _ui() -> void:
 	_color_reset()
 	_category("衣装")
 	_color("インナー","inner","544150")
-	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003","鎧 0005"])
+	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003","鎧 0005","セシリーローブ","神官ローブ"])
 	_color("服の色","cloth","456199")
 	_color("鎧・ベース","armor_base","f8e9dc")
 	_color("鎧・装飾","armor_trim","efb171")
 	_color("鎧・革","armor_leather","82482f")
-	_color("鎧 0002・布","suit_cloth","91895c")
+	_color("布（0002・ローブ）","suit_cloth","91895c")
 	_pick("マント","cloak",["なし","マント 0001"])
 	_color("マントの色","cloak_color","315db0")
 	_color_reset()
@@ -415,6 +417,7 @@ func _set_gesture(id: String) -> void:
 
 func _layout() -> void:
 	var size := get_viewport().get_visible_rect().size
+	height_label.text = "身長  %.1f cm" % (standing_height_m() * 100.)
 	panel.position = Vector2(18,18)
 	panel.size = Vector2(252,size.y-36)
 	details.position = Vector2(panel.get_rect().end.x+12,18)

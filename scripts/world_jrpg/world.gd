@@ -92,6 +92,10 @@ var body_panel: PanelContainer
 const FACES := ["face001", "face002", "face003", "face004", "face005", "face006", "face007", "face008", "face009", "face010", "face012"]
 var face_buttons: Dictionary = {}
 var face_panel: PanelContainer
+## Expressions of a mini edit character (ExplorerActor.expression_list), shown only while playing one; buttons by id.
+var expression_panel: PanelContainer
+var expression_grid: GridContainer
+var expression_buttons: Dictionary = {}
 ## Guardians (the stand-like spirit the explorer equips, one at a time): [id, button label, scene].
 ## Each is made on its first summon and kept.
 const GUARDIANS := [
@@ -858,6 +862,8 @@ func _setup_weapon_panel() -> void:
 	stance_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stance_menu.add_theme_font_size_override("font_size", 13)
 	stance_menu.focus_mode = Control.FOCUS_NONE
+	# A skill may leave the body in another stance (MiniCombat.settled): picking the shown one again ends that.
+	stance_menu.allow_reselect = true
 	stance_menu.item_selected.connect(_on_stance_selected)
 	stance_row.add_child(stance_menu)
 	attack_grid = GridContainer.new()
@@ -866,6 +872,71 @@ func _setup_weapon_panel() -> void:
 	box.add_child(attack_grid)
 	_setup_body_panel(panel)
 	_setup_guardian_panel(panel)
+	_setup_expression_panel(panel)
+
+## Expression panel above the guardian's, left of FieldWeather's: every expression at once, and a close view of the face.
+func _setup_expression_panel(beside: PanelContainer) -> void:
+	expression_panel = _panel(Vector2.ZERO)
+	expression_panel.name = "ExpressionPanel"
+	expression_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	expression_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	expression_panel.offset_right = beside.offset_left - 12
+	expression_panel.offset_left = expression_panel.offset_right
+	expression_panel.offset_top = 20
+	(expression_panel.get_theme_stylebox("panel") as StyleBoxFlat).set_content_margin_all(12)
+	var box := VBoxContainer.new()
+	expression_panel.add_child(box)
+	var header := HBoxContainer.new()
+	box.add_child(header)
+	var label := Label.new()
+	label.text = "表情"
+	label.modulate = Color("ead4a8")
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(label)
+	var close_up := Button.new()
+	close_up.text = "顔をアップ（R : 戻す）"
+	close_up.add_theme_font_size_override("font_size", 13)
+	close_up.focus_mode = Control.FOCUS_NONE
+	close_up.pressed.connect(_view_face)
+	header.add_child(close_up)
+	expression_grid = GridContainer.new()
+	expression_grid.columns = 3
+	expression_grid.add_theme_constant_override("h_separation", 3)
+	expression_grid.add_theme_constant_override("v_separation", 3)
+	box.add_child(expression_grid)
+	expression_panel.hide()
+
+## Brings the camera round to the front of the explorer, as near as it goes.
+func _view_face() -> void:
+	if mode != "explore" or player == null: return
+	yaw = atan2(player.world_facing.x, player.world_facing.z)
+	pitch = 0.2
+	distance = MIN_CAMERA_DISTANCE
+	_focus_player()
+	_update_camera()
+
+func _on_expression_selected(id: String) -> void:
+	if mode == "explore" and player: player.set_expression(id)
+	_sync_expression_panel()
+
+## Lights the expression being made, or hides the panel for a character without any.
+func _sync_expression_panel() -> void:
+	if expression_panel == null or not player.has_method("expression_list"): return
+	var labels: Dictionary = player.expression_list()
+	expression_panel.visible = not labels.is_empty()
+	for id: String in labels:
+		if not expression_buttons.has(id):
+			var button := Button.new()
+			button.text = labels[id]
+			button.toggle_mode = true
+			button.custom_minimum_size = Vector2(98, 30)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.focus_mode = Control.FOCUS_NONE
+			button.add_theme_font_size_override("font_size", 13)
+			button.pressed.connect(_on_expression_selected.bind(id))
+			expression_grid.add_child(button)
+			expression_buttons[id] = button
+		expression_buttons[id].set_pressed_no_signal(id == player.expression)
 
 ## Guardian panel in a second column left of the equipment panel (the right column is full):
 ## the equipped guardian's name and its summon / dismiss buttons.
@@ -1098,6 +1169,7 @@ func _sync_weapon_buttons() -> void:
 			if entry[1] == player.current_stance(): stance_menu.select(stance_menu.item_count - 1)
 		stance_row.visible = stance_menu.item_count > 0
 		stance_menu.tooltip_text = stance_menu.text
+	_sync_expression_panel()
 	_sync_spell_panel()
 	if sheathe_row and player.has_method("can_sheathe"):
 		sheathe_row.visible = player.can_sheathe()

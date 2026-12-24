@@ -46,6 +46,15 @@ func run() -> void:
 	check(world.stance_row.visible and player.current_stance() == chosen, "Drawn again in the same stance")
 	world._on_weapon_selected("bow")
 	check(player.current_stance() == Stances.of("bow")[0], "Each weapon remembers its own")
+	world._on_weapon_selected("greatsword")
+	pick(0)
+	check(player.play_attack("cast_3_clip"), "The greatsword is planted by a skill")
+	deadline = Time.get_ticks_msec() + 8000
+	while player.attacking and Time.get_ticks_msec() < deadline: await process_frame
+	check(player.mini.settled == "greatsword_planted" and world.stance_menu.selected == 0, "and stays so")
+	# As a click on the entry already shown.
+	world.stance_menu.get_popup().index_pressed.emit(0)
+	check(player.mini.settled == "", "until the same stance is picked again")
 	world._on_weapon_selected("none")
 	check(not world.stance_row.visible, "Nothing to choose bare-handed")
 	world._on_weapon_selected("katana")

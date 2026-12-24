@@ -92,14 +92,15 @@ func _check_mesh(editor: MiniEditor) -> void:
 void fragment() {
 	float d = (-rest.x-.111-rest.y+.60)*.70710678;
 	// The scaling ends at .200. Stay clear of the faces that cross that line.
-	if (rest.x > -.24 || rest.y < .34 || d < .210) discard;
+	// The cape of a robe (UV2.y, see mini_robe.gd) hangs beside the hand.
+	if (rest.x > -.24 || rest.y < .34 || d < .210 || UV2.y > 0.) discard;
 	ALBEDO = vec3(1.);
 }
 """
 	editor._change("weapon", editor.Reference.WARDROBE.weapon.keys().find("sword_only"))
-	for outfit: int in [0, 4, 5, 6]:
+	for outfit: int in [0, 4, 5, 6, 7, 8]:
 		editor._change("outfit", outfit)
-		var source: MeshInstance3D = {0: editor.models, 4: editor.suit, 5: editor.fur_armor, 6: editor.dark_armor}[outfit][0]
+		var source: MeshInstance3D = {0: editor.models, 4: editor.suit, 5: editor.fur_armor, 6: editor.dark_armor, 7: editor.cecily_robe, 8: editor.priest_robe}[outfit][0]
 		var mat := source.material_override as ShaderMaterial
 		var measured := ShaderMaterial.new()
 		measured.shader = mask

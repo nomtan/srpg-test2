@@ -56,6 +56,7 @@ const ARMPIT_RINGS: Array[Vector4] = [
 	Vector4(.050,.490,.062,.038), Vector4(.080,.490,.076,.046), Vector4(.094,.492,.068,.040),
 	Vector4(.112,.500,.048,.034), Vector4(.135,.494,.042,.030), Vector4(.160,.472,.040,.030), Vector4(.185,.456,.036,.030),
 ]
+const Robe := preload("res://scripts/character_edit/mini_robe.gd")
 const Horse := preload("res://scripts/character_edit/preview_horse.gd")
 ## How far behind the middle of the rider the horse stands.
 const HORSE_BACK := 0.04
@@ -71,6 +72,8 @@ var armor: Array[MeshInstance3D] = []
 var suit: Array[MeshInstance3D] = []
 var fur_armor: Array[MeshInstance3D] = []
 var dark_armor: Array[MeshInstance3D] = []
+var cecily_robe: Array[MeshInstance3D] = []
+var priest_robe: Array[MeshInstance3D] = []
 var cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var head_scale := 1.0
@@ -100,7 +103,7 @@ static func asset_choices() -> Dictionary:
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
 	"eye_type": 10, "brow_type": 10, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "outfit": 7, "cloak": 2}
+	"two_tone": 2, "outfit": 9, "cloak": 2}
 
 var sheathed := false
 var weapon := 0
@@ -177,6 +180,8 @@ func _build_model(settings := {}) -> void:
 	if outfit in [-1, 4]: _load_gear("armor/0002",suit)
 	if outfit in [-1, 5]: _load_gear("armor/0003",fur_armor)
 	if outfit in [-1, 6]: _load_gear("armor/0005",dark_armor)
+	if outfit in [-1, 7]: _load_gear("armor/0006",cecily_robe)
+	if outfit in [-1, 8]: _load_gear("armor/0007",priest_robe)
 	if settings.is_empty() or int(settings.cloak) == 1: _load_gear("cloak/0001",cloak)
 
 
@@ -305,7 +310,7 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		var part := 3 # torso
 		if folder.begins_with("cloak"):
 			part = 7
-		elif folder in ["armor/0002","armor/0003","armor/0005"]:
+		elif folder in ["armor/0002","armor/0003","armor/0005"] or Robe.FITS.has(folder):
 			part = 8 # the whole outfit, gloves included
 		elif bounds.position.y < .01:
 			part = 5 # boots
@@ -322,6 +327,8 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 			item.mesh = _strip_head_from_fur(source.mesh,material.albedo_texture.get_image())
 		elif folder == "armor/0005":
 			item.mesh = _strip_head_from_steel(source.mesh,material.albedo_texture.get_image())
+		elif Robe.FITS.has(folder):
+			item.mesh = Robe.cut(folder,source.mesh,material.albedo_texture)
 		_attach(item,part,material.albedo_texture)
 		pieces.append(item)
 	scene.free()
@@ -428,6 +435,10 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 5
 			for piece in dark_armor:
 				piece.visible = value == 6
+			for piece in cecily_robe:
+				piece.visible = value == 7
+			for piece in priest_robe:
+				piece.visible = value == 8
 		"cloak":
 			combat.cloaked = value == 1
 			for piece in cloak:
@@ -445,6 +456,11 @@ func _change(key: String, value: Variant) -> void:
 		value = Vector3(value.r,value.g,value.b)
 	for mat in materials:
 		mat.set_shader_parameter(key,value)
+
+## Metres from the soles to the crown standing upright, without hair or gear, at the edit screen's scale.
+## Follows mini.gdshader: the base bodies are 1 m tall and the head grows about y = .655.
+func standing_height_m() -> float:
+	return 1. + (1.-.655)*(head_scale-1.) + combat.neck_offset + combat.torso_offset + combat.HIP.y*(leg_ratio-1.)
 
 ## Lays an expression over the chosen eyes, brows and mouth; "" puts them back. False for an unknown id.
 func set_expression(id: String) -> bool:

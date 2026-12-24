@@ -55,6 +55,8 @@ var body := ""
 var face := ""
 # Idle stances picked here for the mini body, by loadout (MiniWeaponStances ids, "" the loadout's own); others keep the recipe's.
 var stances := {}
+# Expression of the mini body (a MiniExpressions id), "" its own face.
+var expression := ""
 var _roster_layout := false
 var can_sit := false
 var posture := ""
@@ -109,6 +111,8 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	if model is SavedCharacter:
 		if switching:
 			sheathed = model.get_meta("field_recipe", {}).get("recipe", {}).get("sheathed", false)
+			expression = model.expression
+		model.expression = expression
 		model.set_meta("sheathed", sheathed)
 	elif roster_layout:
 		# NPC visuals face +Z; the exploration controller expects +X.
@@ -256,6 +260,14 @@ func set_stance(id: String) -> void:
 	if not stance_list().any(func(entry: Array) -> bool: return entry[1] == id): return
 	stances[current_weapon()] = id
 	mini.stance = id
+
+## The expressions the model can make as id -> label, its own face ("") first; empty for any but a mini edit character.
+func expression_list() -> Dictionary:
+	return {"": "通常"}.merged(SavedCharacter.Mini.Expressions.labels()) if mini else {}
+
+## Makes a face of expression_list; it stays until the character changes.
+func set_expression(id: String) -> void:
+	if mini and model.set_expression(id): expression = id
 
 ## Sheathes the weapon onto the back, or draws it back into the hands; only for loadouts that can (can_sheathe).
 func set_sheathed(enabled: bool) -> void:

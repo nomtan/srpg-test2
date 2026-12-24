@@ -185,10 +185,16 @@ vec3 posed_angles(mat3 thigh, mat3 shin, float side) {
 	return vec3(atan(t.z,-t.y),atan(s.z,-s.y),atan(t.x*side,-t.y));
 }
 
+// Outfits 7 and 8 are robes 0006 and 0007, made on the base body: they need no fitting, and the body no tucking.
+// Their arm and cape weights come with the mesh (mini_robe.gd).
+bool is_robe() {
+	return outfit >= 7;
+}
+
 // A long skirt drapes over the legs instead of bending with them. The front cloth is pushed out by
 // the foremost thigh and shin, the back cloth by the trailing ones, and the sides sway with their leg.
 // flap: weights of the front, back and side cloths. Returns standing space, like stride_leg.
-vec3 skirt_pose(vec3 p, float y, vec3 flap, inout vec3 n) {
+vec3 skirt_pose(vec3 p, float y, vec3 flap, float cape, inout vec3 n) {
 	vec2 r = stride_angles(-1.);
 	vec2 l = stride_angles(1.);
 	vec3 right = vec3(r.x,r.x-r.y,0.);
@@ -201,7 +207,8 @@ vec3 skirt_pose(vec3 p, float y, vec3 flap, inout vec3 n) {
 	vec2 front = mix(max(right.xy,vec2(0.)),max(left.xy,vec2(0.)),across);
 	vec2 back = mix(min(right.xy,vec2(0.)),min(left.xy,vec2(0.)),across);
 	vec3 own = p.x < 0. ? right : left;
-	vec2 bend = flap.x*front+flap.y*back*vec2(1.,.6)+flap.z*own.xy*vec2(.6,.45);
+	vec2 bend = flap.x*front+flap.y*back*vec2(1.,.6)+flap.z*own.xy*(is_robe() ? vec2(.8,.6) : vec2(.6,.45));
+	bend *= 1.-.15*cape;
 	float side = sign(p.x);
 	// Hinge at the hip, then once more at the knee.
 	vec2 knee = vec2(-.165*legs,p.z-.02);
@@ -372,6 +379,8 @@ void vertex() {
 		if (cloak_pressed && p.z < CLOAK_PRESS) {
 			p.z = mix(CLOAK_PRESS+(p.z-CLOAK_PRESS)*CLOAK_FOLDS,p.z,smoothstep(.45,.55,p.y));
 		}
+	} else if (part == 8 && is_robe()) {
+		suit_arm = UV2.x;
 	} else if (part >= 3) {
 		p.y *= 1.055;
 		p.z = p.z*1.12+.008;
@@ -393,7 +402,7 @@ void vertex() {
 		}
 	}
 	rest = p;
-	if (part == 0 && outfit >= 3) {
+	if (part == 0 && outfit >= 3 && !is_robe()) {
 		// Tuck the shoulders under the breastplate, fading out at the jaw.
 		float tuck = 1.-smoothstep(.652,.668,p.y);
 		// The female chin reaches below that height. It stands well in front of the neck: leave it out.
@@ -407,6 +416,13 @@ void vertex() {
 			p.y -= SUIT_DROP*shoulder*tuck;
 			p.z = mix(p.z,max(p.z,-.028-suit_back()),tuck);
 		}
+		rest = p;
+	}
+	if (part == 0 && is_robe()) {
+		// Keep the throat of the male base behind the collar.
+		float throat = 1.-smoothstep(.642,.664,p.y);
+		p.z = mix(p.z,min(p.z,.030),throat);
+		p.x *= 1.-(outfit == 8 ? .32 : .12)*throat; // the collar of robe 0007 is narrower
 		rest = p;
 	}
 	if (part == 1) {
@@ -460,6 +476,8 @@ void vertex() {
 	if (part == 7 || part == 3 || part == 4) leg = 0.;
 	if (has_arms) leg *= 1.-arm; // The lowest fingertips can share a thigh's height.
 	// The cloths of a skirt marked in the mesh. Unmarked meshes read white.
+	float cape = part == 8 && is_robe() ? UV2.y : 0.;
+	leg *= 1.-cape;
 	vec3 flap = part == 8 ? 1.-COLOR.rgb : vec3(0.);
 	float skirt = min(1.,flap.x+flap.y+flap.z)*(1.-arm);
 	float hang = 1.-smoothstep(.275,.374,y);
@@ -633,7 +651,7 @@ void vertex() {
 		}
 		if (skirt>0.) {
 			vec3 sn = n;
-			vec3 draped = skirt_pose(p,y,flap,sn);
+			vec3 draped = skirt_pose(p,y,flap,cape,sn);
 			r = mix(r,(rig_hips*vec4(mix(q,draped,hang),1.)).xyz,skirt);
 			rn = mix(rn,mat3(rig_hips)*mix(n,sn,hang),skirt);
 		}
@@ -674,7 +692,7 @@ void vertex() {
 			vec3 stepped = mix(p,stride_leg(p,y,side,sn),leg);
 			vec3 stepped_n = mix(n,sn,leg);
 			sn = n;
-			vec3 draped = mix(p,skirt_pose(p,y,flap,sn),hang);
+			vec3 draped = mix(p,skirt_pose(p,y,flap,cape,sn),hang);
 			p = mix(stepped,draped,skirt);
 			n = mix(stepped_n,mix(n,sn,hang),skirt);
 		}
@@ -1106,8 +1124,29 @@ vec3 body_skin(vec3 paint) {
 	return skin*mix(paint/base,vec3(mix(tone,1.,.18)),.78);
 }
 
-vec3 suit_tint(vec3 c, vec3 p) {
+vec3 suit_tint(vec3 c, vec3 p, float cape) {
 	if (outfit == 6) return armor_tint(c); // neither green cloth nor bare skin
+	if (is_robe()) {
+		float warmth = max(c.r-c.b,.01);
+		if (outfit == 8) {
+			// Where the sleeves and the cape touch, the source is painted black: show plain cloth in shade there.
+			float hidden = (1.-smoothstep(.46,.62,c.g))*(1.-smoothstep(.07,.14,c.r-c.b))*max(smoothstep(.43,.45,p.y),cape);
+			c = mix(c,vec3(.80,.77,.78),hidden);
+			warmth = max(c.r-c.b,.01);
+		}
+		// Bare hands: pinker than the gold, brighter than the leather.
+		float hand = smoothstep(.44,.52,(c.r-c.g)/warmth)*smoothstep(.13,.20,warmth)*smoothstep(.56,.68,c.r)
+			*smoothstep(.205,.225,abs(p.x));
+		vec3 robe = armor_tint(c);
+		if (outfit == 7) {
+			// The teal front cloth takes the cloth colour, the bluer gems keep theirs.
+			float teal = smoothstep(.06,.16,c.g-c.r)*(1.-smoothstep(.16,.26,c.b-c.g));
+			// The picker starts at the olive of armour 0002: until it is changed, leave the cloth as painted.
+			float picked = smoothstep(.01,.05,distance(suit_cloth,vec3(145.,137.,92.)/255.));
+			robe = mix(robe,mix(c,min(suit_cloth*c.g/.50,vec3(1.)),picked),teal);
+		}
+		return mix(robe,body_skin(c),hand);
+	}
 	float green = smoothstep(-.11,-.04,c.g-c.r)*smoothstep(.18,.30,(c.g-c.b)/max(c.g,.01));
 	vec3 dyed = c+(suit_cloth-vec3(145.,137.,92.)/255.)*(c.g*255./137.);
 	vec3 result = mix(armor_tint(c),clamp(dyed,0.,1.),green);
@@ -1239,14 +1278,16 @@ void fragment() {
 		float collar = part == 3 ? smoothstep(.565,.60,y) : 0.;
 		c = mix(lining,armor_tint(c)*.55,collar);
 	} else if (part == 8) {
-		c = suit_tint(c,rest)*(FRONT_FACING ? 1. : .55);
+		// The throat painted between the edges of the collar of robe 0007 is redder than its gold: the body shows there.
+		if (outfit == 8 && y > .625 && length(rest.xz) < .075 && c.r-c.g > .21) discard;
+		c = suit_tint(c,rest,UV2.y)*(FRONT_FACING ? 1. : outfit == 8 ? .84 : .55);
 	} else if (part >= 3 && part <= 6) {
 		c = armor_tint(c);
 	} else if (part == 0) {
 		if (outfit >= 3) {
 			// Trim the raised undershirt edges along the flare of the collar.
 			float half_width = .043+.016*(1.-smoothstep(.597,.642,y));
-			if (y < .56 || (y < .662 && x > half_width)) discard;
+			if (y < (is_robe() ? .625 : .56) || (y < .662 && x > half_width)) discard;
 		}
 		bool limb = x>.135+(.51-y)*.53 && y>.365 && y<.61;
 		float shade = dot(c,vec3(.3,.55,.15));
