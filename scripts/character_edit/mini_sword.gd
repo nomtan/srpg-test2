@@ -8,6 +8,10 @@ const SLASH_ARC := preload("res://assets/fx/sword_slash/sword_slash.tres")
 const DOUBLE := "sword/double_slash"
 const THRUST := "sword/triple_thrust"
 const BASH := "sword/shield_bash"
+# The skill poses: no blow of their own, only what mini_cast_fx.gd shows at CASTS' time.
+const CAST_ROAR := "sword/cast_roar"
+const CAST_RAISE := "sword/cast_raise"
+const CASTS := {CAST_ROAR: .33, CAST_RAISE: .36}
 # A blow slows the clip only when it connects. The combos connect with their last one.
 const FX := {
 	Gear.SLASH: {"impact": .13, "hit_stop": false, "hit_slow": true},
@@ -141,6 +145,65 @@ const BASH_KEYS := [
 		"off":[Vector3(.65,-.4,.65), Vector3(.35,.0,.9)], "shield":Vector3(.7,0,.8)},
 	{"t":.76, "ease":.6},
 ]
+# Curled up low behind sword and shield, then thrown wide open: the chest out, the chin up, both arms flung aside.
+const ROAR_KEYS := [
+	{"t":0.},
+	{"t":.14, "ease":.6, "yaw":-10., "pitch":24., "hip_yaw":-6., "look":.9, "nod":10., "hip":Vector3(0,-.38,-.04), "stance":.30, "step":Vector3(0,0,-.12), "back":Vector3(0,0,.12), "turn":{"R":34., "L":22.},
+		"arm":[Vector3(-.4,-.7,.6), Vector3(.45,.05,.9)], "blade":Vector3(.75,.42,.5),
+		"off":[Vector3(.35,-.65,.7), Vector3(-.4,.1,.9)], "shield":Vector3(.15,0,1)},
+	{"t":.27, "ease":.5, "yaw":-14., "pitch":31., "hip_yaw":-8., "look":.9, "nod":14., "hip":Vector3(0,-.47,-.06), "stance":.32, "step":Vector3(0,0,-.10), "back":Vector3(0,0,.10), "turn":{"R":34., "L":24.},
+		"arm":[Vector3(-.3,-.72,.62), Vector3(.62,.05,.78)], "blade":Vector3(.85,.38,.35),
+		"off":[Vector3(.25,-.65,.75), Vector3(-.6,.1,.8)], "shield":Vector3(.0,0,1)},
+	{"t":.30, "yaw":4., "pitch":8., "hip_yaw":2., "look":.8, "nod":0., "hip":Vector3(0,-.28,0), "stance":.40, "step":Vector3(0,.04,.04), "back":Vector3(0,.04,-.02), "turn":{"R":32., "L":30.},
+		"arm":[Vector3(-.75,-.5,.6), Vector3(-.35,-.1,.95)], "blade":Vector3(-.25,.55,.85),
+		"off":[Vector3(.7,-.5,.6), Vector3(.35,.05,.95)], "shield":Vector3(.6,0,.8), "shield_up":Vector3(.12,1,0)},
+	{"t":.335, "yaw":16., "pitch":-15., "hip_yaw":8., "look":.6, "nod":-14., "hip":Vector3(0,-.13,.06), "stance":.46, "step":Vector3(0,0,.12), "back":Vector3(0,0,-.12), "turn":{"R":30., "L":38.},
+		"arm":[Vector3(-.92,-.34,.12), Vector3(-.96,-.12,.22)], "blade":Vector3(-.78,.62,-.05),
+		"off":[Vector3(.92,-.28,.1), Vector3(.95,.04,.2)], "shield":Vector3(.92,.05,.12), "shield_up":Vector3(.34,1,0)},
+	{"t":.40, "ease":.4, "yaw":19., "pitch":-19., "hip_yaw":9., "look":.6, "nod":-18., "hip":Vector3(0,-.11,.08), "stance":.46, "step":Vector3(0,0,.12), "back":Vector3(0,0,-.12), "turn":{"R":30., "L":38.},
+		"arm":[Vector3(-.95,-.3,.02), Vector3(-.98,-.05,.12)], "blade":Vector3(-.80,.60,-.12),
+		"off":[Vector3(.95,-.22,.02), Vector3(.97,.1,.1)], "shield":Vector3(.95,.05,.0), "shield_up":Vector3(.38,1,0)},
+	{"t":.52, "ease":-1.5, "yaw":17., "pitch":-13., "hip_yaw":8., "look":.6, "nod":-15., "hip":Vector3(0,-.19,.05), "stance":.46, "step":Vector3(0,0,.12), "back":Vector3(0,0,-.12), "turn":{"R":30., "L":38.},
+		"arm":[Vector3(-.88,-.48,.1), Vector3(-.95,-.2,.22)], "blade":Vector3(-.76,.64,-.02),
+		"off":[Vector3(.88,-.42,.12), Vector3(.95,-.04,.22)], "shield":Vector3(.92,.05,.14), "shield_up":Vector3(.3,1,0)},
+]
+const ROAR_END := [
+	{"t":1.18, "ease":-1.6, "yaw":-4., "pitch":3., "hip_yaw":-4., "look":.8, "nod":-2., "hip":Vector3(0,-.21,.01), "stance":.34, "step":Vector3(0,.04,-.12), "back":Vector3(0,0,.10), "turn":{"R":40., "L":20.},
+		"arm":[Vector3(-.75,-.65,.1), Vector3(-.5,-.2,.8)], "blade":Vector3(-.35,.5,.8),
+		"off":[Vector3(.7,-.55,.4), Vector3(.45,-.05,.85)], "shield":Vector3(.6,0,.85)},
+	{"t":1.34, "ease":.6},
+]
+# Wound down to the left hip behind the shield, then the sword torn up through the front and held aloft.
+const RAISE_KEYS := [
+	{"t":0.},
+	{"t":.14, "ease":.6, "yaw":24., "pitch":18., "hip_yaw":10., "look":.9, "nod":8., "hip":Vector3(.03,-.35,-.02), "stance":.30, "step":Vector3(0,0,-.12), "back":Vector3(0,0,.12), "turn":{"R":34., "L":22.},
+		"arm":[Vector3(.05,-.72,.7), Vector3(.8,-.3,.5)], "blade":Vector3(.85,.12,-.35),
+		"off":[Vector3(.75,-.6,.3), Vector3(.45,-.05,.85)], "shield":Vector3(.6,0,.8)},
+	{"t":.28, "ease":.5, "yaw":34., "pitch":23., "hip_yaw":14., "look":.9, "nod":12., "hip":Vector3(.05,-.44,-.03), "stance":.32, "step":Vector3(0,0,-.10), "back":Vector3(0,0,.10), "turn":{"R":34., "L":24.},
+		"arm":[Vector3(.2,-.72,.68), Vector3(.9,-.32,.25)], "blade":Vector3(.72,.1,-.65),
+		"off":[Vector3(.8,-.58,.15), Vector3(.55,-.05,.8)], "shield":Vector3(.7,0,.7)},
+	{"t":.315, "yaw":10., "pitch":10., "hip_yaw":4., "look":.9, "nod":2., "hip":Vector3(.01,-.28,.02), "stance":.38, "step":Vector3(0,.04,.0), "back":Vector3(0,0,.02), "turn":{"R":32., "L":28.},
+		"arm":[Vector3(-.1,-.1,1), Vector3(.2,.25,.95)], "blade":Vector3(.45,.5,.75),
+		"off":[Vector3(.7,-.6,.4), Vector3(.4,.0,.9)], "shield":Vector3(.45,0,.9)},
+	{"t":.34, "yaw":-6., "pitch":-3., "hip_yaw":-3., "look":.7, "nod":-5., "hip":Vector3(-.01,-.15,.05), "stance":.44, "step":Vector3(0,0,.05), "back":Vector3(0,0,-.03), "turn":{"R":32., "L":32.},
+		"arm":[Vector3(-.45,.5,.75), Vector3(-.2,.8,.6)], "blade":Vector3(.1,.95,.4),
+		"off":[Vector3(.62,-.62,.48), Vector3(.32,.0,.95)], "shield":Vector3(.28,0,1)},
+	{"t":.365, "yaw":-14., "pitch":-10., "hip_yaw":-6., "look":.45, "nod":-10., "hip":Vector3(-.02,-.08,.06), "stance":.46, "step":Vector3(0,0,.05), "back":Vector3(0,0,-.05), "turn":{"R":32., "L":34.},
+		"arm":[Vector3(-.78,.6,.22), Vector3(-.62,.78,.12)], "blade":Vector3(.08,1,-.06),
+		"off":[Vector3(.6,-.62,.45), Vector3(.3,.02,.95)], "shield":Vector3(.2,0,1)},
+	{"t":.43, "ease":.4, "yaw":-16., "pitch":-12., "hip_yaw":-7., "look":.45, "nod":-12., "hip":Vector3(-.02,-.07,.06), "stance":.46, "step":Vector3(0,0,.05), "back":Vector3(0,0,-.05), "turn":{"R":32., "L":34.},
+		"arm":[Vector3(-.78,.64,.12), Vector3(-.62,.8,.05)], "blade":Vector3(.14,1,-.1),
+		"off":[Vector3(.6,-.6,.45), Vector3(.3,.05,.95)], "shield":Vector3(.2,0,1)},
+	{"t":.55, "ease":-1.5, "yaw":-13., "pitch":-5., "hip_yaw":-6., "look":.45, "nod":-7., "hip":Vector3(-.01,-.18,.04), "stance":.46, "step":Vector3(0,0,.05), "back":Vector3(0,0,-.05), "turn":{"R":32., "L":34.},
+		"arm":[Vector3(-.9,.36,.25), Vector3(-.76,.62,.22)], "blade":Vector3(.26,1,.02),
+		"off":[Vector3(.6,-.66,.42), Vector3(.32,-.02,.95)], "shield":Vector3(.22,0,1)},
+]
+const RAISE_END := [
+	{"t":1.16, "ease":-1.6, "yaw":-15., "pitch":3., "hip_yaw":-9., "look":.7, "nod":-1., "hip":Vector3(0,-.2,.01), "stance":.36, "step":Vector3(0,.04,-.14), "back":Vector3(0,0,.12), "turn":{"R":40., "L":20.},
+		"arm":[Vector3(-.8,-.35,.35), Vector3(-.4,.1,.9)], "blade":Vector3(-.1,.75,.7),
+		"off":[Vector3(.65,-.6,.45), Vector3(.4,-.03,.9)], "shield":Vector3(.35,0,1)},
+	{"t":1.32, "ease":.6},
+]
 # SwordCombat's GUARD_KEYS on the crouch and the feet of the stance (Stances.STANDARD).
 const GUARD_KEYS := [
 	{"t":0.},
@@ -166,8 +229,28 @@ const BASH_ARCS := [
 
 
 static func clips(shield: bool) -> Dictionary:
-	var out := {Gear.SLASH: CUT + CUT_END, DOUBLE: CUT + BACKHAND, THRUST: THRUST_KEYS}
+	var out := {Gear.SLASH: CUT + CUT_END, DOUBLE: CUT + BACKHAND, THRUST: THRUST_KEYS,
+		CAST_ROAR: ROAR_KEYS + _held(ROAR_KEYS[-1], 1.0, 1.6) + ROAR_END,
+		CAST_RAISE: RAISE_KEYS + _held(RAISE_KEYS[-1], .98, .7) + RAISE_END}
 	if shield: out.merge({BASH: BASH_KEYS, Gear.GUARD: GUARD_KEYS})
+	return out
+
+
+## The pose of key held until end, quivering with the force let loose: degrees of the chest, dying away.
+static func _held(key: Dictionary, end: float, degrees: float) -> Array:
+	var out := []
+	var steps := ceili((end - key.t) / .045)
+	for index in range(1, steps + 1):
+		var shaken := key.duplicate()
+		shaken.erase("ease")
+		var way := float(index) / steps
+		var shake := degrees * (1. - way) * (1. if index % 2 else -1.)
+		shaken.t = lerpf(key.t, end, way)
+		shaken.pitch = key.pitch + shake
+		shaken.yaw = key.yaw - shake * .5
+		# The breath let out.
+		shaken.hip = key.hip + Vector3(0, -.03 * way, 0)
+		out.append(shaken)
 	return out
 
 

@@ -70,7 +70,7 @@ func _run() -> void:
 				if rig.kind == "katana":
 					_check(rig.blade_out, at + ": blade not drawn")
 					var low: Vector3 = rig.hands.R.transform * Vector3(0, -rig.Gear.GS_HAND_SPACING, 0)
-					_check(rig.hands.L.position.distance_to(low) < .006, at + ": left hand off the handle %.3f" % rig.hands.L.position.distance_to(low))
+					if editor.Stances.STANCES[id].hands.L.has("handle"): _check(rig.hands.L.position.distance_to(low) < .006, at + ": left hand off the handle %.3f" % rig.hands.L.position.distance_to(low))
 				if rig.kind == "staff":
 					var local: Vector3 = rig.staff.transform.affine_inverse() * rig.hands.R.position
 					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")
@@ -101,22 +101,29 @@ func _run() -> void:
 		if id == "greatsword_shoulder": _check(rig.blade_mesh.material_override == null, id + ": blade still cut off")
 		_check(rig.state == "idle" and is_equal_approx(rig.hands.L.scale.x, size) and (rig.kind == "bow" or is_equal_approx(size, 1.)), id + ": does not come back")
 	# The recipe keeps the stance by id, and an old recipe opens without one.
-	_pick("staff_point")
+	_pick("staff_shoulder")
 	var path := Store.path_for("mini", "構え確認_%d" % Time.get_ticks_usec())
 	_check(Store.save(path, "構え確認", "mini", editor.recipe()) == OK, "Not saved")
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
-	_check(raw.recipe.settings.stance == "staff_point", "Stance not saved by id")
+	_check(raw.recipe.settings.stance == "staff_shoulder", "Stance not saved by id")
 	_pick("sword_shoulder")
 	editor.apply_recipe(Store.read(path).recipe)
-	_check(rig.kind == "staff" and rig.stance == "staff_point" and editor.stance_menu.text == editor.Stances.STANCES.staff_point.label, "Stance not read back")
+	_check(rig.kind == "staff" and rig.stance == "staff_shoulder" and editor.stance_menu.text == editor.Stances.STANCES.staff_shoulder.label, "Stance not read back")
 	var actor := Actor.spawn(editor, path)
-	_check(actor.model.combat.stance == "staff_point", "Stance missing on the map")
+	_check(actor.model.combat.stance == "staff_shoulder", "Stance missing on the map")
 	# The one-handed sword's crouch became its own stance: a recipe naming it still opens.
 	raw.recipe.settings.stance = "sword_point"
 	var renamed := FileAccess.open(path, FileAccess.WRITE)
 	renamed.store_string(JSON.stringify(raw))
 	renamed.close()
 	_check(Store.read(path).get("recipe", {}).get("settings", {}).get("stance", -1) == 0, "Recipe with a retired stance not read")
+	# So did the staff held out at the foe.
+	raw.recipe.settings.stance = "staff_point"
+	renamed = FileAccess.open(path, FileAccess.WRITE)
+	renamed.store_string(JSON.stringify(raw))
+	renamed.close()
+	editor.apply_recipe(Store.read(path).recipe)
+	_check(rig.kind == "staff" and rig.stance == "" and rig._stance() == editor.Stances.STANDARD.staff, "staff_point is not the staff's own stance")
 	raw.recipe.settings.erase("stance")
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify(raw))
@@ -159,6 +166,7 @@ func _check_standard() -> void:
 			_check(rig.output["foot_" + side].distance_to(stood["foot_" + side]) < .002, "standard guard: foot slides")
 	rig.stop()
 	_check_thrusts()
+	_check_plant()
 	for entry: Array in Motion.attacks("greatsword", true):
 		rig.play(entry[1])
 		var low := INF
@@ -166,11 +174,14 @@ func _check_standard() -> void:
 			if rig.player.is_playing(): rig.player.advance(STEP)
 			rig.animate(STEP, 0., 0)
 			low = minf(low, _weapons()[0][1].y)
-		_check(low > 0., "standard %s: tip in the ground %.3f" % [entry[0], low])
+		if entry[1] != "cast_3_clip": _check(low > 0., "standard %s: tip in the ground %.3f" % [entry[0], low])
 		_settle("standard", entry[0], 120, 0)
 		rig.play(entry[1])
 		_settle("standard", entry[0], 200, 0)
 		_check(rig.state == "idle", "standard %s: does not come back" % entry[0])
+		# Out of the stance スキル発動３ ends in.
+		rig.stance = rig.stance
+		for i in 60: rig.animate(STEP, 0., 0)
 
 
 ## 三段突き: the levelled tip darts out three times, both hands on the handle, and connects as the last stab lands.
@@ -203,6 +214,53 @@ func _check_thrusts() -> void:
 		back = maxf(back, tip[1]) if out else minf(back, tip[1])
 	_check(stabs == 3, "三段突き: %d stabs" % stabs)
 	_check(absf(rig.gear.impact_time(rig.gear.clip_for("thrust_clip")) - last) < .04, "三段突き: connects away from the last stab at %.2f" % last)
+
+
+## スキル発動３: twirled three times clear of head and ground, driven into the ground once, then the planted stance until
+## the body walks, attacks or takes another stance.
+func _check_plant() -> void:
+	var clip: String = rig.gear.clip_for("cast_3_clip")
+	var lands: float = rig.Heavy.CASTS[clip]
+	for limits: Vector3 in [Vector3.ONE, Vector3(.8, 1.5, 1), Vector3(1.5, .8, 2.5), Vector3(.8, .8, .8), Vector3(1.5, 1.5, .8)]:
+		editor._change("arms", limits.x)
+		editor._change("legs", limits.y)
+		editor._change("build", limits.z)
+		for id: String in ["", "greatsword_shoulder"]:
+			rig.stance = id
+			for i in 60: rig.animate(STEP, 0., 0)
+			rig.play("cast_3_clip")
+			var turned := 0.
+			var before := 0.
+			var palm := Vector3.INF
+			while rig.player.is_playing():
+				rig.player.advance(STEP / 2.)
+				rig.animate(STEP / 2., 0., 0)
+				var time: float = rig.player.current_animation_position
+				var whirl: float = rig.output.get("whirl", 0.)
+				turned += absf(angle_difference(before, whirl))
+				before = whirl
+				if time < lands - .15: _check(_weapons()[0][1].y > 0., "スキル発動３ %s: tip in the ground %.3f at %.2f" % [limits, _weapons()[0][1].y, time])
+				elif time > lands + .08:
+					if palm == Vector3.INF: palm = rig.hands.R.position
+					_check(rig.hands.R.position.distance_to(palm) < .012, "スキル発動３ %s: the planted sword moves at %.2f" % [limits, time])
+			_check(absf(turned - 3. * TAU) < .1, "スキル発動３: %.2f turns" % (turned / TAU))
+			for i in 60: rig.animate(STEP, 0., 0)
+			_check(rig.state == "idle" and rig.settled == "greatsword_planted", "スキル発動３: does not stay planted")
+			var stood: Vector3 = rig.hands.R.position
+			_check(stood.distance_to(palm) < .012, "スキル発動３ %s: the hand moves into the stance" % limits)
+			rig.animate(STEP, 0., 1)
+			_check(rig.settled == "", "スキル発動３: walks in the planted stance")
+			rig.stance = "greatsword_planted"
+			for i in 60: rig.animate(STEP, 0., 0)
+			_check(rig.hands.R.position.distance_to(stood) < .002, "スキル発動３ %s: not the planted stance's hand" % limits)
+			rig.play("cast_3_clip")
+			_settle(id, "スキル発動３", 200, 0)
+			rig.play("slash_clip")
+			_check(rig.settled == "", "スキル発動３: attacks from the planted stance")
+			rig.stop()
+	for key: String in ["arms", "legs", "build"]: editor._change(key, 1.)
+	rig.stance = ""
+	for i in 60: rig.animate(STEP, 0., 0)
 
 
 ## Armour 0005: the knee plates bend with the legs, none of their vertices with the skirt.

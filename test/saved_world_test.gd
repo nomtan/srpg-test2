@@ -106,11 +106,14 @@ func _fight(world: Node) -> void:
 				if not player.attacking: break
 				await process_frame
 			assert(not player.attacking, "%s %s ends" % [loadout, button.text])
-			assert(impacts == [clip], "%s %s connects %s" % [loadout, button.text, impacts])
+			# The skill poses strike nothing.
+			var strikes: bool = player.sword_combat.impact_time(clip) >= 0.0
+			assert(strikes or button.text.begins_with("スキル発動"))
+			assert(impacts == ([clip] if strikes else []), "%s %s connects %s" % [loadout, button.text, impacts])
 			# The goblin may guard a blow, so only its reach is certain.
 			assert(world._within_strike(goblin))
 			# A melee blow or spell freezes on contact with its hit effect; the bow and the sword skill have their own.
-			assert(player.sword_combat.slows_on_hit(clip) == (loadout != "bow" and clip != "sword/skill"), "%s %s shows its hit" % [loadout, button.text])
+			assert(player.sword_combat.slows_on_hit(clip) == (strikes and loadout != "bow" and clip != "sword/skill"), "%s %s shows its hit" % [loadout, button.text])
 			if mini: assert(player.mini.action.is_empty())
 			print("  ", "mini " if mini else "standard ", loadout, " ", button.text, " -> ", clip)
 		if not player.sword_combat.guard_clip.is_empty():

@@ -39,8 +39,10 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 通常頭身の戦闘モーション・エフェクト・命中時刻 | `scripts/world_jrpg/sword_combat.gd` |
 | ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、両手剣の攻撃・防御とエフェクトは `mini_greatsword.gd`、片手剣（盾あり・なし）の攻撃・防御とエフェクトは `mini_sword.gd`、短剣（二刀）の四段突き・回転斬り・防御とエフェクトは `mini_daggers.gd`、刀の「標準」・攻撃・防御とエフェクトは `mini_katana.gd` |
 | 攻撃によるスタン（片手剣+盾の「シールドバッシュ」） | 秒数は `mini_sword.gd` の `FX` の `stun`、敵の状態は `scripts/character/enemy_character.gd` の `stun`、頭上の星は `scripts/world_jrpg/stun_fx.gd` |
+| 片手剣・短剣・杖の「スキル発動１」「スキル発動２」（ダメージなし。短剣と杖は片手剣と同じ動き） | 動きは `mini_sword.gd` の `ROAR_KEYS`・`RAISE_KEYS`、発動の瞬間は `CASTS`、光のエフェクトは `mini_cast_fx.gd`（いずれも `scripts/character_edit/`） |
+| 両手剣の「スキル発動１」〜「スキル発動３」（ダメージなし） | １・２の動きは片手剣と共通。３の動きは `scripts/character_edit/mini_greatsword.gd` の `PLANT_KEYS`、回す速さと回数は `WHIRL_TIME`・`WHIRL_TURNS`、発動の瞬間は `CASTS`。終わった後は歩く・攻撃する・構えを選び直すまで「地面に立てる」の構えのまま（`SETTLES`、保存した構えは変わらない） |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
-| ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣の「標準」は `STANDARD`） |
+| ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣・杖の「標準」は `STANDARD`） |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | ミニキャラの目の形（9番目の「ツリ目三白眼」以降の8種類） | 輪郭は `tools/bake_mini_drawn_eyes.py`（実行すると `mini_drawn_eyes.png` を書き出す）、瞳の位置・大きさは `mini.gdshader` の `DRAWN_IRIS`、瞳の絵は不気味目と共通の `eerie_iris` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |

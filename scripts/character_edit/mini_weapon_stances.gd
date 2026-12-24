@@ -17,11 +17,12 @@ extends RefCounted
 ## planted: the staff stands on the ground, however long the arms and legs are; the swords are stuck into it.
 ## round: the shoulders turned with the arms (mini.gdshader, rig_round), for an arm drawn far across the chest. Only for
 ##   poses that keep the upper arms well under half a turn from where they rest.
+## slide: how far the staff is pushed through the hand toward its head.
 ## breath: seconds per breath.
 const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana"]
 # Stances of before that are the loadout's own now; recipes may still name them (CharacterStore.read).
-const RETIRED := ["sword_point", "sword_shield_point"]
-# The greatsword's and the one-handed sword's alike: on the shoulder, and stuck into the ground.
+const RETIRED := ["sword_point", "sword_shield_point", "staff_point"]
+# The greatsword's, the one-handed sword's and the katana's alike: on the shoulder, and stuck into the ground.
 const CARRY_BODY := {"hip": Vector3(.03, -.02, 0), "stance": .08, "roll": -2., "nod": -2.}
 const CARRY_HAND := {"at": Vector3(-.62, .04, .34), "elbow": Vector3(-.4, -1, .1), "blade": Vector3(.66, .36, -.74)}
 const PLANT_BODY := {"hip": Vector3(.03, -.02, 0), "stance": .08, "nod": -2.}
@@ -136,16 +137,16 @@ const STANCES := {
 			"L": {"hip": true},
 		},
 	},
-	"staff_point": {
-		"label": "片手で先を敵に向ける",
+	# greatsword_shoulder's posture, the hand nearer to the foot of the staff.
+	"staff_shoulder": {
+		"label": "肩に担ぐ",
 		"weapon": "staff",
-		"breath": 3.2,
-		"body": {"hip": Vector3(0, -.14, 0), "stance": .26, "yaw": -14., "hip_yaw": -10., "pitch": 5., "look": .9,
-			"step": Vector3(0, 0, -.22), "back": Vector3(0, 0, .22)},
-		"turn": {"R": 44., "L": 12.},
+		"breath": 4.,
+		"body": CARRY_BODY,
+		"turn": {"R": 16., "L": 14.},
 		"hands": {
-			"R": {"at": Vector3(-.34, -.62, .28), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.08, .42, 1)},
-			"L": {"at": Vector3(.40, -.54, .56), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
+			"R": {"at": CARRY_HAND.at, "elbow": CARRY_HAND.elbow, "blade": CARRY_HAND.blade, "slide": .32},
+			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
 		},
 	},
 	"bow_watch": {
@@ -196,6 +197,18 @@ const STANCES := {
 			"L": {"handle": true, "shrug": Vector3(-.08, 0, .10), "elbow": Vector3(1, -1, 0)},
 		},
 	},
+	# greatsword_shoulder's posture.
+	"katana_shoulder": {
+		"label": "肩に担ぐ",
+		"weapon": "katana",
+		"breath": 4.,
+		"body": CARRY_BODY,
+		"turn": {"R": 16., "L": 14.},
+		"hands": {
+			"R": CARRY_HAND,
+			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
+		},
+	},
 }
 
 ## The loadout's own stance (標準, id "") where it is written as the ones above; its attacks start and end in it too.
@@ -244,6 +257,17 @@ const STANDARD := {
 		"hands": {
 			"R": {"at": Vector3(-.62, .20, .20), "elbow": Vector3(-1, .1, -.7), "blade": Vector3(.34, -.14, 1)},
 			"L": {"at": Vector3(.10, -.38, .72), "elbow": Vector3(1, -.8, 0), "blade": Vector3(-.40, .62, 1)},
+		},
+	},
+	"staff": {
+		"weapon": "staff",
+		"breath": 3.2,
+		"body": {"hip": Vector3(0, -.14, 0), "stance": .26, "yaw": -14., "hip_yaw": -10., "pitch": 5., "look": .9,
+			"step": Vector3(0, 0, -.22), "back": Vector3(0, 0, .22)},
+		"turn": {"R": 44., "L": 12.},
+		"hands": {
+			"R": {"at": Vector3(-.34, -.62, .28), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.08, .42, 1)},
+			"L": {"at": Vector3(.40, -.54, .56), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
 		},
 	},
 }

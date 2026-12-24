@@ -108,6 +108,7 @@ const STREAKS := [
 ]
 const STREAK_TIME := .045
 const LOWEST_CUT := -.2
+const RAISE_LEFT := Vector3(-.25, .35, 1)
 # The spin's ring, one half for each blade and turn: start, seconds to the full swing, angle it starts from (degrees).
 const RINGS := [[.20, .10, 20.], [.20, .10, 200.], [.32, .13, 240.], [.32, .13, 60.]]
 const RING_HEIGHT := .71
@@ -120,8 +121,15 @@ static func clips(gear: RefCounted) -> Dictionary:
 	# The game's slash, its follow-through flat enough for long arms over short legs.
 	var slash := Gear.SLASH_KEYS.map(func(key: Dictionary) -> Dictionary:
 		return key.merged({"blade": Vector3(key.blade.x, maxf(key.blade.y, LOWEST_CUT), key.blade.z)}, true) if key.has("blade") else key)
-	return {Gear.DG_SLASH: slash, Gear.DG_SLASH_L: gear._mirror_keys(slash), THRUST: THRUST_KEYS,
+	var out := {Gear.DG_SLASH: slash, Gear.DG_SLASH_L: gear._mirror_keys(slash), THRUST: THRUST_KEYS,
 		SPIN: SPIN_KEYS, Gear.DG_GUARD: GUARD_KEYS}
+	# The one-handed sword's skill poses, a blade in the left hand too: the roar's as the right one, the raise's at the foe.
+	var sword: Dictionary = Sword.clips(false)
+	for clip: String in Sword.CASTS:
+		out[clip] = sword[clip].map(func(key: Dictionary) -> Dictionary:
+			if not key.has("blade"): return key
+			return key.merged({"blade_l": key.blade * Vector3(-1, 1, 1) if clip == Sword.CAST_ROAR else RAISE_LEFT}))
+	return out
 
 
 static func impacts() -> Dictionary:

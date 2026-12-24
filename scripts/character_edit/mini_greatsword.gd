@@ -10,6 +10,13 @@ const Sword := preload("res://scripts/character_edit/mini_sword.gd")
 const INK := preload("res://assets/fx/sword_slash/sword_slash_ink.tres")
 const THRUST := "greatsword/triple_thrust"
 const SPIN := "greatsword/spin"
+# The skill poses: no blow of their own, only mini_cast_fx.gd at CASTS' time. The first two are the one-handed sword's.
+const ROAR := "greatsword/cast_roar"
+const RAISE := "greatsword/cast_raise"
+const PLANT := "greatsword/cast_plant"
+const CASTS := {ROAR: .33, RAISE: .36, PLANT: 1.13}
+# The stance a clip ends in and leaves the body in until it moves on (MiniCombat.settled).
+const SETTLES := {PLANT: "greatsword_planted"}
 # A blow slows the clip only when it connects. The stabs connect with their last one.
 const FX := {
 	Gear.GS_SWEEP: {"impact": .375, "hit_stop": false, "hit_slow": true, "hit_hold": .2, "hit_scale": 1.3},
@@ -130,6 +137,43 @@ const GUARD_KEYS := [
 		"step":Vector3(0,0,-.24), "back":Vector3(0,0,.26), "turn":{"R":46., "L":10.},
 		"grip":Vector3(.21,-.24,.6), "blade":Vector3(-.6,.75,.2)},
 ]
+# Twirled overhead in one hand, aslant so that it clears the head and the ground; WHIRL_TIME is that of WHIRL_TURNS turns.
+const WHIRL_AXIS := Vector3(-.68, .733, 0)
+const WHIRL_TURNS := 3.
+const WHIRL_TIME := .50
+const WHIRL_GRIP := Vector3(-.90, .80, .18)
+# The fist in the actor's space, for the rings.
+const WHIRL_CENTER := Vector3(-.245, .90, .035)
+const WHIRL_EDGE := Vector3(-.733, -.68, 0)
+const OFF_LOW := [Vector3(.75,-.6,.3), Vector3(.45,-.05,.9)]
+const OFF_OUT := [Vector3(.95,-.2,.0), Vector3(.9,.2,.3)]
+# Torn off the shoulder and twirled overhead, tossed point down at the top of a leap and driven into the ground with the
+# landing; then the body straightens up beside it. "whirl": the twirl starts here. "plants": the hand where the planted
+# stance has it, "rise" arm lengths above (MiniCombat._planted_pose). "palm": the forearm's roll in the reverse grip.
+const PLANT_KEYS := [
+	{"t":0., "ready":true},
+	{"t":.12, "ease":-1.6, "hip":Vector3(.02,-.34,-.05), "yaw":-24., "hip_yaw":-12., "pitch":14., "stance":.32, "look":.9, "step":Vector3(0,0,-.2), "back":Vector3(0,0,.22), "turn":{"R":44., "L":12.},
+		"grip":Vector3(-.74,-.05,.26), "blade":Vector3(-.05,.4,-.9), "one_hand":true, "off":OFF_LOW},
+	{"t":.22, "ease":.5, "hip":Vector3(.05,-.45,-.08), "yaw":-40., "hip_yaw":-18., "pitch":18., "stance":.32, "look":.9, "step":Vector3(0,0,-.2), "back":Vector3(0,0,.22), "turn":{"R":44., "L":14.},
+		"grip":Vector3(-.82,-.2,.0), "blade":Vector3(-.3,.2,-.93), "one_hand":true, "off":OFF_LOW},
+	{"t":.30, "hip":Vector3(0,-.10,.02), "yaw":-6., "hip_yaw":-4., "pitch":-6., "stance":.34, "look":.6, "nod":-6., "step":Vector3(0,0,-.1), "back":Vector3(0,0,.1), "turn":{"R":36., "L":24.},
+		"grip":WHIRL_GRIP, "blade":Vector3(0,0,-1), "edge":WHIRL_EDGE, "one_hand":true, "off":OFF_OUT, "whirl":true},
+	{"t":.56, "ease":-1.4, "hip":Vector3(0,-.05,.03), "yaw":6., "hip_yaw":4., "pitch":-9., "stance":.34, "look":.6, "nod":-8., "step":Vector3(0,0,-.1), "back":Vector3(0,0,.1), "turn":{"R":36., "L":24.},
+		"grip":WHIRL_GRIP, "blade":Vector3(0,0,-1), "edge":WHIRL_EDGE, "one_hand":true, "off":OFF_OUT},
+	{"t":.80, "ease":-1.6, "hip":Vector3(0,-.42,-.02), "yaw":-8., "pitch":8., "stance":.34, "look":.8, "step":Vector3(0,0,-.1), "back":Vector3(0,0,.1), "turn":{"R":36., "L":24.},
+		"grip":WHIRL_GRIP, "blade":Vector3(0,0,-1), "edge":WHIRL_EDGE, "one_hand":true, "off":OFF_LOW},
+	{"t":.88, "ease":.8, "hip":Vector3(0,.75,.02), "yaw":-14., "pitch":-10., "stance":.16, "look":.8, "step":Vector3(0,.70,.08), "back":Vector3(0,.62,-.12), "turn":{"R":20., "L":20.},
+		"grip":Vector3(-.6,.88,.2), "blade":Vector3(-.1,1,-.1), "edge":Vector3(0,.1,1), "one_hand":true, "off":OFF_OUT},
+	{"t":.97, "ease":.6, "hip":Vector3(0,1.45,.02), "yaw":-16., "pitch":-12., "stance":.12, "look":.9, "step":Vector3(0,1.85,.16), "back":Vector3(0,1.55,-.24), "turn":{"R":14., "L":16.},
+		"grip":Vector3(-.62,.82,.34), "blade":Vector3(-.05,.1,1), "edge":Vector3(0,-1,.1), "one_hand":true, "off":OFF_OUT},
+	{"t":1.04, "ease":1.2, "hip":Vector3(0,1.40,.02), "yaw":-10., "pitch":4., "stance":.14, "look":.9, "step":Vector3(0,1.80,.16), "back":Vector3(0,1.50,-.22), "turn":{"R":14., "L":18.},
+		"grip":Vector3(-.66,.86,.40), "blade":Vector3(0,-1,.05), "edge":Vector3(0,-.05,-1), "palm":-70., "one_hand":true, "off":OFF_OUT},
+	{"t":1.13, "ease":1.7, "plants":true, "rise":.10, "hip":Vector3(.0,-.42,.03), "yaw":-6., "pitch":18., "stance":.34, "look":.9, "nod":8., "step":Vector3(0,0,.12), "back":Vector3(0,0,-.16), "turn":{"R":30., "L":34.}, "one_hand":true, "off":OFF_OUT},
+	{"t":1.20, "ease":.4, "plants":true, "hip":Vector3(.0,-.50,.03), "yaw":-8., "pitch":21., "stance":.34, "look":.9, "nod":10., "step":Vector3(0,0,.12), "back":Vector3(0,0,-.16), "turn":{"R":30., "L":34.}, "one_hand":true, "off":OFF_OUT},
+	{"t":1.44, "ease":-1.4, "plants":true, "hip":Vector3(.0,-.46,.03), "yaw":-8., "pitch":19., "stance":.34, "look":.9, "nod":8., "step":Vector3(0,0,.12), "back":Vector3(0,0,-.16), "turn":{"R":30., "L":34.}, "one_hand":true, "off":OFF_LOW},
+	{"t":1.70, "ease":-1.5, "plants":true, "hip":Vector3(.02,-.14,.02), "yaw":-2., "pitch":5., "stance":.2, "look":.9, "step":Vector3(0,.10,.05), "back":Vector3(0,0,-.10), "turn":{"R":22., "L":24.}, "one_hand":true, "off":OFF_LOW},
+	{"t":1.92, "ease":.6, "plants":true, "one_hand":true},
+]
 const CLIPS := {Gear.GS_SWEEP: SWEEP_KEYS, Gear.GS_SMASH: SMASH_KEYS, THRUST: THRUST_KEYS, SPIN: SPIN_KEYS, Gear.GS_GUARD: GUARD_KEYS}
 # The ink arcs along the tip's way: start, seconds to the full swing, center, rotation (degrees), radius, sweep (degrees).
 const ARCS := {
@@ -146,6 +190,30 @@ const STREAKS := [
 	[.365, Vector3(0,.55,.70), Vector3(-1.7,0,0), 1.8, .2],
 ]
 const STREAK_TIME := .05
+
+
+## Every clip's keys.
+static func clips() -> Dictionary:
+	var out := CLIPS.duplicate()
+	var sword: Dictionary = Sword.clips(false)
+	for pair: Array in [[ROAR, Sword.CAST_ROAR], [RAISE, Sword.CAST_RAISE]]:
+		# The first and the last key are the stance.
+		out[pair[0]] = sword[pair[1]].map(func(key: Dictionary) -> Dictionary:
+			return key.merged({"one_hand": true} if key.has("arm") else {"ready": true}))
+	out[PLANT] = PLANT_KEYS
+	return out
+
+
+static func _whirl_start() -> float:
+	for key: Dictionary in PLANT_KEYS:
+		if key.get("whirl", false): return key.t
+	return 0.
+
+
+## How far the twirl has turned the blade at time, radians.
+static func whirl(clip: String, time: float) -> float:
+	var way := (time - _whirl_start()) / WHIRL_TIME
+	return fposmod(-TAU * WHIRL_TURNS * ease(way, .85), TAU) if clip == PLANT and way > 0. and way < 1. else 0.
 
 
 ## The slash profiles by clip, as SwordSlashPlayer takes them.
@@ -166,6 +234,22 @@ static func slashes() -> Dictionary:
 		stab.rotation_degrees = streak[2]
 		stab.mesh = Sword._streak(streak[3], streak[4])
 		return stab)
+	var plant: Array = range(int(WHIRL_TURNS)).map(func(turn: int) -> SwordSlashProfile:
+		var ring := _ink(_whirl_start() + WHIRL_TIME / WHIRL_TURNS * turn, .13)
+		var x := Vector3.FORWARD
+		var y := WHIRL_AXIS.normalized()
+		ring.offset = WHIRL_CENTER
+		ring.rotation_degrees = Basis(x, y, x.cross(y)).get_euler() * 180. / PI
+		ring.radius = 1.24
+		ring.width = .26
+		ring.sweep_degrees = 340.
+		ring.afterglow_time = .10
+		return ring)
+	var stab := _ink(1.07, STREAK_TIME)
+	stab.offset = Vector3(-.26, 1.55, .13)
+	stab.rotation_degrees = Vector3(90, 0, 0)
+	stab.mesh = Sword._streak(1.45, .16)
+	out[PLANT] = plant + [stab]
 	return out
 
 
