@@ -1,0 +1,170 @@
+extends RefCounted
+## The mini body's one-handed sword attacks (mini_combat.gd), with and without the shield: the keys, hit times and ink
+## effects. Coordinates are local to the actor, with +Z forward and -X the sword's side.
+## Keys as SwordCombat's SLASH_KEYS or, with "grip", its GS_*_KEYS held in one hand; "ease" as MiniCombat._eased, "turn"
+## the feet's. A key without a blade is the stance.
+const Gear := preload("res://scripts/world_jrpg/sword_combat.gd")
+const SLASH_ARC := preload("res://assets/fx/sword_slash/sword_slash.tres")
+const DOUBLE := "sword/double_slash"
+const THRUST := "sword/triple_thrust"
+# A blow slows the clip only when it connects. The combos connect with their last one.
+const FX := {
+	Gear.SLASH: {"impact": .13, "hit_stop": false, "hit_slow": true},
+	DOUBLE: {"impact": .305, "hit_stop": false, "hit_slow": true, "hit_hold": .14, "hit_tilt": 45., "hit_scale": 1.1},
+	THRUST: {"impact": .385, "hit_stop": false, "hit_slow": true, "hit_hold": .16, "hit_scale": 1.15},
+}
+# From high on the right down to the left hip, the right foot stepping in.
+const CUT := [
+	{"t":0.},
+	{"t":.04, "yaw":-38., "pitch":-5., "hip_yaw":-22., "hip":Vector3(.02,-.12,-.04), "back":Vector3(0,0,-.06),
+		"arm":[Vector3(-.85,.45,-.25), Vector3(-.4,.8,-.45)], "blade":Vector3(-.6,.7,-.7),
+		"off":[Vector3(.35,-.35,.9), Vector3(.1,.1,1)]},
+	{"t":.07, "yaw":-50., "pitch":-3., "hip_yaw":-28., "hip":Vector3(.03,-.16,-.05), "back":Vector3(0,0,-.08),
+		"arm":[Vector3(-.8,.55,-.35), Vector3(-.3,.85,-.6)], "blade":Vector3(-.45,.75,-.85),
+		"off":[Vector3(.3,-.3,1), Vector3(.05,.15,1)]},
+	{"t":.10, "yaw":-18., "pitch":5., "hip_yaw":-8., "hip":Vector3(-.02,-.2,.12), "step":Vector3(-.08,.06,.32), "back":Vector3(0,0,-.16),
+		"arm":[Vector3(-.75,.25,.6), Vector3(-.4,.25,1)], "blade":Vector3(-.8,.4,.6),
+		"off":[Vector3(.6,-.4,.4), Vector3(.3,-.2,.7)]},
+	# The blade level through the front: from the key before to the next the short way round goes over the top.
+	{"t":.115, "yaw":8., "pitch":9., "hip_yaw":2., "hip":Vector3(-.025,-.23,.18), "step":Vector3(-.09,.02,.42), "back":Vector3(0,0,-.19),
+		"arm":[Vector3(-.45,.05,.9), Vector3(.1,.08,1)], "blade":Vector3(.08,.08,1),
+		"off":[Vector3(.8,-.38,.05), Vector3(.45,-.35,.1)]},
+	{"t":.13, "yaw":30., "pitch":12., "hip_yaw":12., "hip":Vector3(-.03,-.26,.24), "step":Vector3(-.1,0,.52), "back":Vector3(0,0,-.22),
+		"arm":[Vector3(-.1,-.15,1), Vector3(.6,-.1,.8)], "blade":Vector3(.9,-.18,.5),
+		"off":[Vector3(.9,-.35,-.3), Vector3(.5,-.4,-.6)]},
+	{"t":.18, "yaw":55., "pitch":14., "hip_yaw":20., "hip":Vector3(-.03,-.28,.26), "step":Vector3(-.1,0,.55), "back":Vector3(0,0,-.22),
+		"arm":[Vector3(.35,-.3,.85), Vector3(1,-.25,.05)], "blade":Vector3(.8,-.22,-.45),
+		"off":[Vector3(.8,-.45,-.45), Vector3(.35,-.6,-.7)]},
+]
+const CUT_END := [
+	{"t":.30, "ease":.5, "yaw":50., "pitch":12., "hip_yaw":18., "hip":Vector3(-.03,-.27,.25), "step":Vector3(-.1,0,.55), "back":Vector3(0,0,-.22),
+		"arm":[Vector3(.25,-.45,.8), Vector3(.9,-.35,.12)], "blade":Vector3(.75,-.2,-.42),
+		"off":[Vector3(.8,-.5,-.35), Vector3(.35,-.65,-.6)]},
+	{"t":.42, "ease":-1.4, "yaw":18., "pitch":7., "hip_yaw":4., "hip":Vector3(-.02,-.2,.12), "step":Vector3(-.05,.06,.2), "back":Vector3(0,0,0), "stance":.12,
+		"arm":[Vector3(-.25,-.6,.65), Vector3(.3,-.4,.8)], "blade":Vector3(.35,.08,1)},
+	{"t":.60, "ease":.6},
+]
+# Out of the cut, straight back the way it came: the hips throw the blade round, the left foot stepping through.
+const BACKHAND := [
+	{"t":.235, "ease":.5, "yaw":66., "pitch":15., "hip_yaw":26., "roll":4., "hip":Vector3(-.04,-.33,.27), "step":Vector3(-.1,0,.55), "back":Vector3(0,0,-.22),
+		"arm":[Vector3(.5,-.25,.8), Vector3(.95,-.08,-.12)], "blade":Vector3(.55,-.12,-.85),
+		"off":[Vector3(.8,-.45,-.45), Vector3(.35,-.5,-.7)]},
+	{"t":.27, "yaw":34., "pitch":12., "hip_yaw":2., "hip":Vector3(-.02,-.29,.32), "step":Vector3(-.1,0,.55), "back":Vector3(.04,.12,.16),
+		"arm":[Vector3(.3,-.1,.95), Vector3(.8,0,.6)], "blade":Vector3(.98,-.02,.05),
+		"off":[Vector3(.85,-.45,-.35), Vector3(.5,-.5,-.35)]},
+	{"t":.29, "yaw":4., "pitch":10., "hip_yaw":-10., "hip":Vector3(0,-.28,.4), "step":Vector3(-.1,0,.55), "back":Vector3(.07,.05,.52),
+		"arm":[Vector3(-.12,.0,1), Vector3(.3,.05,.95)], "blade":Vector3(.6,.08,.8),
+		"off":[Vector3(.85,-.5,-.2), Vector3(.55,-.45,.05)]},
+	{"t":.305, "yaw":-16., "pitch":9., "hip_yaw":-17., "hip":Vector3(.02,-.3,.46), "step":Vector3(-.1,0,.55), "back":Vector3(.09,0,.78),
+		"arm":[Vector3(-.45,.05,.9), Vector3(-.25,.1,1)], "blade":Vector3(-.2,.16,1),
+		"off":[Vector3(.8,-.5,.1), Vector3(.45,-.35,.55)]},
+	{"t":.325, "yaw":-34., "pitch":8., "hip_yaw":-23., "hip":Vector3(.03,-.33,.49), "step":Vector3(-.1,0,.55), "back":Vector3(.1,0,.82),
+		"arm":[Vector3(-.85,.1,.5), Vector3(-.8,.18,.55)], "blade":Vector3(-.9,.26,.3),
+		"off":[Vector3(.7,-.5,.4), Vector3(.2,-.15,.9)]},
+	{"t":.36, "yaw":-50., "pitch":7., "hip_yaw":-27., "roll":-4., "hip":Vector3(.04,-.36,.5), "step":Vector3(-.1,0,.55), "back":Vector3(.1,0,.82),
+		"arm":[Vector3(-1,.12,-.05), Vector3(-.9,.25,-.3)], "blade":Vector3(-.75,.36,-.55),
+		"off":[Vector3(.4,-.5,.75), Vector3(-.25,0,1)]},
+	{"t":.47, "ease":.4, "yaw":-57., "pitch":7., "hip_yaw":-29., "roll":-5., "hip":Vector3(.04,-.38,.5), "step":Vector3(-.1,0,.55), "back":Vector3(.1,0,.82),
+		"arm":[Vector3(-1,.08,-.16), Vector3(-.85,.25,-.45)], "blade":Vector3(-.6,.42,-.7),
+		"off":[Vector3(.4,-.5,.75), Vector3(-.25,0,1)]},
+	{"t":.61, "ease":-1.5, "yaw":-28., "pitch":7., "hip_yaw":-18., "hip":Vector3(.02,-.24,.2), "stance":.16, "step":Vector3(-.05,.05,.12), "back":Vector3(.03,0,.46),
+		"arm":[Vector3(-.75,-.6,.05), Vector3(-.5,.05,.85)], "blade":Vector3(-.35,.5,.85),
+		"off":[Vector3(.5,-.6,.5), Vector3(.05,-.1,1)]},
+	{"t":.76, "ease":.6},
+]
+# Three stabs, the shoulders and hips behind each: at the chest, at the face, and a long low lunge.
+const THRUST_KEYS := [
+	{"t":0.},
+	{"t":.09, "ease":.6, "yaw":-46., "pitch":5., "hip_yaw":-20., "look":.9, "hip":Vector3(.02,-.26,-.12), "stance":.2, "step":Vector3(0,0,-.24), "back":Vector3(0,0,.2), "turn":{"R":40., "L":6.},
+		"grip":Vector3(-.62,-.1,-.02), "blade":Vector3(.08,.02,1), "elbow":Vector3(-.7,.15,-1), "one_hand":true,
+		"off":[Vector3(.35,-.3,.95), Vector3(0,.12,1)]},
+	{"t":.13, "yaw":30., "pitch":10., "hip_yaw":12., "look":.9, "hip":Vector3(-.01,-.22,.14), "stance":.12, "step":Vector3(-.03,0,.26), "back":Vector3(0,0,-.06), "turn":{"R":10., "L":16.},
+		"grip":Vector3(-.1,-.06,1.14), "blade":Vector3(.03,.0,1), "one_hand":true,
+		"off":[Vector3(.8,-.5,-.35), Vector3(.45,-.35,-.6)]},
+	{"t":.155, "ease":.5, "yaw":34., "pitch":11., "hip_yaw":13., "look":.9, "hip":Vector3(-.01,-.23,.16), "stance":.12, "step":Vector3(-.03,0,.28), "back":Vector3(0,0,-.06), "turn":{"R":10., "L":16.},
+		"grip":Vector3(-.08,-.06,1.16), "blade":Vector3(.03,.0,1), "one_hand":true,
+		"off":[Vector3(.8,-.5,-.4), Vector3(.45,-.35,-.65)]},
+	{"t":.205, "ease":-1.4, "yaw":-32., "pitch":5., "hip_yaw":-8., "look":.9, "hip":Vector3(0,-.2,.08), "stance":.12, "step":Vector3(-.03,0,.3), "back":Vector3(0,0,-.08), "turn":{"R":12., "L":16.},
+		"grip":Vector3(-.6,.12,.1), "blade":Vector3(.06,-.02,1), "elbow":Vector3(-.8,.3,-1), "one_hand":true,
+		"off":[Vector3(.45,-.35,.8), Vector3(.1,.1,1)]},
+	{"t":.245, "yaw":34., "pitch":7., "hip_yaw":14., "look":.9, "hip":Vector3(-.01,-.18,.22), "stance":.12, "step":Vector3(-.03,0,.34), "back":Vector3(0,0,-.1), "turn":{"R":10., "L":18.},
+		"grip":Vector3(-.08,.26,1.1), "blade":Vector3(.02,.1,1), "one_hand":true,
+		"off":[Vector3(.8,-.5,-.4), Vector3(.45,-.3,-.65)]},
+	{"t":.27, "ease":.5, "yaw":38., "pitch":7., "hip_yaw":15., "look":.9, "hip":Vector3(-.01,-.19,.24), "stance":.12, "step":Vector3(-.03,0,.34), "back":Vector3(0,0,-.1), "turn":{"R":10., "L":18.},
+		"grip":Vector3(-.06,.27,1.12), "blade":Vector3(.02,.1,1), "one_hand":true,
+		"off":[Vector3(.8,-.5,-.45), Vector3(.45,-.3,-.7)]},
+	{"t":.335, "ease":-1.4, "yaw":-52., "pitch":10., "hip_yaw":-20., "look":.9, "hip":Vector3(.03,-.36,.02), "stance":.12, "step":Vector3(-.03,.1,.32), "back":Vector3(0,0,-.2), "turn":{"R":10., "L":26.},
+		"grip":Vector3(-.66,-.16,-.1), "blade":Vector3(.06,.03,1), "elbow":Vector3(-.8,.1,-1), "one_hand":true,
+		"off":[Vector3(.3,-.25,1), Vector3(-.05,.1,1)]},
+	{"t":.385, "yaw":44., "pitch":17., "hip_yaw":20., "look":.9, "hip":Vector3(-.03,-.42,.42), "stance":.1, "step":Vector3(-.06,0,.86), "back":Vector3(0,0,-.32), "turn":{"R":4., "L":36.},
+		"grip":Vector3(0,-.1,1.16), "blade":Vector3(.01,.03,1), "one_hand":true,
+		"off":[Vector3(.75,-.3,-.65), Vector3(.5,.0,-.85)]},
+	{"t":.52, "ease":.35, "yaw":50., "pitch":19., "hip_yaw":22., "look":.9, "hip":Vector3(-.03,-.45,.46), "stance":.1, "step":Vector3(-.06,0,.86), "back":Vector3(0,0,-.32), "turn":{"R":4., "L":36.},
+		"grip":Vector3(.02,-.1,1.18), "blade":Vector3(.01,.03,1), "one_hand":true,
+		"off":[Vector3(.75,-.25,-.7), Vector3(.5,.05,-.9)]},
+	{"t":.66, "ease":-1.5, "yaw":-6., "pitch":9., "hip_yaw":-4., "look":.9, "hip":Vector3(0,-.27,.14), "stance":.2, "step":Vector3(-.03,.07,.26), "back":Vector3(0,0,.02), "turn":{"R":26., "L":20.},
+		"grip":Vector3(-.5,-.4,.5), "blade":Vector3(.06,.16,1), "elbow":Vector3(-1,-.2,-.6), "one_hand":true,
+		"off":[Vector3(.65,-.6,.3), Vector3(.2,-.1,.95)]},
+	{"t":.82, "ease":.6},
+]
+# SwordCombat's GUARD_KEYS on the crouch and the feet of the stance (Stances.STANDARD).
+const GUARD_KEYS := [
+	{"t":0.},
+	{"t":.12, "ease":.5, "yaw":-22., "pitch":9., "hip_yaw":-12., "look":.9, "hip":Vector3(0,-.2,-.02), "stance":.3, "step":Vector3(0,0,-.24), "back":Vector3(0,0,.24), "turn":{"R":46., "L":12.},
+		"arm":[Vector3(-.55,-.75,-.25), Vector3(-.35,-.3,.9)], "blade":Vector3(-.35,.45,1),
+		"off":[Vector3(.45,-.6,.65), Vector3(-.6,.2,.8)], "shield":Vector3(.15,.05,1)},
+]
+# The backhand's arc: the slash's own, run the other way. Start, seconds to the full swing.
+const BACKHAND_ARC := [.265, .07]
+# The stabs' streaks along the blade: start, center of the near end, rotation (degrees), length, half width.
+const STREAKS := [
+	[.10, Vector3(-.03,.63,.42), Vector3(0,1,0), 1.15, .09],
+	[.215, Vector3(-.03,.75,.46), Vector3(-5,1,0), 1.15, .09],
+	[.35, Vector3(-.01,.55,.50), Vector3(-1,0,0), 1.45, .14],
+]
+const STREAK_TIME := .05
+
+
+static func clips(shield: bool) -> Dictionary:
+	var out := {Gear.SLASH: CUT + CUT_END, DOUBLE: CUT + BACKHAND, THRUST: THRUST_KEYS}
+	if shield: out[Gear.GUARD] = GUARD_KEYS
+	return out
+
+
+## The effects by clip, as SwordSlashPlayer takes them: all in the slash's ink.
+static func slashes() -> Dictionary:
+	var back: SwordSlashProfile = SLASH_ARC.duplicate()
+	back.start_time = BACKHAND_ARC[0]
+	back.swing_time = BACKHAND_ARC[1]
+	# From the far end of the arc, turned over so that it sweeps back.
+	var turn := Basis.from_euler(SLASH_ARC.rotation_degrees * PI / 180.) * Basis(Vector3.UP, deg_to_rad(SLASH_ARC.sweep_degrees)) * Basis(Vector3.RIGHT, PI)
+	back.rotation_degrees = turn.get_euler() * 180. / PI
+	var stabs := []
+	for streak: Array in STREAKS:
+		var stab: SwordSlashProfile = SLASH_ARC.duplicate()
+		stab.start_time = streak[0]
+		stab.swing_time = STREAK_TIME
+		stab.offset = streak[1]
+		stab.rotation_degrees = streak[2]
+		stab.mesh = _streak(streak[3], streak[4])
+		stabs.append(stab)
+	return {Gear.SLASH: [SLASH_ARC], DOUBLE: [SLASH_ARC, back], THRUST: stabs}
+
+
+## A straight streak along +Z, seen from every side: the slash's band laid out flat, its white rim down the middle.
+static func _streak(length: float, half_width: float) -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	for side: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN]:
+		var corners := [Vector3.ZERO, side * half_width, Vector3.BACK * length, side * half_width + Vector3.BACK * length]
+		var spots := [Vector2(0, 1), Vector2(0, 0), Vector2(1, 1), Vector2(1, 0)]
+		for index: int in [0, 1, 2, 1, 3, 2]:
+			vertices.append(corners[index])
+			uvs.append(spots[index])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh

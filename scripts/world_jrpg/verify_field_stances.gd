@@ -31,7 +31,7 @@ func run() -> void:
 			pick(index)
 			await wait(0.45)
 			var id: String = "" if index == 0 else ids[index - 1]
-			check(player.mini.stance == id and player.mini._stance().is_empty() == (id == "") and world.stance_menu.selected == index, "%s: %s" % [weapon, world.stance_menu.text])
+			check(player.mini.stance == id and player.mini._stance() == (Stances.STANCES[id] if id != "" else Stances.STANDARD.get(weapon, {})) and world.stance_menu.selected == index, "%s: %s" % [weapon, world.stance_menu.text])
 			if id != "": await shot("stance_" + id)
 		pick(1)
 	var chosen: String = Stances.of("katana")[0]

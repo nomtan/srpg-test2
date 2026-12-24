@@ -1,7 +1,7 @@
 extends SceneTree
 ## godot --headless --path . --script scripts/character_edit/check_mini_stances.gd
 ## Every weapon stance (mini_weapon_stances.gd) at the slider limits: the weapon in the hand, its tip on or above the
-## ground (the planted greatsword's in it, at full size), planted ones still while the body breathes; the planted
+## ground (the planted swords' in it, at full size), planted ones still while the body breathes; the planted
 ## greatsword's wrist and armour 0005's knees. Then the way to the attacks, the walk and back, and the recipe.
 
 const Store := preload("res://scripts/character_edit/character_store.gd")
@@ -60,7 +60,7 @@ func _run() -> void:
 				if frame < 30: continue
 				var at := "%s %s" % [id, limits]
 				for weapon: Array in _weapons():
-					if id == "greatsword_planted":
+					if planted and rig.kind != "staff":
 						_check((weapon[1] as Vector3).y < -.05, at + ": tip not in the ground")
 						_check((weapon[0] as Transform3D).basis.get_scale().is_equal_approx(Vector3.ONE), at + ": sword resized")
 					else:
@@ -86,6 +86,7 @@ func _run() -> void:
 	_check(2. * acos(clampf(absf(wrist.w), 0., 1.)) < deg_to_rad(45.), "greatsword_planted: the wrist is wrung")
 	_check(rig.buried != null and rig.blade_mesh.material_override == rig.buried, "greatsword_planted: the point shows below the ground")
 	_check_knees()
+	_check_standard()
 	# Into every attack and the walk, and back: no jump of the weapon hand when the stance comes or goes.
 	for id: String in editor.Stances.STANCES:
 		_pick(id)
@@ -105,11 +106,17 @@ func _run() -> void:
 	_check(Store.save(path, "構え確認", "mini", editor.recipe()) == OK, "Not saved")
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	_check(raw.recipe.settings.stance == "staff_point", "Stance not saved by id")
-	_pick("sword_point")
+	_pick("sword_shoulder")
 	editor.apply_recipe(Store.read(path).recipe)
 	_check(rig.kind == "staff" and rig.stance == "staff_point" and editor.stance_menu.text == editor.Stances.STANCES.staff_point.label, "Stance not read back")
 	var actor := Actor.spawn(editor, path)
 	_check(actor.model.combat.stance == "staff_point", "Stance missing on the map")
+	# The one-handed sword's crouch became its own stance: a recipe naming it still opens.
+	raw.recipe.settings.stance = "sword_point"
+	var renamed := FileAccess.open(path, FileAccess.WRITE)
+	renamed.store_string(JSON.stringify(raw))
+	renamed.close()
+	_check(Store.read(path).get("recipe", {}).get("settings", {}).get("stance", -1) == 0, "Recipe with a retired stance not read")
 	raw.recipe.settings.erase("stance")
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify(raw))
@@ -119,6 +126,50 @@ func _run() -> void:
 	DirAccess.remove_absolute(path)
 	if not failed: print("Mini stances: %d stances at the slider limits, attacks, walk and recipe passed." % editor.Stances.STANCES.size())
 	quit(1 if failed else 0)
+
+
+## The greatsword's own stance (標準): greatsword_shoulder's right hand on a crouched body. Its attacks keep the blade out
+## of the ground and leave from the stance and come back to it without a jump.
+func _check_standard() -> void:
+	for limits: Vector3 in [Vector3(.8, 1.5, 1), Vector3(1.5, .8, 2.5), Vector3(1.5, 1.5, .8), Vector3(.8, .8, .8), Vector3.ONE]:
+		editor._change("arms", limits.x)
+		editor._change("legs", limits.y)
+		editor._change("build", limits.z)
+		var hands := []
+		for index: int in [editor.Stances.ids().find("greatsword_shoulder"), 0]:
+			_pick("greatsword_shoulder")
+			editor._change("stance", index)
+			for i in 60: rig.animate(STEP, 0., 0)
+			# At the same point of their breaths, which differ in length.
+			rig.idle_time = 0.
+			rig.animate(0., 0., 0)
+			hands.append([rig.hands.R.position - rig._shoulder(rig.output, "R"), rig.hands.R.basis, rig.output.hips.origin.y])
+			_check(_weapons()[0][1].y > 0., "standard %s: tip in the ground" % limits)
+		_check(hands[0][0].distance_to(hands[1][0]) < .001 and hands[0][1].is_equal_approx(hands[1][1]), "standard %s: not the shoulder stance's right hand" % limits)
+		_check(hands[1][2] < hands[0][2] - .04 * limits.y, "standard %s: not crouched" % limits)
+	# The guard keeps the crouch and the feet where they stand.
+	for i in 60: rig.animate(STEP, 0., 0)
+	var stood: Dictionary = rig.output
+	rig.play("guard_clip")
+	for i in 30:
+		if rig.player.is_playing(): rig.player.advance(STEP)
+		rig.animate(STEP, 0., 0)
+		_check(rig.output.hips.origin.y < stood.hips.origin.y + .006, "standard guard: rises out of the crouch")
+		for side: String in ["R", "L"]:
+			_check(rig.output["foot_" + side].distance_to(stood["foot_" + side]) < .002, "standard guard: foot slides")
+	rig.stop()
+	for entry: Array in Motion.attacks("greatsword", true):
+		rig.play(entry[1])
+		var low := INF
+		for i in 90:
+			if rig.player.is_playing(): rig.player.advance(STEP)
+			rig.animate(STEP, 0., 0)
+			low = minf(low, _weapons()[0][1].y)
+		_check(low > 0., "standard %s: tip in the ground %.3f" % [entry[0], low])
+		_settle("standard", entry[0], 120, 0)
+		rig.play(entry[1])
+		_settle("standard", entry[0], 200, 0)
+		_check(rig.state == "idle", "standard %s: does not come back" % entry[0])
 
 
 ## Armour 0005: the knee plates bend with the legs, none of their vertices with the skirt.

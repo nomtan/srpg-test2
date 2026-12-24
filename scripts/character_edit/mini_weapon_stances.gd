@@ -14,45 +14,67 @@ extends RefCounted
 ## handle instead of at: the left hand on the handle below the right one. The katana is out of its scabbard while a
 ## stance is chosen; edge: the way its cutting edge looks.
 ## shrug: the shoulder carried along with a raised arm, in arm lengths; at is then from where it ends up.
-## planted: the staff stands on the ground, however long the arms and legs are; the greatsword is stuck into it.
+## planted: the staff stands on the ground, however long the arms and legs are; the swords are stuck into it.
 ## round: the shoulders turned with the arms (mini.gdshader, rig_round), for an arm drawn far across the chest. Only for
 ##   poses that keep the upper arms well under half a turn from where they rest.
 ## breath: seconds per breath.
 const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana"]
+# Stances of before that are the loadout's own now; recipes may still name them (CharacterStore.read).
+const RETIRED := ["sword_point", "sword_shield_point"]
+# The greatsword's and the one-handed sword's alike: on the shoulder, and stuck into the ground.
+const CARRY_BODY := {"hip": Vector3(.03, -.02, 0), "stance": .08, "roll": -2., "nod": -2.}
+const CARRY_HAND := {"at": Vector3(-.62, .04, .34), "elbow": Vector3(-.4, -1, .1), "blade": Vector3(.66, .36, -.74)}
+const PLANT_BODY := {"hip": Vector3(.03, -.02, 0), "stance": .08, "nod": -2.}
+# The roll turns the whole arm to the handle: left to the wrist alone, it wrings the cuff of a gauntlet.
+const PLANT_HAND := {"at": Vector3(-.78, .22, .44), "elbow": Vector3(-.5, -1, -.2), "roll": -70., "blade": Vector3(0, -1, 0)}
+const SHIELD_DOWN := {"at": Vector3(.44, -.70, .26), "elbow": Vector3(1, -.3, -.5), "shield": Vector3(.9, 0, .7)}
+# The one-handed sword's own: a half crouch, the point at the foe.
+const POINT_BODY := {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -16., "hip_yaw": -12., "pitch": 7., "look": .9,
+	"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .24)}
+const POINT_HAND := {"at": Vector3(-.30, -.66, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.10, .34, 1)}
 const STANCES := {
-	"sword_point": {
-		"label": "中腰（剣先を相手に）",
+	"sword_shoulder": {
+		"label": "肩に担ぐ",
 		"weapon": "sword_only",
-		"breath": 3.2,
-		"body": {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -16., "hip_yaw": -12., "pitch": 7., "look": .9,
-			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .24)},
-		"turn": {"R": 46., "L": 12.},
-		"hands": {
-			"R": {"at": Vector3(-.30, -.66, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.10, .34, 1)},
-			"L": {"at": Vector3(.40, -.52, .58), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
-		},
+		"breath": 4.,
+		"body": CARRY_BODY,
+		"turn": {"R": 16., "L": 14.},
+		"hands": {"R": CARRY_HAND, "L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)}},
 	},
-	# sword_point with the shield held out in place of the open hand.
-	"sword_shield_point": {
-		"label": "中腰（剣先を相手に）",
+	"sword_planted": {
+		"label": "地面に立てる（逆手）",
+		"weapon": "sword_only",
+		"breath": 4.,
+		"planted": true,
+		"body": PLANT_BODY,
+		"turn": {"R": 14., "L": 18.},
+		"hands": {"R": PLANT_HAND, "L": {"hip": true}},
+	},
+	"sword_shield_shoulder": {
+		"label": "肩に担ぐ",
 		"weapon": "sword_shield",
-		"breath": 3.2,
-		"body": {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -16., "hip_yaw": -12., "pitch": 7., "look": .9,
-			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .24)},
-		"turn": {"R": 46., "L": 12.},
-		"hands": {
-			"R": {"at": Vector3(-.30, -.66, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.10, .34, 1)},
-			"L": {"at": Vector3(.56, -.40, .52), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(.40, 0, 1)},
-		},
+		"breath": 4.,
+		"body": CARRY_BODY,
+		"turn": {"R": 16., "L": 14.},
+		"hands": {"R": CARRY_HAND, "L": SHIELD_DOWN},
+	},
+	"sword_shield_planted": {
+		"label": "地面に立てる（逆手）",
+		"weapon": "sword_shield",
+		"breath": 4.,
+		"planted": true,
+		"body": PLANT_BODY,
+		"turn": {"R": 14., "L": 18.},
+		"hands": {"R": PLANT_HAND, "L": SHIELD_DOWN},
 	},
 	"greatsword_shoulder": {
 		"label": "肩に担ぐ",
 		"weapon": "greatsword",
 		"breath": 4.,
-		"body": {"hip": Vector3(.03, -.02, 0), "stance": .08, "roll": -2., "nod": -2.},
+		"body": CARRY_BODY,
 		"turn": {"R": 16., "L": 14.},
 		"hands": {
-			"R": {"at": Vector3(-.62, .04, .34), "elbow": Vector3(-.4, -1, .1), "blade": Vector3(.66, .36, -.74)},
+			"R": CARRY_HAND,
 			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
 		},
 	},
@@ -61,11 +83,10 @@ const STANCES := {
 		"weapon": "greatsword",
 		"breath": 4.,
 		"planted": true,
-		"body": {"hip": Vector3(.03, -.02, 0), "stance": .08, "nod": -2.},
+		"body": PLANT_BODY,
 		"turn": {"R": 14., "L": 18.},
 		"hands": {
-			# The roll turns the whole arm to the handle: left to the wrist alone, it wrings the cuff of a gauntlet.
-			"R": {"at": Vector3(-.78, .22, .44), "elbow": Vector3(-.5, -1, -.2), "roll": -70., "blade": Vector3(0, -1, 0)},
+			"R": PLANT_HAND,
 			"L": {"hip": true},
 		},
 	},
@@ -88,8 +109,19 @@ const STANCES := {
 		"body": {"hip": Vector3(0, -.01, 0), "stance": .06, "nod": 2.},
 		"turn": {"R": 14., "L": 14.},
 		"hands": {
-			"R": {"at": Vector3(-.34, -.88, .12), "elbow": Vector3(-1, 0, -.5), "blade": Vector3(0, 0, -1)},
-			"L": {"at": Vector3(.34, -.88, .12), "elbow": Vector3(1, 0, -.5), "blade": Vector3(0, 0, -1)},
+			"R": {"at": Vector3(-.34, -.88, .12), "elbow": Vector3(-1, 0, -.5), "blade": Vector3(-.12, -.10, 1)},
+			"L": {"at": Vector3(.34, -.88, .12), "elbow": Vector3(1, 0, -.5), "blade": Vector3(.12, -.10, 1)},
+		},
+	},
+	"daggers_shoulder": {
+		"label": "肩に担ぐ",
+		"weapon": "dual_daggers",
+		"breath": 4.,
+		"body": {"hip": Vector3(.03, -.02, 0), "stance": .12, "nod": -2.},
+		"turn": {"R": 20., "L": 18.},
+		"hands": {
+			"R": {"at": Vector3(-.36, .02, .48), "elbow": Vector3(-.6, -1, .1), "blade": Vector3(.06, .36, -.93)},
+			"L": {"at": Vector3(.36, .02, .48), "elbow": Vector3(.6, -1, .1), "blade": Vector3(-.06, .36, -.93)},
 		},
 	},
 	"staff_planted": {
@@ -162,6 +194,56 @@ const STANCES := {
 		"hands": {
 			"R": {"at": Vector3(-.34, .32, .86), "shrug": Vector3(0, 0, .12), "elbow": Vector3(-1, -.7, -.3), "blade": Vector3(-.10, 1, -.14), "edge": Vector3(.1, 0, 1)},
 			"L": {"handle": true, "shrug": Vector3(-.08, 0, .10), "elbow": Vector3(1, -1, 0)},
+		},
+	},
+}
+
+## The loadout's own stance (標準, id "") where it is written as the ones above; its attacks start and end in it too.
+const STANDARD := {
+	"sword_only": {
+		"weapon": "sword_only",
+		"breath": 3.2,
+		"body": POINT_BODY,
+		"turn": {"R": 46., "L": 12.},
+		"hands": {
+			"R": POINT_HAND,
+			"L": {"at": Vector3(.40, -.52, .58), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
+		},
+	},
+	# The shield held out in place of the open hand.
+	"sword_shield": {
+		"weapon": "sword_shield",
+		"breath": 3.2,
+		"body": POINT_BODY,
+		"turn": {"R": 46., "L": 12.},
+		"hands": {
+			"R": POINT_HAND,
+			"L": {"at": Vector3(.56, -.40, .52), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(.40, 0, 1)},
+		},
+	},
+	# A half crouch, the sword held on the shoulder by the very hand of greatsword_shoulder: the shoulders face ahead as
+	# there, only the hips are turned.
+	"greatsword": {
+		"weapon": "greatsword",
+		"breath": 3.4,
+		"body": {"hip": Vector3(0, -.24, 0), "stance": .34, "yaw": 14., "hip_yaw": -14., "pitch": 6.,
+			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .26)},
+		"turn": {"R": 46., "L": 10.},
+		"hands": {
+			"R": STANCES.greatsword_shoulder.hands.R,
+			"L": {"at": Vector3(.44, -.66, .46), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.3, -.35, 1)},
+		},
+	},
+	# The greatsword's half crouch: the left dagger out at the foe, the right one drawn back by the cheek for the stab.
+	"dual_daggers": {
+		"weapon": "dual_daggers",
+		"breath": 2.8,
+		"body": {"hip": Vector3(0, -.24, 0), "stance": .34, "yaw": -18., "hip_yaw": -14., "pitch": 8., "look": .9,
+			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .26)},
+		"turn": {"R": 46., "L": 10.},
+		"hands": {
+			"R": {"at": Vector3(-.62, .20, .20), "elbow": Vector3(-1, .1, -.7), "blade": Vector3(.34, -.14, 1)},
+			"L": {"at": Vector3(.10, -.38, .72), "elbow": Vector3(1, -.8, 0), "blade": Vector3(-.40, .62, 1)},
 		},
 	},
 }

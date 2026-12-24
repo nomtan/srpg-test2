@@ -16,7 +16,10 @@ const ATTACKS := {
 }
 ## Where the mini body has other attacks than the standard one.
 const MINI_ATTACKS := {
+	"sword_only": [["横薙ぎ","slash_clip"],["横２段薙ぎ","overhead_clip"],["三連突き","skill_clip"]],
+	"sword_shield": [["横薙ぎ","slash_clip"],["横２段薙ぎ","overhead_clip"],["三連突き","skill_clip"],["防御","guard_clip"]],
 	"greatsword": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["叩きつけ","slam_clip"],["回転斬り","skill_clip"],["防御","guard_clip"]],
+	"dual_daggers": [["右横薙ぎ","slash_clip"],["左横薙ぎ","alt_slash_clip"],["四段突き","overhead_clip"],["回転斬り","skill_clip"],["十字防御","guard_clip"]],
 }
 
 

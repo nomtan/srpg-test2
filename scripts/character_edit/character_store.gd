@@ -70,6 +70,7 @@ static func read(path: String) -> Dictionary:
 			if not data.get("settings") is Dictionary: return {}
 			# Version 1 recipes saved before riding, the mane's own colour, or the weapon stances lack these.
 			data.settings.merge({"stance": "", "mount": 0, "horse_color": "ffffff", "horse_mane": "3d3f41", "horse_tail": "3d3f41"})
+			if data.settings.stance in Mini.Stances.RETIRED: data.settings.stance = ""
 			# JSON numbers are floats, which never match the integers of an array.
 			if typeof(data.settings.mount) not in [TYPE_FLOAT, TYPE_INT] or not (data.settings.mount == 0 or data.settings.mount == 1): return {}
 			for key in ["horse_color", "horse_mane", "horse_tail"]:

@@ -57,7 +57,7 @@ func _run() -> void:
 					control_grips[side] = hand.position
 					if hand.get_child_count() > 0:
 						var model := hand.get_child(0) as Node3D
-						var local_grip: Vector3 = {"sword_only":Gear.GRIP, "dual_daggers":Gear.DG_GRIP, "greatsword":Gear.GS_GRIP}[kind]
+						var local_grip: Vector3 = {"sword_only":Gear.GRIP, "dual_daggers":rig.Daggers.GRIP, "greatsword":Gear.GS_GRIP}[kind]
 						_check((hand.transform * model.transform * local_grip).distance_to(grip) < .00001, "Model grip off socket")
 	# Check actual IK against a reachable, off-axis target rather than only checking forward transforms.
 	var ik_pose := rig.output.duplicate()
