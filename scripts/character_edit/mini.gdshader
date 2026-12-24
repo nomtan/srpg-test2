@@ -187,7 +187,7 @@ vec3 posed_angles(mat3 thigh, mat3 shin, float side) {
 	return vec3(atan(t.z,-t.y),atan(s.z,-s.y),atan(t.x*side,-t.y));
 }
 
-// Outfits 7 and 8 are robes 0006 and 0007, made on the base body: they need no fitting, and the body no tucking.
+// Outfits 7 and 8 are robes 0006 and 0007, 9 is armour 0004, 10 armour 0008, 11 robe 0009, 12 armour 0010. Made on the base body, they need no fitting, and the body no tucking.
 // Their arm and cape weights come with the mesh (mini_robe.gd).
 bool is_robe() {
 	return outfit >= 7;
@@ -267,7 +267,8 @@ float plate_response(float x) {
 
 // Apply the preset in rest space before the existing build and pose controls.
 // Index order matches the body_type menu. Widths are relative to the base mesh.
-vec3 body_profile(vec3 p, float suit_arm) {
+// tabard: how far a point belongs to a cloth hanging between the legs, which widens as one piece.
+vec3 body_profile(vec3 p, float suit_arm, float tabard) {
 	float y = p.y;
 	float x = abs(p.x);
 	float side = sign(p.x);
@@ -326,6 +327,7 @@ vec3 body_profile(vec3 p, float suit_arm) {
 	float axis = .105-.09*y;
 	float leg_side = smoothstep(-.017,.017,p.x)*2.-1.;
 	vec3 lower = vec3(leg_side*(axis+stance)+(p.x-leg_side*axis)*thigh,y,p.z*thigh);
+	lower.x = mix(lower.x,p.x*(1.+stance/.08),tabard);
 	vec3 limb = p;
 	vec2 across = vec2(side,1.)*.707107;
 	limb.xy += across*dot(across,p.xy-vec2(side*.30,.416))*(sleeve-1.);
@@ -423,8 +425,10 @@ void vertex() {
 	if (part == 0 && is_robe()) {
 		// Keep the throat of the male base behind the collar.
 		float throat = 1.-smoothstep(.642,.664,p.y);
-		p.z = mix(p.z,min(p.z,.030),throat);
-		p.x *= 1.-(outfit == 8 ? .32 : .12)*throat; // the collar of robe 0007 is narrower
+		// The collar of armour 0004 stands higher; the female chin leaves no room to follow it.
+		if (outfit == 9 && !female) throat = 1.-smoothstep(.654,.676,p.y);
+		p.z = mix(p.z,min(p.z,outfit == 9 ? .022 : .030),throat);
+		p.x *= 1.-(outfit == 9 ? .45 : outfit == 8 ? .32 : .12)*throat; // the collars of robe 0007 and armour 0004 are narrower
 		rest = p;
 	}
 	if (part == 1) {
@@ -489,7 +493,7 @@ void vertex() {
 	float hang = 1.-smoothstep(.275,.374,y);
 	float torso = 1.-smoothstep(.60,.68,y);
 	// Fit after recording rest/UV and before posing. Hair stays on the original head.
-	if (body_type > 0 && part != 1 && y < .652) p = body_profile(p,suit_arm);
+	if (body_type > 0 && part != 1 && y < .652) p = body_profile(p,suit_arm,outfit >= 9 ? flap.x+flap.y : 0.);
 	// Move sleeves and arms with the shoulder, leaving the pelvis fixed.
 	float shoulder_weight = max(smoothstep(.36,.59,y)*torso,has_arms ? arm : 0.);
 	float plate = 1.;
@@ -540,6 +544,7 @@ void vertex() {
 	if (part == 0 && neck_width != 1.) {
 		float neck_band = smoothstep(.599,.652,rest.y)*(1.-smoothstep(.670,.693,rest.y));
 		float neck_mask = neck_band*(1.-smoothstep(.052,.105,length(rest.xz)));
+		if (outfit == 9) neck_mask *= smoothstep(.660,.680,rest.y); // inside its stiff collar
 		float neck_factor = 1.+(neck_width-1.)*neck_mask;
 		p.xz *= neck_factor;
 		n.xz /= neck_factor;
@@ -1102,8 +1107,8 @@ vec3 hair_tint(float y, float z) {
 // brightness so the reference palette reproduces the original texture.
 vec3 armor_tint(vec3 c) {
 	float warm = c.r - c.b;
-	if (outfit == 6) {
-		// Armour 0005 is dark steel without trim: tell its leather by saturation, not brightness.
+	if (outfit == 6 || outfit == 12) {
+		// Armours 0005 and 0010 are dark steel without trim: tell their leather by saturation, not brightness.
 		float hide = smoothstep(.24,.34,warm/max(c.r,.01))*smoothstep(.10,.18,c.r);
 		float steel = smoothstep(.14,.30,c.g)*(1.-hide);
 		vec3 steel_delta = (armor_base-vec3(248.,233.,220.)/255.)*(c.r*255./248.);
@@ -1130,8 +1135,50 @@ vec3 body_skin(vec3 paint) {
 	return skin*mix(paint/base,vec3(mix(tone,1.,.18)),.78);
 }
 
-vec3 suit_tint(vec3 c, vec3 p, float cape) {
+vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 	if (outfit == 6) return armor_tint(c); // neither green cloth nor bare skin
+	if (outfit == 9) {
+		// The blue cloth and enamel. As with robe 0006, left as painted until its colour is picked.
+		float blue = smoothstep(.10,.20,c.b-c.r)*smoothstep(.30,.48,(c.b-c.r)/max(c.b,.01));
+		// The lining of the cape is painted only where the source showed it: carry the blue on.
+		c = mix(c,vec3(.17,.26,.39)*(.55+.72*dot(c,vec3(.3,.55,.15))),inside*(1.-blue));
+		blue = max(blue,inside);
+		float picked = smoothstep(.01,.05,distance(suit_cloth,vec3(145.,137.,92.)/255.));
+		return mix(armor_tint(c),mix(c,min(suit_cloth*c.b/.56,vec3(1.)),picked),blue);
+	}
+	if (outfit >= 10) {
+		if (outfit == 10) {
+			// The source painted red shadows between the bare fingers.
+			float hue = max(c.r-c.b,.01);
+			float shadow = smoothstep(.50,.60,hue/max(c.r,.01))*smoothstep(.74,.82,(c.r-c.g)/hue)*smoothstep(.28,.42,c.r);
+			c = mix(c,vec3(.92,.62,.49),shadow*smoothstep(.27,.30,abs(p.x)));
+		} else if (outfit == 12) {
+			// Under the arms it left the sides of the trunk blue: show the dark quilting there.
+			c = mix(c,vec3(.19,.16,.14)*(.6+c.g),smoothstep(.0,.04,c.b-c.r));
+		}
+		float warmth = max(c.r-c.b,.01);
+		// The white cloth of armour 0008, the blue of robe 0009, the red of armour 0010: as painted until picked.
+		float dyed;
+		float paint;
+		if (outfit == 10) {
+			dyed = smoothstep(.046,.066,c.r-c.b)*smoothstep(.28,.45,c.g)*(1.-smoothstep(.15,.20,warmth/max(c.r,.01)));
+			// Its brightest steel comes close to the cloth: leave out the pauldrons and the forearms.
+			dyed *= 1.-smoothstep(.095,.110,abs(p.x))*smoothstep(.535,.550,p.y);
+			dyed *= 1.-smoothstep(.230,.245,abs(p.x));
+			paint = c.g/.80;
+		} else if (outfit == 11) {
+			dyed = smoothstep(.02,.06,c.b-c.r)*smoothstep(.15,.28,(c.b-c.r)/max(c.b,.01));
+			paint = c.b/.42;
+		} else {
+			dyed = smoothstep(.91,.97,(c.r-c.g)/warmth)*smoothstep(.10,.18,warmth)*smoothstep(.38,.48,warmth/max(c.r,.01));
+			paint = c.r/.62;
+		}
+		float picked = smoothstep(.01,.05,distance(suit_cloth,vec3(145.,137.,92.)/255.));
+		vec3 result = mix(armor_tint(c),mix(c,min(suit_cloth*paint,vec3(1.)),picked),dyed);
+		// Bare fingers, and the forearms out of the sleeves of robe 0009.
+		float hand = outfit == 12 ? 0. : smoothstep(.27,.34,warmth)*smoothstep(.60,.68,c.r)*smoothstep(.215,.235,abs(p.x));
+		return mix(result,body_skin(c),hand);
+	}
 	if (is_robe()) {
 		float warmth = max(c.r-c.b,.01);
 		if (outfit == 8) {
@@ -1286,15 +1333,15 @@ void fragment() {
 	} else if (part == 8) {
 		// The throat painted between the edges of the collar of robe 0007 is redder than its gold: the body shows there.
 		if (outfit == 8 && y > .625 && length(rest.xz) < .075 && c.r-c.g > .21) discard;
-		c = suit_tint(c,rest,UV2.y)*(FRONT_FACING ? 1. : outfit == 8 ? .84 : .55);
+		c = suit_tint(c,rest,UV2.y,1.-COLOR.a)*(FRONT_FACING ? 1. : outfit == 8 ? .84 : .55);
 	} else if (part >= 3 && part <= 6) {
 		c = armor_tint(c);
 	} else if (part == 0) {
 		if (outfit >= 3) {
 			// Trim the raised undershirt edges along the flare of the collar.
 			float half_width = .043+.016*(1.-smoothstep(.597,.642,y));
-			// Hide the throat inside the collar of robe 0007, widening smoothly to a long neck above it.
-			if (outfit == 8) half_width = mix(.032,.041,smoothstep(.638,.660,y));
+			// Hide the throat inside the collars of robe 0007 and armour 0004, widening smoothly to a long neck above.
+			if (outfit >= 8) half_width = mix(.032,.041,smoothstep(.638,.660,y));
 			if (y < (is_robe() ? .625 : .56) || (y < .662 && x > half_width)) discard;
 		}
 		bool limb = x>.135+(.51-y)*.53 && y>.365 && y<.61;

@@ -1,12 +1,24 @@
 extends RefCounted
-## Robes 0006 and 0007 for mini_model.gd. Each source is a whole bald character in one connected mesh, made on the
+## Robes 0006, 0007 and 0009 and armours 0004, 0008 and 0010 for mini_model.gd. Each source is a whole bald character in one connected mesh, made on the
 ## proportions of the base body: cut(…) takes the head off and marks how the rest moves, for the shader:
-## UV2 = weight of the arm, weight of the cape; COLOR = zero in red, green or blue for the front, back or side of a skirt.
+## UV2 = weight of the arm, weight of the cape; COLOR = zero in red, green or blue for the front, back or side of a skirt,
+## and in alpha for the lining of a cape.
 
 ## Depth to bring the model back over the base body, then the half axes of the lining of the skirt around the legs.
+## Armour 0004 has gaps between its parts, so they are told apart by what they are connected to below two heights:
+## "limbs" for the arms and the cape beside the trunk, "thighs" for the legs inside the skirt.
+## "cloths": the front and the back of the skirt stay clear of the legs up to this height.
+## Robe 0009 has free arms, but its skirt is closed around the legs: "boots" is the axis of the left one, seen below it.
+## "train": the cape is a piece of its own up to the armpits, and reaches further to the side than this.
+## "hands": how much further forward than those of the base body the source holds its hands.
+## "sleeve": from which distance to the side and how far back the cape starts behind the sleeves, up to the armpits.
 const FITS := {
+	"armor/0004": {"back": .036, "limbs": .50, "thighs": .345, "sleeve": Vector2(.115,-.060)},
 	"armor/0006": {"back": 0., "skirt": Vector2(.200,.130), "legs": Vector2(.78,.92)},
 	"armor/0007": {"back": .087, "skirt": Vector2(.165,.115), "legs": Vector2(.86,.96)},
+	"armor/0008": {"back": .004, "limbs": .525, "thighs": .30, "cloths": .365},
+	"armor/0009": {"back": .007, "limbs": .495, "boots": Vector2(.093,.004), "hands": .037},
+	"armor/0010": {"back": .028, "limbs": .505, "thighs": .295, "train": .22, "hands": .028},
 }
 const ARMPIT := .53
 const WAIST := .45
@@ -27,9 +39,26 @@ static func cut(folder: String, mesh: Mesh, texture: Texture2D) -> ArrayMesh:
 	var indices := _strip_head(points, arrays[Mesh.ARRAY_TEX_UV], arrays[Mesh.ARRAY_INDEX], weld, paint,
 		folder == "armor/0007")
 	arrays[Mesh.ARRAY_VERTEX] = points
-	var cape := _cape(points, indices, weld)
-	_mark(arrays, cape, fit)
-	arrays[Mesh.ARRAY_INDEX] = _part_sleeves(points, indices, cape)
+	var cape := _cape(points, indices, weld, fit)
+	var arms := PackedByteArray()
+	if fit.has("limbs"):
+		arms = _connected(points, indices, weld, fit.limbs, func(p: Vector3) -> bool: return absf(p.x) > .33)
+		for i in points.size():
+			if points[i].y > fit.limbs: arms[i] = int(not cape[i] and _on_arm(points[i]))
+		if fit.has("hands"):
+			for i in points.size():
+				if arms[i] or (points[i].y > ARMPIT and not cape[i]):
+					points[i].z -= fit.hands*smoothstep(.13,.28,absf(points[i].x))
+			arrays[Mesh.ARRAY_VERTEX] = points
+		_mark_parts(arrays, cape, arms,
+			_legs(points, indices, weld, fit.thighs, fit.get("cloths", 0.)) if fit.has("thighs") else _boots(points, fit.boots))
+	else:
+		arms.resize(points.size())
+		for i in points.size(): arms[i] = int(_on_arm(points[i]))
+		_mark(arrays, cape, fit)
+	indices = _part_sleeves(indices, cape, arms)
+	arrays[Mesh.ARRAY_INDEX] = indices
+	if fit.has("sleeve"): _mark_lining(arrays, cape, weld, paint)
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	cache[folder] = result
@@ -72,7 +101,8 @@ static func _strip_head(points: PackedVector3Array, uvs: PackedVector2Array, ind
 			var colour := paint.get_pixel(posmod(int(uv.x*size.x),size.x),posmod(int(uv.y*size.y),size.y))
 			var warm := colour.r-colour.b
 			# Gold trim is yellower, the leather hood darker.
-			if colour.r > .60 and warm > .18 and colour.r-colour.g > .47*warm:
+			# Neither is as red as the scarf of armour 0010.
+			if colour.r > .60 and warm > .18 and colour.r-colour.g > .47*warm and colour.r-colour.g < .94*warm:
 				skin.append_array([a,b,c])
 				continue
 		kept.append_array([a,b,c])
@@ -96,33 +126,102 @@ static func _strip_head(points: PackedVector3Array, uvs: PackedVector2Array, ind
 	clean.append_array(notch)
 	return clean
 
-# The cape hangs clear of the skirt below the waist: take what is connected to its train there.
-static func _cape(points: PackedVector3Array, indices: PackedInt32Array, weld: PackedInt32Array) -> PackedByteArray:
-	var parent := range(points.size())
-	var root := func(v: int) -> int:
-		while parent[v] != v:
-			parent[v] = parent[parent[v]]
-			v = parent[v]
-		return v
+# Marks the vertices of the pieces that hold a seed, once the mesh is cut off above a height.
+static func _connected(points: PackedVector3Array, indices: PackedInt32Array, weld: PackedInt32Array, height: float,
+		seed: Callable) -> PackedByteArray:
+	var parent := PackedInt32Array(range(points.size()))
 	for i in range(0, indices.size(), 3):
 		var a := indices[i]
 		var b := indices[i+1]
 		var c := indices[i+2]
-		if maxf(points[a].y, maxf(points[b].y, points[c].y)) > WAIST: continue
-		var first: int = root.call(weld[a])
-		parent[root.call(weld[b])] = first
-		parent[root.call(weld[c])] = first
-	var trains := {}
-	for v in indices:
-		if points[v].z < -.20 and points[v].y < .20: trains[root.call(weld[v])] = true
-	var cape := PackedByteArray()
-	cape.resize(points.size())
-	if trains.is_empty(): return cape
+		if maxf(points[a].y, maxf(points[b].y, points[c].y)) > height: continue
+		var u := weld[a]
+		while parent[u] != u: # to the root, halving the way for the next
+			parent[u] = parent[parent[u]]
+			u = parent[u]
+		for v: int in [weld[b], weld[c]]:
+			while parent[v] != v:
+				parent[v] = parent[parent[v]]
+				v = parent[v]
+			parent[v] = u
+	var used := PackedByteArray()
+	used.resize(points.size())
+	for v in indices: used[v] = 1
+	var roots := PackedInt32Array()
+	roots.resize(points.size())
+	var found := {}
+	for v in points.size():
+		if points[v].y > height: continue
+		var u := weld[v]
+		while parent[u] != u: u = parent[u]
+		roots[v] = u
+		if used[v] and seed.call(points[v]): found[u] = true
+	var marks := PackedByteArray()
+	marks.resize(points.size())
+	for v in points.size():
+		if points[v].y <= height: marks[v] = int(found.has(roots[v]))
+	return marks
+
+# The cape hangs clear of the skirt below the waist: take what is connected to its train there.
+static func _cape(points: PackedVector3Array, indices: PackedInt32Array, weld: PackedInt32Array, fit: Dictionary) -> PackedByteArray:
+	if fit.has("train"):
+		return _connected(points, indices, weld, ARMPIT, func(p: Vector3) -> bool: return p.y < .20 and absf(p.x) > fit.train)
+	var height: float = fit.get("limbs", WAIST)
+	var sleeve: Vector2 = fit.get("sleeve", Vector2(.15,-.046))
+	var cape := _connected(points, indices, weld, height, func(p: Vector3) -> bool: return p.z < -.20 and p.y < .20)
+	if not 1 in cape: return cape
 	for v in points.size():
 		var p := points[v]
-		if p.y <= WAIST: cape[v] = int(trains.has(root.call(weld[v])))
-		elif p.y < ARMPIT: cape[v] = int(p.z < -.092 or (p.z < -.046 and absf(p.x) > .15))
+		if p.y > height and p.y < ARMPIT: cape[v] = int(p.z < -.092 or (p.z < sleeve.y and absf(p.x) > sleeve.x))
 	return cape
+
+# How far each vertex belongs to the legs rather than to the cloths around them. Known below the height;
+# above it, where the two are joined, it spreads from there over the edges of the mesh.
+static func _legs(points: PackedVector3Array, indices: PackedInt32Array, weld: PackedInt32Array, height: float,
+		cloths := 0.) -> PackedFloat32Array:
+	var marks := _connected(points, indices, weld, height, func(p: Vector3) -> bool: return p.y < .02)
+	var legs := PackedFloat32Array()
+	legs.resize(points.size())
+	for v in points.size(): legs[v] = float(marks[v]) if points[v].y <= height else .5
+	var free := PackedByteArray()
+	free.resize(points.size())
+	if cloths > height:
+		var joined := _connected(points, indices, weld, cloths, func(p: Vector3) -> bool: return p.y < .02)
+		for v in points.size():
+			if points[v].y > height and points[v].y <= cloths and not joined[v]:
+				free[v] = 1
+				legs[v] = 0.
+	var edges := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		for k in 3:
+			var a := weld[indices[i+k]]
+			var b := weld[indices[i+(k+1)%3]]
+			if maxf(points[a].y, points[b].y) > height and minf(points[a].y, points[b].y) < WAIST: edges.append_array([a,b])
+	var spread := {}
+	for v in edges:
+		if points[v].y > height and not free[v]: spread[v] = true
+	var sums := PackedVector2Array()
+	sums.resize(points.size())
+	for step in 24:
+		sums.fill(Vector2.ZERO)
+		for i in range(0, edges.size(), 2):
+			var a := edges[i]
+			var b := edges[i+1]
+			sums[a] += Vector2(legs[b],1.)
+			sums[b] += Vector2(legs[a],1.)
+		for v: int in spread: legs[v] = sums[v].x/sums[v].y
+	for v in points.size(): legs[v] = legs[weld[v]]
+	return legs
+
+# The same for a closed skirt: only the boots under it are legs. Its lining around them hangs with the cloth.
+static func _boots(points: PackedVector3Array, axis: Vector2) -> PackedFloat32Array:
+	var legs := PackedFloat32Array()
+	legs.resize(points.size())
+	for i in points.size():
+		var p := points[i]
+		var reach := Vector2(absf(p.x), p.z).distance_to(axis)
+		legs[i] = maxf(1.-smoothstep(.060,.070,reach)*smoothstep(.085,.095,p.y), 1.-smoothstep(.055,.075,p.y))*(1.-smoothstep(.15,.18,p.y))
+	return legs
 
 # Whether a point below the armpit is a sleeve or a hand, beside the trunk and the pouches.
 static func _on_arm(p: Vector3) -> bool:
@@ -130,9 +229,9 @@ static func _on_arm(p: Vector3) -> bool:
 	if p.y < .36 or p.y > ARMPIT: return false
 	return x > (lerpf(.200,.150,(p.y-.36)/.08) if p.y < .44 else lerpf(.150,.115,(p.y-.44)/.09))
 
-# The right sleeve of robe 0007 is fused with the folds of the cape behind it. A swinging arm would draw the faces
+# The right sleeve of robe 0007 and the left one of armour 0004 are fused with the folds of the cape behind them. A swinging arm would draw the faces
 # between them out into a web: leave them out. The gap stays hidden between the two.
-static func _part_sleeves(points: PackedVector3Array, indices: PackedInt32Array, cape: PackedByteArray) -> PackedInt32Array:
+static func _part_sleeves(indices: PackedInt32Array, cape: PackedByteArray, arms: PackedByteArray) -> PackedInt32Array:
 	if not 1 in cape: return indices
 	var kept := PackedInt32Array()
 	for i in range(0, indices.size(), 3):
@@ -141,7 +240,7 @@ static func _part_sleeves(points: PackedVector3Array, indices: PackedInt32Array,
 		for k in 3:
 			var v := indices[i+k]
 			if cape[v]: hanging += 1
-			elif _on_arm(points[v]): sleeve += 1
+			elif arms[v]: sleeve += 1
 		if hanging == 0 or sleeve == 0: kept.append_array([indices[i],indices[i+1],indices[i+2]])
 	return kept
 
@@ -187,3 +286,129 @@ static func _mark(arrays: Array, cape: PackedByteArray, fit: Dictionary) -> void
 	arrays[Mesh.ARRAY_VERTEX] = points
 	arrays[Mesh.ARRAY_TEX_UV2] = weights
 	arrays[Mesh.ARRAY_COLOR] = marks
+
+# The same marks for a source whose parts are known by their connections.
+static func _mark_parts(arrays: Array, cape: PackedByteArray, arms: PackedByteArray, legs: PackedFloat32Array) -> void:
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var weights := PackedVector2Array()
+	var marks := PackedColorArray()
+	weights.resize(points.size())
+	marks.resize(points.size())
+	marks.fill(Color.WHITE)
+	for i in points.size():
+		var p := points[i]
+		var x := absf(p.x)
+		var arm := smoothstep(.098, .145, x+(p.y-.55)*.52)
+		var hung := 0.
+		if cape[i]:
+			# Clear of the sleeves: it leaves with them only where it runs under the mantle.
+			hung = 1.-smoothstep(.15,.21,x)*smoothstep(.48,.56,p.y)
+			arm = 1.-hung
+			marks[i] = Color(1,0,1)
+		elif arms[i]:
+			arm = maxf(arm, 1.-smoothstep(.46,ARMPIT,p.y))
+		else:
+			# The trunk, down to the hip plates, which stand out as far as the sleeves.
+			arm *= smoothstep(.46,ARMPIT,p.y)
+			if p.y < WAIST:
+				var skirt := 1.-legs[i]
+				var facing := Vector2(p.x/.200, p.z/.120).normalized()
+				var fore := facing.y*facing.y*skirt
+				marks[i] = Color(1.-(fore if p.z > 0. else 0.), 1.-(fore if p.z < 0. else 0.), 1.-facing.x*facing.x*skirt)
+			elif p.y > ARMPIT and p.z < -.03:
+				# The mantle runs on into the cape: let it leave the shoulders gradually.
+				hung = (1.-smoothstep(ARMPIT,.61,p.y))*smoothstep(.03,.055,-p.z)*(1.-smoothstep(.15,.21,x))
+				arm *= 1.-hung
+		weights[i] = Vector2(arm, hung)
+	arrays[Mesh.ARRAY_TEX_UV2] = weights
+	arrays[Mesh.ARRAY_COLOR] = marks
+
+# The cape of armour 0004 is a thin shell, and the source left the parts of its lining that no view showed unpainted.
+# Its rim is the only sharp crease: cut there, the pieces without any bright cloth are the lining, for the shader to dye.
+static func _mark_lining(arrays: Array, cape: PackedByteArray, weld: PackedInt32Array, paint: Image) -> void:
+	const CREASE := .766 # cosine of 40 degrees
+	const BRIGHT := .75
+	const MANTLE := .59
+	const INSET := .008 # keeps the lining from coming through the outside where the back bends
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var size := paint.get_size()
+	var faces := PackedInt32Array()
+	var normals := PackedVector3Array()
+	var parent := []
+	var edges := {}
+	for i in range(0, indices.size(), 3):
+		var a := points[indices[i]]
+		var b := points[indices[i+1]]
+		var c := points[indices[i+2]]
+		var normal := (c-a).cross(b-a) # out of the clockwise front
+		if cape[indices[i]]+cape[indices[i+1]]+cape[indices[i+2]] < 2:
+			# The lining runs on under the mantle, in front of the outside and facing the back of the trunk.
+			var middle := (a+b+c)/3.
+			if normal.z <= 0. or middle.y < WAIST or middle.y > MANTLE or middle.z > -.055 or absf(middle.x) > .20: continue
+		var id := faces.size()
+		faces.append(i)
+		parent.append(id)
+		normals.append(normal)
+		for k in 3:
+			var u := weld[indices[i+k]]
+			var v := weld[indices[i+(k+1)%3]]
+			var edge := Vector2i(mini(u,v), maxi(u,v))
+			if not edges.has(edge): edges[edge] = PackedInt32Array()
+			edges[edge].append(id)
+	var root := func(f: int) -> int:
+		while parent[f] != f:
+			parent[f] = parent[parent[f]]
+			f = parent[f]
+		return f
+	for pair: PackedInt32Array in edges.values():
+		if pair.size() == 2 and normals[pair[0]].normalized().dot(normals[pair[1]].normalized()) > CREASE:
+			parent[root.call(pair[0])] = root.call(pair[1])
+	var areas := {} # of each piece: all, bright
+	for f in faces.size():
+		var i := faces[f]
+		var uv := (uvs[indices[i]]+uvs[indices[i+1]]+uvs[indices[i+2]])/3.
+		var colour := paint.get_pixel(posmod(int(uv.x*size.x),size.x),posmod(int(uv.y*size.y),size.y))
+		var piece: int = root.call(f)
+		areas[piece] = areas.get(piece, Vector2.ZERO)+Vector2(1., float(minf(colour.r, colour.b) > BRIGHT))*normals[f].length()
+	# Both sides share vertices along the rim: give the lining its own there.
+	var lining := {}
+	var outside := {}
+	for f in faces.size():
+		var area: Vector2 = areas[root.call(f)]
+		if area.x > .002 and area.y < .1*area.x: lining[faces[f]] = true
+	for i in range(0, indices.size(), 3):
+		if not lining.has(i):
+			for k in 3: outside[indices[i+k]] = true
+	var count := points.size() # the arrays below are shared, not copied
+	var facing: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var rim := {}
+	for v: int in outside: rim[weld[v]] = true
+	var copies := {}
+	var sources := PackedInt32Array()
+	var marks: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	for i: int in lining:
+		for k in 3:
+			var v := indices[i+k]
+			if outside.has(v):
+				if not copies.has(v):
+					copies[v] = count+sources.size()
+					sources.append(v)
+				indices[i+k] = copies[v]
+			elif marks[v].a > 0.:
+				marks[v].a = 0.
+				if not rim.has(weld[v]): points[v] += facing[v]*INSET
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_COLOR] = marks
+	for slot in Mesh.ARRAY_INDEX:
+		if arrays[slot] == null: continue
+		var values: Variant = arrays[slot]
+		var stride: int = values.size()/count
+		for v in sources:
+			for k in stride: values.append(values[v*stride+k])
+		arrays[slot] = values
+	marks = arrays[Mesh.ARRAY_COLOR]
+	for i in range(count, marks.size()): marks[i].a = 0.
+	arrays[Mesh.ARRAY_COLOR] = marks
+	arrays[Mesh.ARRAY_INDEX] = indices

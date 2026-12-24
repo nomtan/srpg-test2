@@ -77,6 +77,10 @@ var fur_armor: Array[MeshInstance3D] = []
 var dark_armor: Array[MeshInstance3D] = []
 var cecily_robe: Array[MeshInstance3D] = []
 var priest_robe: Array[MeshInstance3D] = []
+var order_armor: Array[MeshInstance3D] = []
+var church_armor: Array[MeshInstance3D] = []
+var scholar_robe: Array[MeshInstance3D] = []
+var warrior_armor: Array[MeshInstance3D] = []
 var cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var head_scale := 1.0
@@ -106,7 +110,7 @@ static func asset_choices() -> Dictionary:
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
 	"eye_type": 10, "brow_type": 10, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "outfit": 9, "cloak": 2, "ears": 2}
+	"two_tone": 2, "outfit": 13, "cloak": 2, "ears": 2}
 
 var sheathed := false
 var weapon := 0
@@ -186,6 +190,10 @@ func _build_model(settings := {}) -> void:
 	if outfit in [-1, 6]: _load_gear("armor/0005",dark_armor)
 	if outfit in [-1, 7]: _load_gear("armor/0006",cecily_robe)
 	if outfit in [-1, 8]: _load_gear("armor/0007",priest_robe)
+	if outfit in [-1, 9]: _load_gear("armor/0004",order_armor)
+	if outfit in [-1, 10]: _load_gear("armor/0008",church_armor)
+	if outfit in [-1, 11]: _load_gear("armor/0009",scholar_robe)
+	if outfit in [-1, 12]: _load_gear("armor/0010",warrior_armor)
 	if settings.is_empty() or int(settings.cloak) == 1: _load_gear("cloak/0001",cloak)
 
 
@@ -448,6 +456,14 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 7
 			for piece in priest_robe:
 				piece.visible = value == 8
+			for piece in order_armor:
+				piece.visible = value == 9
+			for piece in church_armor:
+				piece.visible = value == 10
+			for piece in scholar_robe:
+				piece.visible = value == 11
+			for piece in warrior_armor:
+				piece.visible = value == 12
 		"cloak":
 			combat.cloaked = value == 1
 			for piece in cloak:

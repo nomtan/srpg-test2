@@ -98,9 +98,10 @@ void fragment() {
 }
 """
 	editor._change("weapon", editor.Reference.WARDROBE.weapon.keys().find("sword_only"))
-	for outfit: int in [0, 4, 5, 6, 7, 8]:
+	for outfit: int in [0, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
 		editor._change("outfit", outfit)
-		var source: MeshInstance3D = {0: editor.models, 4: editor.suit, 5: editor.fur_armor, 6: editor.dark_armor, 7: editor.cecily_robe, 8: editor.priest_robe}[outfit][0]
+		var source: MeshInstance3D = {0: editor.models, 4: editor.suit, 5: editor.fur_armor, 6: editor.dark_armor, 7: editor.cecily_robe, 8: editor.priest_robe, 9: editor.order_armor,
+			10: editor.church_armor, 11: editor.scholar_robe, 12: editor.warrior_armor}[outfit][0]
 		var mat := source.material_override as ShaderMaterial
 		var measured := ShaderMaterial.new()
 		measured.shader = mask
