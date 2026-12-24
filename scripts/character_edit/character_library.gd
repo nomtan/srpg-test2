@@ -1,5 +1,8 @@
 extends VBoxContainer
 
+## A character was saved or deleted.
+signal changed
+
 const Store := preload("res://scripts/character_edit/character_store.gd")
 var title := LineEdit.new()
 var destination := OptionButton.new()
@@ -78,6 +81,7 @@ func write() -> void:
 		return
 	refresh(title.text)
 	message.text = "保存しました " + path
+	changed.emit()
 
 func load_selected() -> void:
 	if entries.selected < 0:
@@ -105,6 +109,7 @@ func delete_selected() -> void:
 	var err := Store.delete(path_for(delete_name))
 	refresh()
 	message.text = "削除しました " + delete_name if err == OK else "削除失敗 " + error_string(err)
+	if err == OK: changed.emit()
 
 func _compatible(sample: Dictionary, data: Dictionary) -> bool:
 	for key in sample:
