@@ -1287,6 +1287,8 @@ void fragment() {
 		if (outfit >= 3) {
 			// Trim the raised undershirt edges along the flare of the collar.
 			float half_width = .043+.016*(1.-smoothstep(.597,.642,y));
+			// Hide the throat inside the collar of robe 0007, widening smoothly to a long neck above it.
+			if (outfit == 8) half_width = mix(.032,.041,smoothstep(.638,.660,y));
 			if (y < (is_robe() ? .625 : .56) || (y < .662 && x > half_width)) discard;
 		}
 		bool limb = x>.135+(.51-y)*.53 && y>.365 && y<.61;
