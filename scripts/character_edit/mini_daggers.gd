@@ -109,6 +109,10 @@ const STREAKS := [
 const STREAK_TIME := .045
 const LOWEST_CUT := -.2
 const RAISE_LEFT := Vector3(-.25, .35, 1)
+# On the way into the raise's wind-up: the right blade through the front, not past the feet (from daggers_guard).
+const RAISE_IN := {"t":.06, "yaw":8., "pitch":12., "hip_yaw":0., "look":.9, "nod":4., "hip":Vector3(.01,-.27,-.01), "stance":.32, "step":Vector3(0,0,-.1), "back":Vector3(0,0,.1), "turn":{"R":38., "L":18.},
+	"arm":[Vector3(-.3,-.7,.6), Vector3(.2,.05,1)], "blade":Vector3(-.15,.4,1),
+	"off":[Vector3(.7,-.6,.35), Vector3(.35,-.02,.9)], "blade_l":RAISE_LEFT}
 # The spin's ring, one half for each blade and turn: start, seconds to the full swing, angle it starts from (degrees).
 const RINGS := [[.20, .10, 20.], [.20, .10, 200.], [.32, .13, 240.], [.32, .13, 60.]]
 const RING_HEIGHT := .71
@@ -128,7 +132,10 @@ static func clips(gear: RefCounted) -> Dictionary:
 	for clip: String in Sword.CASTS:
 		out[clip] = sword[clip].map(func(key: Dictionary) -> Dictionary:
 			if not key.has("blade"): return key
-			return key.merged({"blade_l": key.blade * Vector3(-1, 1, 1) if clip == Sword.CAST_ROAR else RAISE_LEFT}))
+			var both := key.merged({"blade_l": key.blade * Vector3(-1, 1, 1) if clip == Sword.CAST_ROAR else RAISE_LEFT})
+			for shield: String in ["shield", "shield_up"]: both.erase(shield)
+			return both)
+	out[Sword.CAST_RAISE].insert(1, RAISE_IN)
 	return out
 
 

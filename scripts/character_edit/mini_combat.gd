@@ -14,6 +14,7 @@ const Sword := preload("res://scripts/character_edit/mini_sword.gd")
 const CastFx := preload("res://scripts/character_edit/mini_cast_fx.gd")
 const Daggers := preload("res://scripts/character_edit/mini_daggers.gd")
 const Katana := preload("res://scripts/character_edit/mini_katana.gd")
+const Bow := preload("res://scripts/character_edit/mini_bow.gd")
 const Gait := preload("res://scripts/world_jrpg/sword_gait.gd")
 const Cycle := preload("res://scripts/world_jrpg/gait_cycle.gd")
 const SlashPlayer := preload("res://scripts/world_jrpg/sword_slash_player.gd")
@@ -105,8 +106,10 @@ const CLIPS := {
 	"dual_daggers": {"slash_clip": Gear.DG_SLASH, "alt_slash_clip": Gear.DG_SLASH_L, "overhead_clip": Daggers.THRUST,
 		"skill_clip": Daggers.SPIN, "guard_clip": Gear.DG_GUARD,
 		"cast_1_clip": Sword.CAST_ROAR, "cast_2_clip": Sword.CAST_RAISE},
-	"katana": {"slash_clip": Gear.KT_IAI, "overhead_clip": Gear.KT_KESA, "skill_clip": Katana.TSUBAME, "guard_clip": Gear.KT_GUARD},
-	"bow": {"slash_clip": Gear.BW_SHOT, "overhead_clip": Gear.BW_ARC, "guard_clip": Gear.BW_GUARD},
+	"katana": {"slash_clip": Gear.KT_IAI, "overhead_clip": Gear.KT_KESA, "skill_clip": Katana.TSUBAME, "guard_clip": Gear.KT_GUARD,
+		"cast_1_clip": Katana.ROAR, "cast_2_clip": Katana.RAISE_UP},
+	"bow": {"slash_clip": Gear.BW_SHOT, "overhead_clip": Gear.BW_ARC, "guard_clip": Gear.BW_GUARD,
+		"cast_1_clip": Sword.CAST_ROAR, "cast_2_clip": Sword.CAST_RAISE},
 	"staff": {"slash_clip": Gear.ST_CAST, "overhead_clip": Gear.ST_RIPPLE,
 		"cast_1_clip": Sword.CAST_ROAR, "cast_2_clip": Sword.CAST_RAISE},
 }
@@ -159,6 +162,7 @@ var wrist_from := {"R": Quaternion.IDENTITY, "L": Quaternion.IDENTITY}
 var handle_rolls := {"R": 0., "L": 0.}
 var blend_length := 0.
 var clip_poses: Array = []
+var blade_spans := {} # clip -> the spans of it with the blade out (mini_katana.gd, drawn)
 var clips_drawn := false # the katana's attack starts and ends in a stance, the blade never sheathed
 var two_hand_keys: Array = []
 var fx_nodes: Array[Node] = []
@@ -276,12 +280,15 @@ func equip(id: String) -> void:
 			drawn.append(_part(sheath, Gear.KATANA_SCABBARD, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade))
 			keys = Katana.clips()
 			_slashes(Katana.slashes(), Katana.impacts())
+			_cast_fx(Katana.CASTS, Katana.RAISE_UP)
 		"stowed_bow":
 			_mount("R", Gear.BOW, Gear.BOW_GRIP, Gear.BOW_SCALE, Basis(Vector3.UP, PI))
 		"bow":
 			# Half-turned about the limbs so the string side faces back along the fingers (SwordCombat._attach_bow).
 			bow_model = _mount("L", Gear.BOW, Gear.BOW_GRIP, Gear.BOW_SCALE, Basis(Vector3.UP, PI))
 			keys = {Gear.BW_SHOT: Gear.BW_SHOT_KEYS, Gear.BW_ARC: Gear.BW_ARC_KEYS, Gear.BW_GUARD: Gear.BW_GUARD_KEYS}
+			keys.merge(Bow.clips())
+			_cast_fx(Sword.CASTS, Sword.CAST_RAISE).sword = hands.L
 			var shot := BowShotFx.new()
 			shot.name = "BowShotFx"
 			shot.setup(bow_model, hands.R, player, Gear.BW_FX, _make_arrow, Gear.BOW_STRING_TOP, Gear.BOW_STRING_BOTTOM, Gear.BOW_ARROW_REST)
@@ -308,8 +315,9 @@ func equip(id: String) -> void:
 	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_dual_daggers", "stowed_bow", "stowed_staff"])
 
 
-## The bow's stances leave the drawing hand open.
+## The bow's stances and skill poses leave the drawing hand open.
 func _right_fist() -> bool:
+	if kind == "bow" and Sword.CASTS.has(action): return false
 	return not kind.begins_with("stowed_") and not (kind == "bow" and state in ["", "idle"] and not _stance().is_empty())
 
 
@@ -341,7 +349,7 @@ func _describe() -> void:
 	gear.more_clips = {}
 	for field: String in ["thrust_clip", "bash_clip", "cast_1_clip", "cast_2_clip", "cast_3_clip"]:
 		if clips.has(field): gear.more_clips[field] = clips[field]
-	if kind == "katana": gear.more_clips = {"iai_drawn_clip": Katana.IAI_DRAWN}
+	if kind == "katana": gear.more_clips["iai_drawn_clip"] = Katana.IAI_DRAWN
 
 
 ## Attack (or guard) by its CharacterMotion.ATTACKS field; plays it again from the start when it is already playing.
@@ -367,7 +375,8 @@ func play_clip(clip: String) -> void:
 		if clips_drawn: _start_drawn(clip)
 	player.speed_scale = 1.
 	player.play(clip)
-	player.seek(0, true)
+	# With the blade out the skill poses need no draw.
+	player.seek(Katana.CAST_DRAW if clips_drawn and Katana.CASTS.has(clip) else 0., true)
 	state = ""
 
 
@@ -442,6 +451,7 @@ func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
 	if not blend_from.is_empty() and blend_time < blend_length:
 		var weight := smoothstep(0., 1., blend_time / blend_length)
 		pose = _mix(blend_from, pose, weight)
+	if kind == "bow" and Sword.CASTS.has(action): _lay_bow(pose)
 	output = pose
 	_apply(pose)
 	if light != null: _staff_light()
@@ -649,6 +659,9 @@ func _key_pose(key: Dictionary) -> Dictionary:
 		# The stance the attack leaves and comes back to; not with the blade in the ground.
 		var spec := _stance()
 		return _weapon_stance(Stances.STANDARD[kind] if spec.get("planted", false) and kind != "staff" else spec)
+	if kind == "bow" and key.size() <= 2 and not key.has("ready") and not _stance().is_empty():
+		# The skill poses leave the chosen stance and come back to it.
+		return _weapon_stance(_stance())
 	if key.get("ready", false) and kind == "bow": key = Gear.BW_READY.merged(key)
 	elif kind == "katana":
 		if key.get("rest", false) and not _stance().is_empty(): return _weapon_stance(_stance())
@@ -690,6 +703,7 @@ func _key_pose(key: Dictionary) -> Dictionary:
 			_rest_grip(pose, spec[0])
 		if key.has("blade"): pose.grip_R = _grip(pose.fore_R, key.blade)
 		if key.has("blade_l"): pose.grip_L = _grip(pose.fore_L, key.blade_l)
+		if kind == "bow": pose.seat_L = BOW_SEAT
 		if key.has("shield"):
 			var face := (key.shield as Vector3).normalized()
 			var up := (key.get("shield_up", Vector3.UP) as Vector3).slide(face).normalized()
@@ -698,6 +712,7 @@ func _key_pose(key: Dictionary) -> Dictionary:
 	if kind == "staff":
 		pose.slide_R = STAFF_CAST_SLIDE
 		pose.wrist_R = 1.
+	if key.get("free", false): pose.free_L = 1.
 	if key.has("spin"): _spin(pose, key.spin)
 	if key.has("palm"): _reverse_grip(pose, key.palm)
 	return pose
@@ -961,6 +976,7 @@ func _clip_pose(time: float) -> Dictionary:
 		var pull := _key_weight(time, Katana.pull)
 		var saya := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("saya", false) else 0.)
 		pose.whirl = Katana.whirl(list, time)
+		_uniform("grip_left", pose.get("free_L", 0.) < .5)
 		_katana(pose, pull, saya, action, time)
 	return pose
 
@@ -1016,6 +1032,17 @@ func _keep_reach(pose: Dictionary, two: float, clear: float) -> void:
 	_reach(pose, "R", palm.lerp(point, two), pose.upper_R)
 
 
+## The bow laid flatter where its lower limb would go into the ground.
+func _lay_bow(pose: Dictionary) -> void:
+	var hold: Basis = pose.grip_L
+	var limb := hold.y.normalized()
+	var highest := clampf((_arm_joints(pose, "L")[2].y - GROUND_GAP) / (BOW_FOOT * pose.get("size_L", 1.)), 0., 1.)
+	if limb.y <= highest: return
+	var level := Vector3(limb.x, 0, limb.z)
+	level = level.normalized() if level.length_squared() > 1e-6 else Vector3.LEFT
+	pose.grip_L = Basis(Quaternion(limb, level * sqrt(1. - highest * highest) + Vector3.UP * highest)) * hold
+
+
 ## A blade's frame at palm, tipped up just enough to clear the ground.
 func _raised(hold: Basis, palm: Vector3) -> Basis:
 	var up := _above_ground(palm, hold.y)
@@ -1035,7 +1062,8 @@ func _katana(pose: Dictionary, pull: float, saya: float, clip: String, time: flo
 	sheath_pull = lerpf(sheath_was_pulled, pull, smoothstep(0., 1., blend_time / blend_length)) if blend_time < blend_length else pull
 	if sheath_drawn == Transform3D.IDENTITY or sheath_rest == Transform3D.IDENTITY: _katana_frames()
 	sheath.transform = (pose.hips as Transform3D) * sheath_rest.interpolate_with(sheath_drawn, sheath_pull)
-	var out := Katana.drawn(keys.get(clip, [])).any(func(span: Vector2) -> bool: return time >= span.x and time < span.y)
+	if not blade_spans.has(clip): blade_spans[clip] = Katana.drawn(keys.get(clip, []))
+	var out: bool = blade_spans[clip].any(func(span: Vector2) -> bool: return time >= span.x and time < span.y)
 	if state == "idle" and not _stance().is_empty(): out = not via_hilt or state_time >= DRAW_REACH
 	elif state == "walk": out = via_hilt and state_time < DRAW_REACH
 	elif state == "attack" and clips_drawn and clip != Katana.IAI_DRAWN: out = true
@@ -1066,7 +1094,7 @@ func _start_drawn(clip: String) -> void:
 	for index in two_hand_keys.size():
 		var key: Dictionary = two_hand_keys[index].duplicate()
 		if key.t <= window.x: clip_poses[index] = rest
-		elif key.t >= window.y or key.get("one_hand", false):
+		elif key.t >= window.y or key.get("one_hand", false) and not key.get("free", false):
 			if last < 0: last = index - 1
 			var way: float = inverse_lerp(two_hand_keys[last].t, two_hand_keys[-1].t, key.t)
 			clip_poses[index] = _mix(clip_poses[last], rest, smoothstep(0., 1., way))
@@ -1561,7 +1589,7 @@ func _apply(pose: Dictionary) -> void:
 			if twist.w < 0:
 				twist = -twist
 			values["sword_wrist"] = Vector4(twist.x, twist.y, twist.z, twist.w)
-		elif side == "L" and kind == "bow" and chosen and state == "idle":
+		elif side == "L" and kind == "bow" and (chosen and state == "idle" or Sword.CASTS.has(action)):
 			var turn := _wrist_turn(fore, pose.grip_L, axis)
 			values["left_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
 		var size: float = pose.get("size_" + side, 1.)

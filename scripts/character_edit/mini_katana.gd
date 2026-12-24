@@ -3,13 +3,18 @@ extends RefCounted
 ## are local to the actor, with +Z forward and -X the right hand's side.
 ## Keys as SwordCombat's KT_*_KEYS, with "ease" (MiniCombat._eased) and "turn", the feet's; "hilt" is HILT, "kamae" the
 ## stance on it, "rest" the weapon stance the attack started from (mini_weapon_stances.gd), "pull" how far the scabbard
-## is pulled in to the hilt.
+## is pulled in to the hilt; "free" the left hand open and off the sword.
 const Gear := preload("res://scripts/world_jrpg/sword_combat.gd")
 const INK := preload("res://assets/fx/sword_slash/sword_slash_ink.tres")
 const Sword := preload("res://scripts/character_edit/mini_sword.gd")
 const TSUBAME := "katana/tsubame"
 # The draw-cut from a stance with the blade out: whirled into the scabbard first.
 const IAI_DRAWN := "katana/iai_drawn"
+# The one-handed sword's skill poses (mini_sword.gd), the blade drawn first; no blow, only mini_cast_fx.gd at CASTS' time.
+const ROAR := "katana/cast_roar"
+const RAISE_UP := "katana/cast_raise"
+const CAST_DRAW := .10
+const CASTS := {ROAR: Sword.CASTS[Sword.CAST_ROAR] + CAST_DRAW, RAISE_UP: Sword.CASTS[Sword.CAST_RAISE] + CAST_DRAW}
 const HILT := Gear.KT_HILT
 # The loadout's own stance: a half crouch, the right foot leading, the hand on the hilt. Only the pelvis and the feet
 # move from HILT, so that the hand stays on the hilt where the scabbard holds it.
@@ -112,7 +117,8 @@ const GUARD_KEYS := [
 ## The clips: times worked out here, so that the parts can be tuned on their own.
 static func clips() -> Dictionary:
 	return {Gear.KT_IAI: _iai(false), IAI_DRAWN: _iai(true), Gear.KT_KESA: _two_handed(KESA + [KESA_HOLD]),
-		TSUBAME: _two_handed(KESA + RETURN), Gear.KT_GUARD: GUARD_KEYS}
+		TSUBAME: _two_handed(KESA + RETURN), Gear.KT_GUARD: GUARD_KEYS,
+		ROAR: _cast(Sword.CAST_ROAR), RAISE_UP: _cast(Sword.CAST_RAISE)}
 
 
 ## Sheathed: a short charge, the draw-cut, and the whirl home. With the blade out: the whirl home first, the charge, the
@@ -144,6 +150,20 @@ static func _whirl_home(keys: Array, reach: float) -> void:
 	var from := _end(keys)
 	_append(keys, HOME, WHIRL_BODY)
 	keys.append(CROUCH.merged({"t": from + HOME_TIME, "ease": .5, "hilt": true, "saya": true}))
+
+
+static func _cast(clip: String) -> Array:
+	var keys := [{"t": 0., "kamae": true}, {"t": CAST_DRAW, "hilt": true, "saya": true}]
+	# Without the stances at both ends.
+	for raw: Dictionary in Sword.clips(false)[clip].slice(1, -1):
+		var held := raw.duplicate()
+		for part: String in ["shield", "shield_up"]: held.erase(part)
+		keys.append(held.merged({"t": raw.t + CAST_DRAW, "one_hand": true, "free": true}, true))
+	var from := _end(keys)
+	for index: int in [3, 4]: keys.append(FLICK[index].merged({"t": from + FLICK[index].t - FLICK[2].t}, true))
+	keys.append(CROUCH.merged({"t": from + FLICK_TIME - FLICK[2].t, "ease": .5, "hilt": true, "saya": true}))
+	keys.append({"t": _end(keys) + SETTLE, "kamae": true, "ease": .6})
+	return keys
 
 
 static func _two_handed(cut: Array) -> Array:

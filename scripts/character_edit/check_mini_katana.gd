@@ -2,6 +2,7 @@ extends "res://scripts/character_edit/check_mini_stances.gd"
 ## godot --headless --path . --script scripts/character_edit/check_mini_katana.gd
 ## The katana's attacks and guard (mini_katana.gd) from every stance at the slider limits, the half crouches, the whirl
 ## into the scabbard and the hands on the handle; the stances are in check_mini_stances.gd.
+## -- 0 to -- 4 checks the attacks on one of the five bodies only, to run them side by side.
 
 
 func _run() -> void:
@@ -9,7 +10,10 @@ func _run() -> void:
 	root.add_child(editor)
 	editor.set_process(false)
 	rig = editor.combat
-	for limits: Vector3 in [Vector3(.8, 1.5, 1), Vector3(1.5, .8, 2.5), Vector3(1.5, 1.5, .8), Vector3(.8, .8, .8), Vector3.ONE]:
+	var bodies := [Vector3(.8, 1.5, 1), Vector3(1.5, .8, 2.5), Vector3(1.5, 1.5, .8), Vector3(.8, .8, .8), Vector3.ONE]
+	var picked := OS.get_cmdline_user_args()
+	if not picked.is_empty(): bodies = [bodies[int(picked[0])]]
+	for limits: Vector3 in bodies:
 		editor._change("arms", limits.x)
 		editor._change("legs", limits.y)
 		editor._change("build", limits.z)
@@ -18,8 +22,10 @@ func _run() -> void:
 			rig.stance = id
 			_check_wrists("'%s' %s" % [id, limits])
 			for entry: Array in Motion.attacks("katana", true): _check_attack(id, entry, "'%s' %s %s" % [id, entry[0], limits])
+	for key: String in ["arms", "legs", "build"]: editor._change(key, 1.)
 	_check_crouch()
 	_check_iai()
+	_check_casts()
 	if not failed: print("Mini katana: wrists, attacks from every stance at the slider limits, the crouches, the whirl and the draw-cut passed.")
 	quit(1 if failed else 0)
 
@@ -72,6 +78,23 @@ func _check_crouch() -> void:
 		rig.animate(STEP, 0., 0)
 	_check(rig.output.hips.origin.y < -.06 and rig.blade_out, "guard: not a crouch behind the blade")
 	rig.stop()
+
+
+## The skill poses strike nothing, burst while the blade is out and leave the left hand open.
+func _check_casts() -> void:
+	for id: String in ["", "katana_chudan", "katana_shoulder"]:
+		for field: String in ["cast_1_clip", "cast_2_clip"]:
+			rig.stance = id
+			for i in 60: rig.animate(STEP, 0., 0)
+			rig.play(field)
+			var at := "'%s' %s" % [id, field]
+			var burst: float = rig.Katana.CASTS.get(rig.action, INF)
+			_check(rig.gear.is_attack_clip(rig.action) and rig.gear.impact_time(rig.action) < 0., at + ": strikes or is no attack")
+			while rig.player.is_playing() and rig.player.current_animation_position < burst:
+				rig.player.advance(STEP)
+				rig.animate(STEP, 0., 0)
+			_check(rig.player.is_playing() and rig.blade_out and not editor.materials[0].get_shader_parameter("grip_left"), at + ": no burst with the blade out and the left hand open")
+			rig.stop()
 
 
 ## The draw-cut whirls the blade home once: after the cut when it was sheathed, before the charge when it was out.
