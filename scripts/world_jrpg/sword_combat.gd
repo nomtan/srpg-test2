@@ -503,7 +503,7 @@ var skill_clip := ""
 # Second one-handed slash for the other hand; attacks alternate between the two when set.
 var alt_slash_clip := ""
 var _alt_next := false
-# Attacks only some bodies have (the mini's slam_clip): field -> clip.
+# Attacks only some bodies have (the mini's thrust_clip): field -> clip.
 var more_clips: Dictionary = {}
 # Attack clip → contact moment in seconds (an arrow's release for the bow).
 var impacts: Dictionary = {}
@@ -799,6 +799,10 @@ func hit_tilt(clip: String, fallback: float) -> float:
 ## Size of the clip's hit effect (its "hit_scale", 1 by default).
 func hit_scale(clip: String) -> float:
 	return float((impacts.get(clip, {}) as Dictionary).get("hit_scale", 1.0))
+
+## Seconds the clip's blow leaves its target stunned (its "stun"), 0 for most.
+func stun_time(clip: String) -> float:
+	return float((impacts.get(clip, {}) as Dictionary).get("stun", 0.0))
 
 func is_ranged() -> bool:
 	return bow_model != null

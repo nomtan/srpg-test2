@@ -16,6 +16,7 @@ const Waterworks = preload("res://scripts/world_jrpg/open_field_waterworks.gd")
 const WaterTouch = preload("res://scripts/world_jrpg/open_field_water_touch.gd")
 const SPARRING_SCENE = preload("res://scenes/characters/tripo_roster/charcter001.tscn")
 const HitFx = preload("res://scripts/world_jrpg/sword_hit_fx.gd")
+const StunFx = preload("res://scripts/world_jrpg/stun_fx.gd")
 const HpGauge = preload("res://scripts/ui/hp_gauge_3d.gd")
 const DamageNumber = preload("res://scripts/effect/damage_number_3d.gd")
 const SrpgBattle = preload("res://scripts/world_jrpg/srpg_battle.gd")
@@ -2979,6 +2980,7 @@ func _on_player_attack_impact(clip: String) -> void:
 	var stops: bool = player.sword_combat.slows_on_hit(clip)
 	# Each weapon's blows freeze for their own time (heavier ones longer).
 	var hold: float = player.sword_combat.hit_hold(clip, HIT_STOP)
+	var stun: float = player.sword_combat.stun_time(clip)
 	var struck: Array[Node3D] = []
 	for enemy in enemies:
 		if _within_strike(enemy):
@@ -2987,6 +2989,7 @@ func _on_player_attack_impact(clip: String) -> void:
 			# Freeze first, so a finishing blow's fall waits out the hit-stop too.
 			if stops: enemy.hold(hold)
 			enemy.take_hit()
+			enemy.stun(stun)
 			struck.append(enemy)
 	if sparring_partner and _within_strike(sparring_partner): struck.append(sparring_partner)
 	if not struck.is_empty() and stops: _show_hits(struck, clip, hold)
@@ -2998,6 +3001,17 @@ func _on_player_attack_impact(clip: String) -> void:
 	animation_player.play("hit", 0.05)
 	animation_player.seek(0.0, true)
 	if stops: _hold_clip(animation_player, hold)
+	if stun > 0.0: _daze_partner(stun)
+
+## Stars round the sparring partner's head for the stun.
+func _daze_partner(seconds: float) -> void:
+	var stars := sparring_partner.get_node_or_null("StunStars") as StunFx
+	if stars == null:
+		stars = StunFx.new()
+		stars.name = "StunStars"
+		stars.head = func() -> Vector3: return sparring_partner.global_position + Vector3.UP * 2.05
+		sparring_partner.add_child(stars)
+	stars.seconds = maxf(stars.seconds, seconds)
 
 ## Attack spells home in on the nearest target ahead within reach, else land straight ahead.
 func _spell_aim(spell: Dictionary) -> Vector3:

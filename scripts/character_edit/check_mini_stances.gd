@@ -158,6 +158,7 @@ func _check_standard() -> void:
 		for side: String in ["R", "L"]:
 			_check(rig.output["foot_" + side].distance_to(stood["foot_" + side]) < .002, "standard guard: foot slides")
 	rig.stop()
+	_check_thrusts()
 	for entry: Array in Motion.attacks("greatsword", true):
 		rig.play(entry[1])
 		var low := INF
@@ -170,6 +171,38 @@ func _check_standard() -> void:
 		rig.play(entry[1])
 		_settle("standard", entry[0], 200, 0)
 		_check(rig.state == "idle", "standard %s: does not come back" % entry[0])
+
+
+## 三段突き: the levelled tip darts out three times, both hands on the handle, and connects as the last stab lands.
+func _check_thrusts() -> void:
+	rig.play("thrust_clip")
+	var tips := []
+	while rig.player.is_playing():
+		rig.player.advance(STEP / 4.)
+		rig.animate(STEP / 4., 0., 0)
+		var at: float = rig.player.current_animation_position
+		if at < .13 or at > .54 or not rig.player.is_playing(): continue
+		var sword: Transform3D = rig.hands.R.transform
+		tips.append([at, _weapons()[0][1].z])
+		_check(sword.basis.y.normalized().z > .95, "三段突き: the blade is not level at %.2f" % at)
+		var gap: float = rig.hands.L.position.distance_to(sword * Vector3(0, -rig.Gear.GS_HAND_SPACING, 0))
+		_check(gap < .012, "三段突き: left hand off the handle %.3f at %.2f" % [gap, at])
+	var stabs := 0
+	var back: float = tips[0][1]
+	var out := false
+	var last := 0.
+	for tip: Array in tips:
+		if out and tip[1] < back - .2:
+			out = false
+			back = tip[1]
+		elif not out and tip[1] > back + .2:
+			out = true
+			stabs += 1
+			last = tip[0]
+			back = tip[1]
+		back = maxf(back, tip[1]) if out else minf(back, tip[1])
+	_check(stabs == 3, "三段突き: %d stabs" % stabs)
+	_check(absf(rig.gear.impact_time(rig.gear.clip_for("thrust_clip")) - last) < .04, "三段突き: connects away from the last stab at %.2f" % last)
 
 
 ## Armour 0005: the knee plates bend with the legs, none of their vertices with the skirt.

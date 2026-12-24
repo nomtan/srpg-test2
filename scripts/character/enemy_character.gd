@@ -30,6 +30,10 @@ const LIE_STILL := 0.5
 const CRUMBLE := 1.6
 const GONE := 2.0
 const REFORM := 0.8
+const StunFx := preload("res://scripts/world_jrpg/stun_fx.gd")
+## Stunned: the idle slowed to this, the body reeling this far (degrees) round its feet.
+const DAZED_PACE := 0.35
+const REEL := 6.0
 
 @export var enemy_id := "goblin"
 @export var display_name := "ゴブリン"
@@ -65,6 +69,9 @@ var _home: Transform3D
 var _attack_turn := 0
 # Seconds left of a hit-stop freeze (see hold).
 var _hold := 0.0
+# Seconds left of a stun (see stun) and its stars.
+var _stun := 0.0
+var _stars: StunFx
 
 
 func _ready() -> void:
@@ -133,18 +140,19 @@ func hold(seconds: float) -> void:
 	if animation_player: animation_player.speed_scale = 0.0
 
 
-## A player blow: guards now and then, flinches otherwise, and falls on the last hit point.
+## A player blow: guards now and then (not while stunned), flinches otherwise, and falls on the last hit point.
 func take_hit() -> void:
 	if is_dead() or _defeated:
 		return
 	_reacting = true
 	_timer = 0.0
 	_await_clip = false
-	if animation_player and animation_player.current_animation != "guard" and randf() < 0.25:
+	if _stun <= 0.0 and animation_player and animation_player.current_animation != "guard" and randf() < 0.25:
 		play_animation("guard", 0.05)
 		_timer = 0.8
 		return
 	hp -= 1
+	if _stun > 0.0 and _hold <= 0.0 and animation_player: animation_player.speed_scale = 1.0
 	if hp > 0:
 		play_animation("hit", 0.05)
 		_await_clip = true
@@ -152,6 +160,50 @@ func take_hit() -> void:
 	_reacting = false
 	defeated.emit()
 	_defeat()
+
+
+func is_stunned() -> bool:
+	return _stun > 0.0
+
+
+## Dazed for `seconds`, stars round its head: it drops its guard, does nothing and cannot block. Blows still make it flinch;
+## another stun lasts at least as long as what is left of this one.
+func stun(seconds: float) -> void:
+	if not can_take_hit() or seconds <= 0.0:
+		return
+	_stun = maxf(_stun, seconds)
+	_reacting = true
+	_timer = 0.0
+	_await_clip = play_animation("hit", 0.05)
+	if not is_instance_valid(_stars):
+		_stars = StunFx.new()
+		_stars.name = "StunStars"
+		_stars.radius = 0.3 + 0.2 * footprint
+		_stars.head = _over_head
+		add_child(_stars)
+	# The stun waits for the hit-stop, the stars do not.
+	_stars.seconds = _stun + maxf(_hold, 0.0)
+
+
+## Comes round at once.
+func wake() -> void:
+	if _stun <= 0.0:
+		return
+	_end_stun()
+	_step_done()
+
+
+func _end_stun() -> void:
+	_stun = 0.0
+	$Model.rotation = Vector3.ZERO
+	if animation_player: animation_player.speed_scale = 1.0
+	if is_instance_valid(_stars): _stars.stop()
+
+
+func _over_head() -> Vector3:
+	var bone := skeleton.find_bone("Head") if skeleton else -1
+	if bone < 0: return $NameLabel.global_position
+	return skeleton.to_global(skeleton.get_bone_global_pose(bone).origin) + Vector3.UP * (0.35 + 0.15 * footprint)
 
 
 ## Falls at once, whatever its hit points (an SRPG blow worked out elsewhere).
@@ -165,6 +217,7 @@ func fall() -> void:
 
 ## Falls, lies still, crumbles to dust and comes back at its first spot.
 func _defeat() -> void:
+	_end_stun()
 	_defeated = true
 	_timer = 0.0
 	_await_clip = false
@@ -327,6 +380,15 @@ func _process(delta: float) -> void:
 		_hold -= delta
 		if _hold > 0.0: return
 		if animation_player: animation_player.speed_scale = 1.0
+	if _stun > 0.0:
+		_stun -= delta
+		if _stun <= 0.0:
+			_end_stun()
+			_step_done()
+			return
+		var at := _stun * 4.2
+		$Model.rotation = Vector3(sin(at) * 0.6, 0.0, cos(at)) * deg_to_rad(REEL) * smoothstep(0.0, 0.4, _stun)
+		if not _await_clip and animation_player: animation_player.speed_scale = DAZED_PACE
 	if _timer > 0.0:
 		_timer -= delta
 		if _timer <= 0.0:
@@ -342,6 +404,9 @@ func _step_done() -> void:
 	_await_clip = false
 	_timer = 0.0
 	if _defeated:
+		return
+	if _stun > 0.0:
+		play_animation("idle", 0.25)
 		return
 	if _reacting:
 		_reacting = false

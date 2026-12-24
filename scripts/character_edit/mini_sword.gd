@@ -7,11 +7,14 @@ const Gear := preload("res://scripts/world_jrpg/sword_combat.gd")
 const SLASH_ARC := preload("res://assets/fx/sword_slash/sword_slash.tres")
 const DOUBLE := "sword/double_slash"
 const THRUST := "sword/triple_thrust"
+const BASH := "sword/shield_bash"
 # A blow slows the clip only when it connects. The combos connect with their last one.
 const FX := {
 	Gear.SLASH: {"impact": .13, "hit_stop": false, "hit_slow": true},
 	DOUBLE: {"impact": .305, "hit_stop": false, "hit_slow": true, "hit_hold": .14, "hit_tilt": 45., "hit_scale": 1.1},
 	THRUST: {"impact": .385, "hit_stop": false, "hit_slow": true, "hit_hold": .16, "hit_scale": 1.15},
+	# "stun": seconds what it strikes stands dazed (SwordCombat.stun_time).
+	BASH: {"impact": .25, "hit_stop": false, "hit_slow": true, "hit_hold": .2, "hit_tilt": -20., "hit_scale": 1.45, "stun": 3.},
 }
 # From high on the right down to the left hip, the right foot stepping in.
 const CUT := [
@@ -107,6 +110,37 @@ const THRUST_KEYS := [
 		"off":[Vector3(.65,-.6,.3), Vector3(.2,-.1,.95)]},
 	{"t":.82, "ease":.6},
 ]
+# The shield drawn in to the sword's side, the whole body wound up behind it, then swept open across the front: the left
+# foot stamps in, the hips and shoulders unwind, both arms end flung wide. "shield": where its face looks; "shield_up":
+# its top, tipped into the sweep.
+const BASH_KEYS := [
+	{"t":0.},
+	{"t":.09, "ease":.6, "yaw":-40., "pitch":10., "hip_yaw":-18., "look":.95, "hip":Vector3(-.03,-.28,-.1), "stance":.26, "step":Vector3(0,0,-.26), "back":Vector3(0,.05,.16), "turn":{"R":46., "L":0.},
+		"arm":[Vector3(-.85,-.6,-.35), Vector3(-.6,-.1,.3)], "blade":Vector3(-.5,.4,-.4),
+		"off":[Vector3(-.05,-.5,.9), Vector3(-.9,.1,.5)], "shield":Vector3(-.15,.05,1), "shield_up":Vector3(-.3,1,0)},
+	{"t":.17, "ease":.5, "yaw":-54., "pitch":14., "hip_yaw":-26., "roll":-4., "look":.95, "hip":Vector3(-.05,-.35,-.16), "stance":.26, "step":Vector3(0,0,-.26), "back":Vector3(0,.09,.12), "turn":{"R":46., "L":0.},
+		"arm":[Vector3(-.8,-.55,-.55), Vector3(-.65,.0,-.2)], "blade":Vector3(-.45,.45,-.8),
+		"off":[Vector3(-.5,-.48,.75), Vector3(-1,.06,.2)], "shield":Vector3(-.4,.05,1), "shield_up":Vector3(-.4,1,0)},
+	{"t":.215, "yaw":-26., "pitch":9., "hip_yaw":-6., "look":.95, "hip":Vector3(-.01,-.28,.12), "stance":.2, "step":Vector3(0,0,-.26), "back":Vector3(0,.12,.42), "turn":{"R":44., "L":4.},
+		"arm":[Vector3(-.85,-.5,-.4), Vector3(-.7,.0,-.1)], "blade":Vector3(-.6,.35,-.7),
+		"off":[Vector3(.05,-.25,1), Vector3(-.45,.12,.9)], "shield":Vector3(.0,.04,1), "shield_up":Vector3(-.1,1,.1)},
+	{"t":.25, "yaw":8., "pitch":8., "hip_yaw":10., "look":.95, "hip":Vector3(.02,-.29,.3), "stance":.2, "step":Vector3(0,0,-.28), "back":Vector3(0,0,.74), "turn":{"R":40., "L":10.},
+		"arm":[Vector3(-.95,-.35,-.3), Vector3(-.85,.05,-.15)], "blade":Vector3(-.8,.3,-.5),
+		"off":[Vector3(.3,-.05,1), Vector3(.35,.15,.95)], "shield":Vector3(.5,.04,.9), "shield_up":Vector3(.22,1,.1)},
+	{"t":.285, "yaw":32., "pitch":5., "hip_yaw":18., "look":.95, "hip":Vector3(.03,-.31,.36), "stance":.2, "step":Vector3(0,0,-.28), "back":Vector3(0,0,.78), "turn":{"R":38., "L":14.},
+		"arm":[Vector3(-1,-.22,-.15), Vector3(-.95,.1,-.1)], "blade":Vector3(-.9,.32,-.25),
+		"off":[Vector3(.75,.05,.7), Vector3(.8,.2,.6)], "shield":Vector3(.95,.04,.4), "shield_up":Vector3(.38,1,0)},
+	{"t":.34, "ease":.5, "yaw":44., "pitch":3., "hip_yaw":22., "roll":3., "look":.95, "hip":Vector3(.04,-.33,.38), "stance":.2, "step":Vector3(0,0,-.28), "back":Vector3(0,0,.78), "turn":{"R":38., "L":14.},
+		"arm":[Vector3(-1,-.15,-.05), Vector3(-.95,.15,.05)], "blade":Vector3(-.9,.38,-.05),
+		"off":[Vector3(.95,.08,.35), Vector3(.95,.24,.2)], "shield":Vector3(1,.02,-.1), "shield_up":Vector3(.42,1,0)},
+	{"t":.48, "ease":.4, "yaw":48., "pitch":2., "hip_yaw":23., "roll":4., "look":.95, "hip":Vector3(.04,-.35,.38), "stance":.2, "step":Vector3(0,0,-.28), "back":Vector3(0,0,.78), "turn":{"R":38., "L":14.},
+		"arm":[Vector3(-1,-.18,0), Vector3(-.95,.12,.1)], "blade":Vector3(-.88,.4,.05),
+		"off":[Vector3(.97,.05,.25), Vector3(.97,.22,.1)], "shield":Vector3(1,.02,-.18), "shield_up":Vector3(.42,1,0)},
+	{"t":.62, "ease":-1.5, "yaw":8., "pitch":6., "hip_yaw":0., "look":.9, "hip":Vector3(.01,-.22,.12), "stance":.27, "step":Vector3(0,0,-.25), "back":Vector3(0,.05,.42), "turn":{"R":44., "L":12.},
+		"arm":[Vector3(-.75,-.7,.0), Vector3(-.5,-.1,.8)], "blade":Vector3(-.3,.4,.9),
+		"off":[Vector3(.65,-.4,.65), Vector3(.35,.0,.9)], "shield":Vector3(.7,0,.8)},
+	{"t":.76, "ease":.6},
+]
 # SwordCombat's GUARD_KEYS on the crouch and the feet of the stance (Stances.STANDARD).
 const GUARD_KEYS := [
 	{"t":0.},
@@ -123,11 +157,17 @@ const STREAKS := [
 	[.35, Vector3(-.01,.55,.50), Vector3(-1,0,0), 1.45, .14],
 ]
 const STREAK_TIME := .05
+# The bash's wake along the shield's upper and lower edge: start, seconds to the full swing, center, rotation (degrees),
+# radius, width, sweep (degrees).
+const BASH_ARCS := [
+	[.195, .085, Vector3(0,.80,.1), Vector3(-4,212,-13), .86, .46, 165.],
+	[.205, .085, Vector3(0,.54,.1), Vector3(3,212,9), .72, .34, 160.],
+]
 
 
 static func clips(shield: bool) -> Dictionary:
 	var out := {Gear.SLASH: CUT + CUT_END, DOUBLE: CUT + BACKHAND, THRUST: THRUST_KEYS}
-	if shield: out[Gear.GUARD] = GUARD_KEYS
+	if shield: out.merge({BASH: BASH_KEYS, Gear.GUARD: GUARD_KEYS})
 	return out
 
 
@@ -148,7 +188,18 @@ static func slashes() -> Dictionary:
 		stab.rotation_degrees = streak[2]
 		stab.mesh = _streak(streak[3], streak[4])
 		stabs.append(stab)
-	return {Gear.SLASH: [SLASH_ARC], DOUBLE: [SLASH_ARC, back], THRUST: stabs}
+	var sweeps := []
+	for arc: Array in BASH_ARCS:
+		var sweep: SwordSlashProfile = SLASH_ARC.duplicate()
+		sweep.start_time = arc[0]
+		sweep.swing_time = arc[1]
+		sweep.offset = arc[2]
+		sweep.rotation_degrees = arc[3]
+		sweep.radius = arc[4]
+		sweep.width = arc[5]
+		sweep.sweep_degrees = arc[6]
+		sweeps.append(sweep)
+	return {Gear.SLASH: [SLASH_ARC], DOUBLE: [SLASH_ARC, back], THRUST: stabs, BASH: sweeps}
 
 
 ## A straight streak along +Z, seen from every side: the slash's band laid out flat, its white rim down the middle.

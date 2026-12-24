@@ -10,9 +10,9 @@ extends Node3D
 
 const Gear := preload("res://scripts/world_jrpg/sword_combat.gd")
 const Heavy := preload("res://scripts/character_edit/mini_greatsword.gd")
-var heavy_fx: Heavy
 const Sword := preload("res://scripts/character_edit/mini_sword.gd")
 const Daggers := preload("res://scripts/character_edit/mini_daggers.gd")
+const Katana := preload("res://scripts/character_edit/mini_katana.gd")
 const Gait := preload("res://scripts/world_jrpg/sword_gait.gd")
 const Cycle := preload("res://scripts/world_jrpg/gait_cycle.gd")
 const SlashPlayer := preload("res://scripts/world_jrpg/sword_slash_player.gd")
@@ -85,17 +85,20 @@ const DRAW_LEAVE := .22
 # How far the shoulder of an arm drawn straight across the chest comes forward, in arm lengths (MiniCombat._clear_chest).
 const CHEST_CLEARANCE := Vector3(0, 0, .24)
 # Pose values only the weapon stances have, and what the other poses mean without them.
-const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0., "round": 0.}
+const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0., "round": 0., "whirl": 0.}
+# The most a wrist bends to the katana's handle; past it the handle lies aslant in the fist.
+const HANDLE_BEND := deg_to_rad(50.)
 const DIRECTIONS := ["bend_R", "bend_L", "upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
 # ATTACKS field -> clip, per loadout.
 const CLIPS := {
 	"sword_only": {"slash_clip": Gear.SLASH, "overhead_clip": Sword.DOUBLE, "skill_clip": Sword.THRUST},
-	"sword_shield": {"slash_clip": Gear.SLASH, "overhead_clip": Sword.DOUBLE, "skill_clip": Sword.THRUST, "guard_clip": Gear.GUARD},
+	"sword_shield": {"slash_clip": Gear.SLASH, "overhead_clip": Sword.DOUBLE, "skill_clip": Sword.THRUST, "bash_clip": Sword.BASH,
+		"guard_clip": Gear.GUARD},
 	"greatsword": {"slash_clip": Gear.GS_SWEEP, "overhead_clip": Gear.GS_SMASH, "guard_clip": Gear.GS_GUARD,
-		"slam_clip": Heavy.SLAM, "skill_clip": Heavy.SPIN},
+		"thrust_clip": Heavy.THRUST, "skill_clip": Heavy.SPIN},
 	"dual_daggers": {"slash_clip": Gear.DG_SLASH, "alt_slash_clip": Gear.DG_SLASH_L, "overhead_clip": Daggers.THRUST,
 		"skill_clip": Daggers.SPIN, "guard_clip": Gear.DG_GUARD},
-	"katana": {"slash_clip": Gear.KT_IAI, "overhead_clip": Gear.KT_KESA, "guard_clip": Gear.KT_GUARD},
+	"katana": {"slash_clip": Gear.KT_IAI, "overhead_clip": Gear.KT_KESA, "skill_clip": Katana.TSUBAME, "guard_clip": Gear.KT_GUARD},
 	"bow": {"slash_clip": Gear.BW_SHOT, "overhead_clip": Gear.BW_ARC, "guard_clip": Gear.BW_GUARD},
 	"staff": {"slash_clip": Gear.ST_CAST, "overhead_clip": Gear.ST_RIPPLE},
 }
@@ -141,6 +144,8 @@ var blend_time := 0.
 # The daggers' wrists as last posed, and where the state began.
 var wrists := {"R": Quaternion.IDENTITY, "L": Quaternion.IDENTITY}
 var wrist_from := {"R": Quaternion.IDENTITY, "L": Quaternion.IDENTITY}
+# How far the forearms were last turned to the katana's handle, kept while a forearm lies along it.
+var handle_rolls := {"R": 0., "L": 0.}
 var blend_length := 0.
 var clip_poses: Array = []
 var clips_drawn := false # the katana's attack starts and ends in a stance, the blade never sheathed
@@ -198,7 +203,6 @@ func equip(id: String) -> void:
 	for node in fx_nodes:
 		if is_instance_valid(node): node.free()
 	fx_nodes.clear()
-	heavy_fx = null
 	drawn.clear()
 	sheath = null
 	sheathed = null
@@ -233,7 +237,8 @@ func equip(id: String) -> void:
 			var sword := _mount("R", Gear.GREATSWORD, Gear.GS_GRIP, Gear.GS_SCALE, Basis(Vector3.RIGHT, PI))
 			if id == "greatsword":
 				if not field_toon: _prepare_burial(sword)
-				_greatsword_clips()
+				keys = Heavy.CLIPS
+				_slashes(Heavy.slashes(), Heavy.FX)
 		"stowed_katana":
 			var blade := Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, PI / 2)
 			_mount("R", Gear.KATANA_SHEATHED, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade)
@@ -255,8 +260,8 @@ func equip(id: String) -> void:
 			fx_nodes.append(sheath)
 			sheathed = _part(sheath, Gear.KATANA_SHEATHED, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade)
 			drawn.append(_part(sheath, Gear.KATANA_SCABBARD, Gear.KT_GRIP - Gear.KT_SHEATH_DROP, Gear.KT_SCALE, blade))
-			keys = Gear.KT_CLIPS
-			_slashes(Gear.KT_SLASH_FX, Gear.KT_FX)
+			keys = Katana.clips()
+			_slashes(Katana.slashes(), Katana.impacts())
 		"stowed_bow":
 			_mount("R", Gear.BOW, Gear.BOW_GRIP, Gear.BOW_SCALE, Basis(Vector3.UP, PI))
 		"bow":
@@ -313,7 +318,10 @@ func _describe() -> void:
 	var clips: Dictionary = CLIPS.get(kind, {})
 	for field: String in ["slash_clip", "alt_slash_clip", "overhead_clip", "skill_clip", "guard_clip"]:
 		gear.set(field, clips.get(field, ""))
-	gear.more_clips = {"slam_clip": clips.slam_clip} if clips.has("slam_clip") else {}
+	gear.more_clips = {}
+	for field: String in ["thrust_clip", "bash_clip"]:
+		if clips.has(field): gear.more_clips[field] = clips[field]
+	if kind == "katana": gear.more_clips = {"iai_drawn_clip": Katana.IAI_DRAWN}
 
 
 ## Attack (or guard) by its CharacterMotion.ATTACKS field; plays it again from the start when it is already playing.
@@ -324,8 +332,9 @@ func play(field: String) -> void:
 func play_clip(clip: String) -> void:
 	if clip.is_empty() or not player.has_animation(clip): return
 	guard_hold = 0.
+	clips_drawn = kind == "katana" and blade_out and pace == 0 and not _stance().is_empty()
+	if clips_drawn and clip == Gear.KT_IAI: clip = Katana.IAI_DRAWN
 	action = clip
-	clips_drawn = false
 	if kind == "staff":
 		staff_attack = [Gear.ST_CAST, Gear.ST_RIPPLE].find(clip)
 		staff_from_idle = pace == 0
@@ -333,8 +342,8 @@ func play_clip(clip: String) -> void:
 	else:
 		var list: Array = keys[clip]
 		clip_poses = list.map(_key_pose)
-		two_hand_keys = list.map(Gear.gs_key)
-		if kind == "katana" and blade_out and pace == 0 and not _stance().is_empty(): _start_drawn(clip)
+		two_hand_keys = list.map(Katana.key if kind == "katana" else Gear.gs_key)
+		if clips_drawn: _start_drawn(clip)
 	player.speed_scale = 1.
 	player.play(clip)
 	player.seek(0, true)
@@ -391,7 +400,9 @@ func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
 			state_time = 0.
 			var stands := wanted == "idle" and not _stance().is_empty()
 			via_hilt = wanted == "walk" and blade_out or stands and not blade_out and last_state == "walk"
-			if via_hilt or wanted == "attack" and blade_out: blend_length = DRAW_REACH
+			if via_hilt or wanted == "attack" and blade_out and not clips_drawn: blend_length = DRAW_REACH
+			# A whirl cut short unwinds the short way.
+			if blend_from.has("whirl"): blend_from.whirl = wrapf(blend_from.whirl, -PI, PI)
 		state = wanted
 		last_state = wanted
 		_uniform("grip_left", _left_fist())
@@ -410,8 +421,6 @@ func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
 		pose = _mix(blend_from, pose, weight)
 	output = pose
 	_apply(pose)
-	if heavy_fx != null:
-		heavy_fx.draw_attack(action, player.current_animation_position if player.is_playing() else 0., hands.R.transform)
 	if light != null: _staff_light()
 
 
@@ -454,13 +463,6 @@ func _prepare_burial(sword: Node3D) -> void:
 	buried.shader = BURIED
 	buried.set_shader_parameter("albedo", source.albedo_texture)
 	buried.set_shader_parameter("roughness", source.roughness)
-
-
-func _greatsword_clips() -> void:
-	keys = Heavy.CLIPS
-	heavy_fx = Heavy.new()
-	_fx(heavy_fx)
-	_slashes(Heavy.slashes(), Heavy.FX)
 
 
 func _slashes(profiles: Dictionary, impacts: Dictionary) -> void:
@@ -612,6 +614,9 @@ func _key_pose(key: Dictionary) -> Dictionary:
 		var spec := _stance()
 		return _weapon_stance(Stances.STANDARD[kind] if spec.get("planted", false) else spec)
 	if key.get("ready", false) and kind == "bow": key = Gear.BW_READY.merged(key)
+	elif kind == "katana":
+		if key.get("rest", false) and not _stance().is_empty(): return _weapon_stance(_stance())
+		key = Katana.key(key)
 	else: key = Gear.gs_key(key)
 	if not (key.has("blade") or key.has("blade_l") or key.has("bow")):
 		var rest := _rest()
@@ -625,7 +630,10 @@ func _key_pose(key: Dictionary) -> Dictionary:
 		var offset: Vector3 = key.grip
 		var blade := (key.blade as Vector3).normalized()
 		var point := _shoulders(pose) + offset * _arm_length()
-		if kind == "greatsword" and not key.get("one_hand", false): _clear_chest(pose, point)
+		if kind == "katana" and key.get("hilt", false):
+			# One slant for every pose on the hilt: the one that keeps the scabbard off the ground in the lowest of them.
+			blade = _above_ground(point + Vector3.UP * (Katana.LOWEST - (key.hip as Vector3).y) * _leg_length(), blade)
+		if kind in ["greatsword", "katana"] and not key.get("one_hand", false): _clear_chest(pose, point)
 		_hold(pose, "R", point, blade, key.get("elbow", Vector3.ZERO), key.get("edge", Vector3.ZERO))
 		if key.has("grip_l"):
 			_hold(pose, "L", _shoulders(pose) + key.grip_l * _arm_length(), key.blade_l, key.get("elbow_l", Vector3.ZERO), key.get("edge_l", Vector3.ZERO))
@@ -648,7 +656,7 @@ func _key_pose(key: Dictionary) -> Dictionary:
 		if key.has("blade_l"): pose.grip_L = _grip(pose.fore_L, key.blade_l)
 		if key.has("shield"):
 			var face := (key.shield as Vector3).normalized()
-			var up := Vector3.UP.slide(face).normalized()
+			var up := (key.get("shield_up", Vector3.UP) as Vector3).slide(face).normalized()
 			pose.grip_L = Basis(up.cross(face), up, face)
 	if kind == "sword_shield" and not key.has("shield"): _carry_shield(pose)
 	if key.has("spin"): _spin(pose, key.spin)
@@ -859,6 +867,7 @@ func _clip_pose(time: float) -> Dictionary:
 			break
 	if kind in ["greatsword", "katana"]:
 		var two := _key_weight(time, func(key: Dictionary) -> float: return 0. if key.get("one_hand", false) else 1.)
+		if kind == "katana": _keep_reach(pose, two, 1. - _key_weight(time, Katana.pull))
 		_hand_on_handle(pose, two)
 	if two_hand_keys[0].has("revolution"):
 		# Turn after IK so the elbow poles rotate with the torso.
@@ -867,8 +876,9 @@ func _clip_pose(time: float) -> Dictionary:
 			pose["turn_" + side] = wrapf(pose["turn_" + side], -PI, PI)
 	if kind == "sword_shield": _lean_shield(pose)
 	if kind == "katana":
-		var pull := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("hilt", false) else 0.)
+		var pull := _key_weight(time, Katana.pull)
 		var saya := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("saya", false) else 0.)
+		pose.whirl = Katana.whirl(list, time)
 		_katana(pose, pull, saya, action, time)
 	return pose
 
@@ -906,6 +916,30 @@ func _hand_on_handle(pose: Dictionary, weight: float) -> void:
 	_blend_arm(pose, held, "L", weight)
 
 
+## A katana's cut on any body: the tip kept out of the ground (by weight clear) and the handle where the left hand
+## reaches it too (by weight two).
+func _keep_reach(pose: Dictionary, two: float, clear: float) -> void:
+	var palm: Vector3 = _arm_joints(pose, "R")[2]
+	pose.grip_R = (pose.grip_R as Basis).slerp(_raised(pose.grip_R, palm), clear)
+	if two <= 0.: return
+	var low: Vector3 = (pose.grip_R as Basis).y * Gear.GS_HAND_SPACING
+	var length := _arm_length() * .985
+	var point := palm
+	for i in 24:
+		var over := (point - low - _shoulder(pose, "L")).limit_length(length) + _shoulder(pose, "L") - point + low
+		point += over
+		point = _shoulder(pose, "R") + (point - _shoulder(pose, "R")).limit_length(length)
+		if over.length() < .0002: break
+	if point.distance_to(palm) < .0005: return
+	_reach(pose, "R", palm.lerp(point, two), pose.upper_R)
+
+
+## A blade's frame at palm, tipped up just enough to clear the ground.
+func _raised(hold: Basis, palm: Vector3) -> Basis:
+	var up := _above_ground(palm, hold.y)
+	return hold if up.is_equal_approx(hold.y) else Basis(Quaternion(hold.y, up)) * hold
+
+
 func _blend_arm(pose: Dictionary, target: Dictionary, side: String, weight: float) -> void:
 	for part: String in ["upper_", "fore_"]:
 		pose[part + side] = (pose[part + side] as Vector3).slerp(target[part + side], weight)
@@ -913,17 +947,16 @@ func _blend_arm(pose: Dictionary, target: Dictionary, side: String, weight: floa
 
 
 ## Katana: the scabbard on the pelvis, pulled in to the hilt by pull, the left hand on its mouth by saya, the drawn
-## blade shown only between the clip's hilt keys (SwordCombat.KT_DRAWN).
+## blade shown only between the clip's hilt keys (mini_katana.gd, drawn).
 func _katana(pose: Dictionary, pull: float, saya: float, clip: String, time: float) -> void:
 	if sheath == null: return
 	sheath_pull = lerpf(sheath_was_pulled, pull, smoothstep(0., 1., blend_time / blend_length)) if blend_time < blend_length else pull
 	if sheath_drawn == Transform3D.IDENTITY or sheath_rest == Transform3D.IDENTITY: _katana_frames()
 	sheath.transform = (pose.hips as Transform3D) * sheath_rest.interpolate_with(sheath_drawn, sheath_pull)
-	var window: Vector2 = Gear.KT_DRAWN.get(clip, Vector2(INF, INF))
-	var out := time >= window.x and time < window.y
+	var out := Katana.drawn(keys.get(clip, [])).any(func(span: Vector2) -> bool: return time >= span.x and time < span.y)
 	if state == "idle" and not _stance().is_empty(): out = not via_hilt or state_time >= DRAW_REACH
 	elif state == "walk": out = via_hilt and state_time < DRAW_REACH
-	elif clips_drawn: out = true
+	elif state == "attack" and clips_drawn and clip != Katana.IAI_DRAWN: out = true
 	# The hand brings the blade to the scabbard first.
 	elif blade_was_out and blend_time < blend_length: out = true
 	blade_out = out
@@ -936,12 +969,11 @@ func _katana(pose: Dictionary, pull: float, saya: float, clip: String, time: flo
 		_blend_arm(pose, held, "L", saya)
 
 
-## The kesa cut and the guard from a stance with the blade out: the stance in place of the draw and the sheathing. The
-## draw-cut sheathes first, as it must.
+## The two-handed cuts and the guard from a stance with the blade out: the stance in place of the draw and the sheathing.
+## The draw-cut has a clip of its own for it.
 func _start_drawn(clip: String) -> void:
-	if clip == Gear.KT_IAI: return
-	clips_drawn = true
-	var window: Vector2 = Gear.KT_DRAWN[clip]
+	if clip == Katana.IAI_DRAWN: return
+	var window: Vector2 = Katana.drawn(keys[clip])[0]
 	var rest := _weapon_stance(_stance())
 	var last := -1
 	for index in two_hand_keys.size():
@@ -952,7 +984,7 @@ func _start_drawn(clip: String) -> void:
 			var way: float = inverse_lerp(two_hand_keys[last].t, two_hand_keys[-1].t, key.t)
 			clip_poses[index] = _mix(clip_poses[last], rest, smoothstep(0., 1., way))
 		else: continue
-		for flag: String in ["one_hand", "saya", "hilt"]: key.erase(flag)
+		for flag: String in ["one_hand", "saya", "hilt", "pull"]: key.erase(flag)
 		two_hand_keys[index] = key
 
 
@@ -963,13 +995,13 @@ func _by_hilt(pose: Dictionary) -> void:
 	if weight <= 0. or sheath == null: return
 	if state == "idle":
 		# A stance turned away from the hilt faces it to reach it.
-		var hilt := _key_pose(Gear.KT_HILT)
+		var hilt := _key_pose(Katana.HILT)
 		pose.chest = (pose.chest as Transform3D).interpolate_with(pose.hips * (hilt.hips as Transform3D).affine_inverse() * hilt.chest, weight)
 		for shrug: String in ["shrug_R", "shrug_L"]:
 			if pose.has(shrug): pose[shrug] *= 1. - weight
 	var along := sheath.transform.basis.y.normalized()
 	var held := pose.duplicate()
-	_hold(held, "R", sheath.transform.origin, along, Gear.KT_HILT.elbow)
+	_hold(held, "R", sheath.transform.origin, along, Katana.HILT.elbow)
 	_hold(held, "L", sheath.transform.origin + along * Gear.KT_SAYA_HOLD, along)
 	_blend_arm(pose, held, "R", weight)
 	if state == "idle": _blend_arm(pose, held, "L", weight)
@@ -993,7 +1025,7 @@ func _two_hands(pose: Dictionary, right: Dictionary, left: Dictionary, point: Ve
 ## SwordCombat._attach_katana's scabbard placements on the pelvis: where KT_HILT holds the drawn blade, and worn at the
 ## left hip, level and hilt forward.
 func _katana_frames() -> void:
-	var hilt := _key_pose(Gear.KT_HILT)
+	var hilt := _key_pose(Katana.HILT)
 	var hips: Transform3D = hilt.hips
 	var hand := Transform3D(hilt.grip_R, _arm_joints(hilt, "R")[2])
 	sheath_drawn = hips.affine_inverse() * hand
@@ -1382,7 +1414,7 @@ func _apply(pose: Dictionary) -> void:
 		var joints := _arm_joints(pose, side)
 		var upper := Basis(Quaternion(axis, pose["upper_" + side]))
 		var fore := Basis(Quaternion(upper * axis, pose["fore_" + side])) * upper
-		var roll: float = pose.get("roll_" + side, 0.)
+		var roll: float = _handle_roll(side, fore, pose) if kind == "katana" else pose.get("roll_" + side, 0.)
 		if roll != 0.:
 			# Turn the palm about the arm, part of the way from the shoulder so that the elbow does not pinch.
 			upper = Basis(pose["upper_" + side] as Vector3, roll * .5) * upper
@@ -1398,7 +1430,10 @@ func _apply(pose: Dictionary) -> void:
 		if joint.w < 0.: joint = -joint
 		values["rig_joint" + suffix] = Vector4(joint.x, joint.y, joint.z, joint.w)
 		values["rig_fore" + suffix] = fore
-		if kind == "dual_daggers":
+		if kind == "katana":
+			var bend := _handle_bend(fore, (pose["grip_" + side] as Basis).y)
+			values["sword_wrist" if side == "R" else "left_wrist"] = Vector4(bend.x, bend.y, bend.z, bend.w)
+		elif kind == "dual_daggers":
 			# Align the finger curl with the handle, choosing the nearer of its two directions.
 			var rotation := Quaternion.IDENTITY
 			if state == "idle":
@@ -1429,11 +1464,12 @@ func _apply(pose: Dictionary) -> void:
 			if twist.w < 0:
 				twist = -twist
 			values["sword_wrist"] = Vector4(twist.x, twist.y, twist.z, twist.w)
-		elif side == "L" and kind in ["bow", "katana"] and chosen and state == "idle":
+		elif side == "L" and kind == "bow" and chosen and state == "idle":
 			var turn := _wrist_turn(fore, pose.grip_L, axis)
 			values["left_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
 		var size: float = pose.get("size_" + side, 1.)
 		var hold: Basis = pose["grip_" + side]
+		if side == "R" and pose.has("whirl"): hold = _raised(Basis(Katana.WHIRL_AXIS.normalized(), pose.whirl) * hold, joints[2]) if pose.whirl != 0. else hold
 		var slide: float = pose.get("slide_R", 0.) if side == "R" and kind == "greatsword" else 0.
 		(hands[side] as Node3D).transform = Transform3D(hold.scaled(Vector3.ONE * size), joints[2] - hold.x * pose.get("seat_" + side, 0.) + hold.y * slide)
 		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
@@ -1502,6 +1538,24 @@ func _wrist_turn(fore: Basis, grip: Basis, axis: Vector3, forehand := false) -> 
 	var rest := Basis(axis, along, axis.cross(along))
 	var turn := (fore.transposed() * grip * rest.transposed()).get_rotation_quaternion()
 	return -turn if turn.w < 0. else turn
+
+
+## A fist on the katana's handle: the whole forearm turned until its thumb side looks along the handle, and what is left
+## to the wrist (_handle_bend) only bends it. How the cutting edge looks is the blade's own, never wrung into the arm.
+func _handle_roll(side: String, fore: Basis, pose: Dictionary) -> float:
+	var along: Vector3 = pose["fore_" + side]
+	var handle := (pose["grip_" + side] as Basis).y.slide(along)
+	if handle.length() < .05: return handle_rolls[side]
+	var roll := (fore * Vector3.BACK).signed_angle_to(handle, along)
+	handle_rolls[side] = roll
+	return roll
+
+
+func _handle_bend(fore: Basis, handle: Vector3) -> Quaternion:
+	var local := (fore.transposed() * handle).normalized()
+	var angle := Vector3.BACK.angle_to(local)
+	if angle < .001: return Quaternion.IDENTITY
+	return Quaternion(Vector3.BACK.cross(local).normalized(), minf(angle, HANDLE_BEND))
 
 
 ## The rotation taking a leg segment from its rest direction to dir, its front kept toward front.

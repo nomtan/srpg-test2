@@ -109,8 +109,8 @@ const STANCES := {
 		"body": {"hip": Vector3(0, -.01, 0), "stance": .06, "nod": 2.},
 		"turn": {"R": 14., "L": 14.},
 		"hands": {
-			"R": {"at": Vector3(-.34, -.88, .12), "elbow": Vector3(-1, 0, -.5), "blade": Vector3(-.12, -.10, 1)},
-			"L": {"at": Vector3(.34, -.88, .12), "elbow": Vector3(1, 0, -.5), "blade": Vector3(.12, -.10, 1)},
+			"R": {"at": Vector3(-.34, -.88, .12), "elbow": Vector3(-1, 0, -.5), "blade": Vector3(-.85, -.18, .50)},
+			"L": {"at": Vector3(.34, -.88, .12), "elbow": Vector3(1, 0, -.5), "blade": Vector3(.85, -.18, .50)},
 		},
 	},
 	"daggers_shoulder": {
@@ -120,8 +120,8 @@ const STANCES := {
 		"body": {"hip": Vector3(.03, -.02, 0), "stance": .12, "nod": -2.},
 		"turn": {"R": 20., "L": 18.},
 		"hands": {
-			"R": {"at": Vector3(-.36, .02, .48), "elbow": Vector3(-.6, -1, .1), "blade": Vector3(.06, .36, -.93)},
-			"L": {"at": Vector3(.36, .02, .48), "elbow": Vector3(.6, -1, .1), "blade": Vector3(-.06, .36, -.93)},
+			"R": {"at": Vector3(-.36, .02, .48), "elbow": Vector3(-.6, -1, .1), "blade": Vector3(.52, .40, -.78)},
+			"L": {"at": Vector3(.36, .02, .48), "elbow": Vector3(.6, -1, .1), "blade": Vector3(-.52, .27, -.78)},
 		},
 	},
 	"staff_planted": {

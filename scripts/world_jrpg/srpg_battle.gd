@@ -132,6 +132,7 @@ func begin(field: Node3D) -> void:
 	for enemy: Node3D in world.enemies:
 		_add_unit(enemy, enemy, enemy.display_name, ENEMY_STATS.get(enemy.enemy_id, ENEMY_STATS.goblin), true, enemy.footprint)
 		enemy.revives = false
+		enemy.wake()
 	# The explorer may stand anywhere: it takes the nearest free cell, at its middle.
 	hero.corner = _free_cell_near(world.world_position_to_tactical_cell(player.position), hero)
 	_place(hero)

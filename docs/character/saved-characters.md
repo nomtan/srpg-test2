@@ -37,7 +37,8 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | --- | --- |
 | 攻撃の一覧と名前 | `scripts/character_edit/character_motion.gd`（`ATTACKS`、ミニ専用は `MINI_ATTACKS`） |
 | 通常頭身の戦闘モーション・エフェクト・命中時刻 | `scripts/world_jrpg/sword_combat.gd` |
-| ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、両手剣の攻撃・防御と斬撃の弧は `mini_greatsword.gd`、片手剣（盾あり・なし）の攻撃・防御とエフェクトは `mini_sword.gd`、短剣（二刀）の四段突き・回転斬り・防御とエフェクトは `mini_daggers.gd` |
+| ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、両手剣の攻撃・防御とエフェクトは `mini_greatsword.gd`、片手剣（盾あり・なし）の攻撃・防御とエフェクトは `mini_sword.gd`、短剣（二刀）の四段突き・回転斬り・防御とエフェクトは `mini_daggers.gd`、刀の「標準」・攻撃・防御とエフェクトは `mini_katana.gd` |
+| 攻撃によるスタン（片手剣+盾の「シールドバッシュ」） | 秒数は `mini_sword.gd` の `FX` の `stun`、敵の状態は `scripts/character/enemy_character.gd` の `stun`、頭上の星は `scripts/world_jrpg/stun_fx.gd` |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
 | ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣の「標準」は `STANDARD`） |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
