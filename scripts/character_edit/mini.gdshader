@@ -5,6 +5,7 @@ uniform bool field_toon = false;
 global uniform vec3 night_tint;
 uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
+uniform sampler2D drawn_eyes : filter_linear_mipmap, repeat_disable; // outlines of shapes 8 and up, from tools/bake_mini_drawn_eyes.py
 uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak, one-piece suit
 uniform vec3 cloak_color;
 uniform vec3 armor_base = vec3(.972549,.913725,.862745);
@@ -752,8 +753,24 @@ vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
 	return mix(sclera,mix(fill,glint,shine),iris_mask);
 }
 
+// Shapes 8 and up are drawn: their outlines come from drawn_eyes. These curves (a+b*u+c*u*u, printed by its baker) only
+// tell expressions and lashes where the lids are.
+const int DRAWN = 8;
+const vec3 DRAWN_TOP[8] = {vec3(.24,.24,-.24),vec3(.21,.20,-.19),vec3(.54,.04,-.59),vec3(.18,.13,-.20),
+	vec3(.20,0.,-.01),vec3(.28,-.03,-.05),vec3(.12,-.10,-.11),vec3(.23,.14,-.17)};
+const vec3 DRAWN_BOTTOM[8] = {vec3(-.68,.29,.56),vec3(-.69,.32,.58),vec3(-.84,.28,.59),vec3(-.59,.28,.48),
+	vec3(-.74,.10,.51),vec3(-.65,.16,.42),vec3(-.57,.05,.36),vec3(-.55,.21,.51)};
+// Middle and radius of the iris.
+const vec3 DRAWN_IRIS[8] = {vec3(-.27,.02,.43),vec3(-.33,.02,.45),vec3(-.28,-.16,.32),vec3(-.26,-.07,.50),
+	vec3(-.22,.14,.52),vec3(-.21,.03,.54),vec3(-.18,.07,.49),vec3(-.28,.18,.47)};
+
+float drawn_curve(vec3 curve, float u) {
+	return curve.x+u*(curve.y+u*curve.z);
+}
+
 // Local x runs from the nose (-1) to the temple (+1). Heights are in half-widths.
 float lid_height(float u) {
+	if (shape>=DRAWN) return drawn_curve(DRAWN_TOP[shape-DRAWN],u);
 	if (shape==1) return .68-.44*u*u;
 	if (shape==2) return .39+.31*u-.17*u*u;
 	if (shape==3) return .60+.20*u-.27*u*u;
@@ -763,6 +780,7 @@ float lid_height(float u) {
 }
 
 float lid_bottom(float u) {
+	if (shape>=DRAWN) return drawn_curve(DRAWN_BOTTOM[shape-DRAWN],u);
 	return (shape==7 ? -.48 : (shape==1 || shape==3 ? -.79 : -.58))+.25*u*u+1.65*pow(abs(u),6.);
 }
 
@@ -811,6 +829,45 @@ vec3 standard_iris(vec2 p, float white, float aa) {
 	return painted_iris(px,iris_edge(px),white,aa*152./size);
 }
 
+// The plain, pupil-less iris of the eerie eye, which the drawn eyes share. p is in iris radii, y up.
+vec3 eerie_iris(vec2 p) {
+	vec3 fill = eye*mix(.38,1.48,smoothstep(-.55,.82,-p.y));
+	return mix(fill,eye*.32,smoothstep(.86,.97,length(p)));
+}
+
+vec3 drawn_eye(vec2 q, float opening, float shut, float gaze) {
+	vec2 pos = (q-vec2(.074,.766))/.038;
+	float u = pos.x;
+	float aa = clamp(fwidth(pos.y)*.55,.012,.11);
+	float closed = lid_closed(u);
+	float v = (pos.y-mix(closed,0.,min(opening,1.)))/max(.04,opening);
+	// The cells hold u -1.35 to 1.35 and v -1 to 1.2; the channels are described in the baker.
+	int index = shape-DRAWN;
+	vec2 cell = clamp(vec2((u+1.35)/2.7,(1.2-v)/2.2),.004,.996);
+	vec4 map = texture(drawn_eyes,(vec2(float(index%4),float(index/4))+cell)/vec2(4.,2.));
+	// The channels span .16 on either side of an edge.
+	float ink = eye_fill((.5-map.r)*.32,aa);
+	float white = eye_fill((.5-map.g)*.32,aa+.07*smoothstep(-.70,-.95,u)); // fades into the skin at the nose
+	vec3 iris = DRAWN_IRIS[index];
+	// The iris stays round however far the lids are open.
+	vec2 p = vec2(u-gaze,pos.y-mix(-.36,0.,min(opening,1.)))-vec2(iris.x,iris.y*opening);
+	p /= iris.z*iris_scale();
+	float r = length(p);
+	float mask = eye_fill(r-1.,aa/iris.z);
+	vec3 sclera = mix(vec3(.99),vec3(.80,.77,.80),map.b);
+	vec3 detail;
+	if (eye_kind()>=2) {
+		detail = patterned_eye(vec2(p.x,-p.y),mix(.99,.79,map.b),mask,1.-r);
+	} else {
+		detail = mix(sclera,eerie_iris(p),mask);
+	}
+	vec3 paint = mix(skin,mix(skin*vec3(.62,.42,.36),liner_color,.35),map.a);
+	paint = mix(paint,detail,white);
+	paint = mix(paint,liner_color,ink);
+	float extent = eye_fill(abs(u)-1.,aa);
+	return mix(paint,mix(skin,liner_color,extent*eye_fill(abs(pos.y-closed)-.052,aa)),shut);
+}
+
 vec3 styled_eye(vec2 q, float opening, float shut, float gaze) {
 	vec2 pos = (q-vec2(.074,.766))/.038;
 	float u = pos.x;
@@ -844,10 +901,7 @@ vec3 styled_eye(vec2 q, float opening, float shut, float gaze) {
 	if (eye_kind()>=2) {
 		detail = patterned_eye(vec2(p.x,-p.y),white,mask,1.-r);
 	} else if (eerie) {
-		// The eerie eye keeps its own plain, pupil-less iris.
-		vec3 fill = eye*mix(.38,1.48,smoothstep(-.55,.82,-p.y));
-		fill = mix(fill,eye*.32,smoothstep(.86,.97,r));
-		detail = mix(vec3(white),fill,mask);
+		detail = mix(vec3(white),eerie_iris(p),mask);
 	} else {
 		detail = standard_iris(vec2(iu,v),white,aa);
 	}
@@ -894,20 +948,23 @@ vec3 shut_eye(vec2 q) {
 float styled_lashes(vec2 q, float opening, float shut) {
 	const vec2 middle = vec2(.074,.766);
 	float strokes = 0.;
+	// Drawn eyes come with their lashes: the slider's default leaves those, and more of it lets them grow.
+	bool drawn = shape>=DRAWN;
+	float size = drawn ? max(0.,(lash-.4)/.6) : lash;
 	for (int i=0;i<3;i++) {
 		float k = float(i);
 		float a = .34+.26*k;
 		float root = shape==6 ? fox_arc(a)+.06
-			: mix(lid_closed(a),0.,min(opening,1.))+opening*(lid_height(a)+.07);
-		strokes = max(strokes,stroke(q,middle+.038*vec2(a,root),vec2(.011+.002*k,.016)*lash,.0026));
+			: mix(lid_closed(a),0.,min(opening,1.))+opening*(lid_height(a)+(drawn ? .17 : .07));
+		strokes = max(strokes,stroke(q,middle+.038*vec2(a,root),vec2(.011+.002*k,.016)*size,.0026));
 		if (shape!=6) {
 			float b = shape==7 ? .05+.31*k : .03+.21*k;
 			root = mix(lid_closed(b),0.,min(opening,1.))+opening*lid_bottom(b);
 			vec2 d = shape==7 ? vec2(.012*b,-.014) : vec2(.005,-.009);
-			strokes = max(strokes,stroke(q,middle+.038*vec2(b,root),d*lash,.0015)*(1.-shut));
+			strokes = max(strokes,stroke(q,middle+.038*vec2(b,root),d*size,.0015)*(1.-shut));
 		}
 	}
-	return strokes*smoothstep(0.,.12,lash);
+	return strokes*smoothstep(0.,.12,size);
 }
 
 // Feather a skin patch around the baked line, below the nose. offset is from the middle of the mouth.
@@ -1246,7 +1303,8 @@ void fragment() {
 					c = mix(face,shut_eye(q),edge);
 				} else if (shape!=0) {
 					float strokes = styled_lashes(q,opening,shut);
-					vec3 paint = mix(styled_eye(q,opening,shut,gaze),lash_color,strokes);
+					vec3 paint = shape>=DRAWN ? drawn_eye(q,opening,shut,gaze) : styled_eye(q,opening,shut,gaze);
+					paint = mix(paint,lash_color,strokes);
 					c = mix(face,mix(paint,lid.rgb,lid.a),max(edge,strokes*(1.-lid.a)));
 				} else {
 					float sample_y = .766+(q.y-center)/max(.01,opening);

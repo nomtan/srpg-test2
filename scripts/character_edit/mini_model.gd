@@ -98,7 +98,7 @@ static func asset_choices() -> Dictionary:
 	return {"cut": cuts, "stance": Stances.ids(), "weapon": Reference.WARDROBE.weapon.keys(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values()}
 
-const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 8,
+const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
 	"eye_type": 10, "brow_type": 10, "mouth_shape": 11, "gradient_on": 2,
 	"two_tone": 2, "outfit": 7, "cloak": 2}
 
@@ -364,6 +364,7 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 		mat.set_shader_parameter("cloak_pattern",preload("res://scripts/character_edit/cloak_0001.svg"))
 	if part == 0:
 		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
+		mat.set_shader_parameter("drawn_eyes",preload("res://scripts/character_edit/mini_drawn_eyes.png"))
 		mat.set_shader_parameter("mouths",preload("res://scripts/character_edit/mini_mouths.svg"))
 		mat.set_shader_parameter("ex_mouths",preload("res://scripts/character_edit/mini_expression_mouths.svg"))
 	item.material_override = mat
