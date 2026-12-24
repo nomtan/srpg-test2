@@ -32,7 +32,7 @@ uniform vec3 heat_mid : source_color = vec3(1.0, 0.5, 0.1);
 uniform vec3 heat_high : source_color = vec3(1.0, 0.86, 0.45);
 
 varying float k;
-varying float spark_seed;
+varying flat float spark_seed; // flat: `luck` magnifies the least difference between pixels
 varying float bright;
 varying vec4 tint;
 
@@ -92,58 +92,59 @@ float stepped(float x, float steps) {
 }
 
 float luck(float n) { return fract(sin(n * 78.233 + spark_seed * 311.7) * 43758.5453); }
-// Drawn on sixteens: every picture is held a moment, as in an animation on paper.
-float held() { return floor(time * 16.0) / 16.0; }
 float melt(float a, float b, float soft_by) {
 	float h = clamp(0.5 + 0.5 * (a - b) / soft_by, 0.0, 1.0);
 	return mix(b, a, h) + soft_by * h * (1.0 - h);
 }
+// How far the noise at `at` lies from its middle, about -1..1; `blur` picks how coarse it is read.
+float stir(vec2 at, float blur) { return (textureLod(noise_map, at + spark_seed * vec2(7.3, 3.1), blur).r - 0.5) * 3.2; }
 
-// How deep inside a standing flame a point lies (below 0: outside). A round body drawn out upward, bitten by bubbles of air
-// that climb along its sides and widen, until its top is only crescents and scraps.
+// How deep inside a standing flame a point lies (below 0: outside). Five tongues, each from its own spot on the ground and
+// reaching up and falling back in its own time, pulled about by the air that streams up through them: the more the higher.
+// Scraps come loose at the top. As it dies it sinks into a few low tongues that gutter.
 float flame(vec2 q) {
-	float t = held() + spark_seed * 9.0;
 	float grown = 1.0 - pow(1.0 - clamp(k / 0.16, 0.0, 1.0), 2.0);
-	float dying = smoothstep(0.55, 1.0, k);
-	q.y = (q.y + 0.82) / mix(0.35, 1.0, grown) - 0.82 - 0.25 * dying;
-	q.x /= mix(0.6, 1.0, grown);
-	float sway = sin(t * 5.3) * 0.09;
-	float f = 0.45 - length(q - vec2(0.0, -0.37));
-	f = melt(f, 0.33 - length(q - vec2(sway * 0.6, 0.06)), 0.12);
-	f = melt(f, 0.2 - length(q - vec2(sway * 1.3, 0.42)), 0.12);
-	f = melt(f, 0.08 - length(q - vec2(sway * 2.0, 0.7)), 0.12);
-	for (int i = 0; i < 6; i++) {
+	float dying = smoothstep(0.45, 1.0, k);
+	float y = (q.y + 0.82) / 1.75;
+	float loose = smoothstep(0.0, 0.7, y);
+	float rise = time * 0.7;
+	q.x += stir(vec2(q.x * 0.07, q.y * 0.13 - rise * 0.45), 4.5) * 0.24 * loose;
+	q.x += stir(vec2(q.x * 0.3 + 0.4, q.y * 0.2 - rise * 0.9), 3.5) * 0.13 * loose;
+	float f = -1.0;
+	for (int i = 0; i < 5; i++) {
 		float n = float(i);
-		float way = t * 0.95 + n / 6.0;
-		float turn = floor(way) * 6.0 + n;
-		float up = fract(way);
-		float side = mod(n, 2.0) < 0.5 ? -1.0 : 1.0;
-		vec2 at = vec2(side * mix(0.5, 0.12, up) + (luck(turn) - 0.5) * 0.24, mix(-0.62, 0.95, up));
-		f = min(f, length(q - at) - mix(0.03, 0.3 + 0.08 * luck(turn + 40.0), pow(up, 0.75)));
+		float side = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
+		float reach = 0.5 + 0.5 * sin(time * (5.0 + 2.6 * luck(n)) + 6.28 * luck(n + 5.0));
+		float tall = i == 0 ? mix(0.74, 0.98, reach) : i < 3 ? mix(0.36, 0.7, reach) : mix(0.16, 0.36, reach);
+		tall *= mix(0.3, 1.0, grown) * (1.0 - 0.68 * dying) * (1.0 - 0.4 * dying * (0.5 + 0.5 * sin(time * 19.0 + n * 2.4)));
+		float foot = i == 0 ? 0.0 : side * (i < 3 ? 0.18 + 0.1 * luck(n + 11.0) : 0.34 + 0.12 * luck(n + 11.0));
+		float stands_at = y - (luck(n + 17.0) - 0.4) * 0.07;
+		float up = stands_at / tall;
+		float wide = (i == 0 ? 0.25 : i < 3 ? 0.18 : 0.11) * pow(clamp(1.0 - up, 0.0, 1.0), 0.8) * smoothstep(-0.05, 0.1, stands_at);
+		f = melt(f, wide - max(up - 1.0, 0.0) * 0.4 - max(-stands_at, 0.0) - abs(q.x - foot * (1.0 - 0.45 * up)), 0.05);
 	}
-	return f - 0.42 * dying * dying;
+	f += stir(vec2(q.x * 0.5, q.y * 0.17 - rise), 2.6) * 0.12 * loose;
+	f += stir(vec2(q.x * 1.1 + 0.7, q.y * 0.36 - rise * 1.35), 1.6) * 0.055 * (0.45 + loose);
+	f -= max(stir(vec2(q.x * 0.22 + 0.2, q.y * 0.42 - rise * 1.15), 3.0) - 0.15, 0.0) * 0.32 * smoothstep(0.4, 0.75, y);
+	return f - 0.13 * dying * dying;
 }
 
-// A ball of fire going off: a lump of a few swellings, round and full at first, then bitten away from outside to scraps that rise.
+// A ball of fire going off: a lump of a few swellings with a ragged skin, then torn to scraps that rise.
 float fireball(vec2 q) {
-	float now = floor(k * 13.0) / 13.0;
-	float wide = 1.0 - pow(1.0 - clamp(now * 2.4 + 0.3, 0.0, 1.0), 3.0);
-	q.y -= 0.22 * now * now;
+	float wide = 1.0 - pow(1.0 - clamp(k * 2.4 + 0.3, 0.0, 1.0), 3.0);
+	q.y -= 0.2 * k * k;
 	q /= wide;
-	float f = 0.56 - length(q);
+	vec2 drift = vec2(0.0, -k * 0.16);
+	q += vec2(stir(q * 0.2 + drift, 1.0), stir(q * 0.2 + drift + 0.37, 1.0)) * (0.1 + 0.16 * k);
+	float f = 0.5 - length(q);
 	for (int i = 0; i < 6; i++) {
 		float n = float(i);
 		float a = 6.2832 * (n + 0.7 * luck(n)) / 6.0;
-		f = melt(f, 0.24 + 0.1 * luck(n + 3.0) - length(q - vec2(cos(a), sin(a)) * (0.4 + 0.12 * luck(n + 6.0))), 0.16);
+		f = melt(f, 0.22 + 0.09 * luck(n + 3.0) - length(q - vec2(cos(a), sin(a)) * (0.36 + 0.12 * luck(n + 6.0))), 0.08);
 	}
-	for (int i = 0; i < 6; i++) {
-		float n = float(i);
-		float a = 6.2832 * (n + 0.35 + 0.6 * luck(n + 12.0)) / 6.0;
-		float open = clamp((now - 0.08 - 0.2 * luck(n + 9.0)) / 0.72, 0.0, 1.0);
-		vec2 at = vec2(cos(a), sin(a)) * mix(1.02, 0.4, open);
-		f = min(f, length(q - at) - mix(0.12, 0.46 + 0.12 * luck(n + 30.0), open));
-	}
-	return (f - 0.1 * now * now) * wide;
+	float worn = smoothstep(0.12, 1.0, k);
+	f += stir(q * 0.42 + drift, 1.0) * (0.05 + 0.3 * worn) + stir(q * 1.1 + drift * 1.6, 0.0) * (0.035 + 0.05 * worn);
+	return (f - 0.5 * worn * worn - 0.04 * worn) * wide;
 }
 
 void fragment() {
@@ -155,16 +156,38 @@ void fragment() {
 	if (kind == FIRE) {
 		vec2 q = vec2(p.x, -p.y);
 		float f = upright > 0.5 ? flame(q) : fireball(q);
-		// Two tones: a pale heart, which is the same shape drawn further in, and an orange rim; the higher the redder.
-		float high = upright > 0.5 ? clamp(q.y * 0.6 + 0.4, 0.0, 1.0) : k;
-		float rim = upright > 0.5 ? 0.075 + 0.07 * high : 0.075 + 0.16 * k;
-		float shape = cut(f, 0.0);
-		vec3 edge_tone = mix(heat_mid, heat_low, smoothstep(0.35, 1.0, high));
-		vec3 fire = mix(edge_tone, mix(heat_mid, heat_high, 0.55), smoothstep(0.35, 1.0, f / rim) * 0.75);
-		fire = mix(fire, heat_high, cut(f, rim));
-		float air = exp(min(f, 0.0) * mix(14.0, 34.0, k)) * (1.0 - shape) * smoothstep(1.0, 0.85, max(abs(q.x), abs(q.y)));
-		light = laid(fire, shape * fade) + edge_tone * air * 0.42 * fade * smoothstep(1.0, 0.8, k);
-		body = max(shape, air * 0.12);
+		// A flat white heart, and round it fire that cools outward through yellow and orange to a deep red. Cooler seams run
+		// into the heart from its edge; in a ball they open as it ages, until only soot is left between the last of the fire.
+		float stands = step(0.5, upright);
+		float old = (1.0 - stands) * smoothstep(0.1, 0.85, k);
+		float high = mix(k, clamp(q.y * 0.6 + 0.45, 0.0, 1.0), stands);
+		vec2 flow = mix(q * 0.36 + vec2(0.0, -k * 0.14), q * vec2(0.85, 0.3) - vec2(0.0, time * 0.85), stands);
+		flow += vec2(stir(flow * 0.7, 2.5), stir(flow * 0.7 + 0.41, 2.5)) * mix(0.03, 0.0, stands);
+		float seam = textureLod(noise_map, flow + spark_seed, 1.8).g;
+		float grain = stir(flow * 1.9 + 0.2, 1.2);
+		float h = max(f, 0.0) / mix(0.2, 0.12 + 0.12 * high, stands);
+		h += grain * mix(0.16, 0.26, stands) - seam * seam * mix(smoothstep(0.04, 0.3, k) + 1.6 * old, 0.75, stands) - old * 0.95 + 0.12;
+		h += (1.0 - stands) * 1.3 * (1.0 - smoothstep(0.02, 0.26, k)) * smoothstep(0.0, 0.16, f);
+		// It stands on no edge: the foot melts into the light on the ground.
+		float foot = mix(1.0, smoothstep(0.0, 0.26, q.y + 0.82 + 0.09 * grain - 0.1 * q.x * q.x), stands);
+		h = min(h, mix(h, 1.25, stands)) - (1.0 - foot * mix(1.0, fade, stands)) * 1.2 * stands;
+		// Hottest low down; what reaches high or burns last has cooled to orange and red.
+		h -= stands * (0.85 * smoothstep(-0.55, 0.75, q.y) + 0.45 * smoothstep(0.55, 1.0, k));
+		h = mix(min(h, 0.2), h, smoothstep(0.0, 0.05, f));
+		float shape = smoothstep(0.0, mix(0.02 + 0.07 * old, 0.02 + 0.04 * high, stands), f);
+		vec3 fire = mix(vec3(0.24, 0.085, 0.04), heat_low * 0.7, smoothstep(-0.7, 0.05, h));
+		fire = mix(fire, heat_low, smoothstep(0.0, 0.25, h));
+		fire = mix(fire, heat_mid, smoothstep(0.2, 0.55, h));
+		fire = mix(fire, mix(heat_mid, heat_high, 0.75), smoothstep(0.55, 0.95, h));
+		fire = mix(fire, heat_high, smoothstep(0.97, 1.05, h));
+		float inside = smoothstep(1.0, 0.82, max(abs(q.x), abs(q.y)));
+		float air = exp(min(f, 0.0) * mix(9.0, 16.0, k)) * (1.0 - shape) * inside * foot;
+		shape *= inside * foot * (1.0 - smoothstep(0.7, 1.0, k) * old) * (1.0 - stands * smoothstep(0.88, 1.0, k));
+		// Red fire hides little and adds its light, so flames before flames run together instead of cutting each other out.
+		float hides = mix(0.35, 1.0, smoothstep(0.86, 1.04, h));
+		hides = max(hides, smoothstep(-0.1, -0.7, h) * 0.42);
+		light = laid(fire, shape * fade) + heat_low * air * 0.42 * fade * smoothstep(1.0, 0.6, k);
+		body = max(shape * hides, air * 0.08);
 	} else if (kind == GLOW) {
 		float g = max(1.0 - r, 0.0);
 		float open = smoothstep(0.0, 0.08, k) * (1.0 - k) * (1.0 - k);

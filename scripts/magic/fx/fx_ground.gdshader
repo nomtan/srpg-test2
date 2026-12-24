@@ -12,6 +12,7 @@ const int RIPPLE = 5;  // wet ground and rings
 const int ABYSS = 6;   // a hole into darkness
 const int POOL = 7;    // light lying on the ground
 const int WHIRL = 8;   // whirlpool
+const int COALS = 9;   // charred ground that goes on glowing, and the light of the fire standing on it
 
 uniform int kind = 0;
 uniform sampler2D ground_map : repeat_disable, filter_linear_mipmap_anisotropic; // R cracks, G circle, B its halo, A crack halo
@@ -110,6 +111,23 @@ void fragment() {
 		}
 		body = burnt * show * 0.78 * strength;
 		light = laid(vec3(0.012, 0.009, 0.008), body) + shine((color * ember * 3.2 + hot * pow(ember, 2.0) * 3.0) * show);
+	} else if (kind == COALS) {
+		float n = texture(noise_map, np * 1.7).r;
+		float fine = texture(noise_map, np * 5.0).g;
+		float out_by = r + (n - 0.5) * 0.75 + (fine - 0.5) * 0.12;
+		float char_by = smoothstep(0.86, 0.38, out_by) * ramp(0.0, 0.1, time) * (1.0 - smoothstep(0.7, 1.0, k));
+		// Every lump goes cold in its own time; the seams between them stay hot longest, and a breath of air runs over them.
+		float lump = texture(noise_map, np * 2.6 + 0.3).b;
+		vec2 bent = p + (texture(noise_map, np * 2.2).rg - 0.5) * 0.16 + (texture(noise_map, np * 7.0).rg - 0.5) * 0.05;
+		float cell = min(texture(noise_map, bent * 0.8 + seed).a, texture(noise_map, bent * 1.9 + seed * 2.0).a + 0.06);
+		float air = texture(noise_map, np * 1.3 + vec2(time * 0.16, time * 0.07)).r;
+		float warm = clamp(1.3 - k * 1.75 + (lump - 0.5) * 1.6, 0.0, 1.0) * smoothstep(0.7, 0.2, out_by) * (0.55 + 0.9 * air);
+		float glow = warm * (exp(-cell * mix(8.0, 34.0, texture(noise_map, np * 3.1 + 0.6).r)) * 1.1 + 0.3 * smoothstep(0.35, 0.8, fine) * smoothstep(0.2, 0.0, cell));
+		vec3 ash = mix(vec3(0.010, 0.008, 0.007), vec3(0.055, 0.047, 0.042), smoothstep(0.3, 0.8, fine) * smoothstep(0.1, 0.6, k));
+		float flare = pow(max(1.0 - k * 1.5, 0.0), 0.8) * ramp(0.0, 0.12, time) * (0.85 + 0.15 * sin(time * 17.0 + seed * 9.0) * sin(time * 7.3));
+		body = char_by * 0.84;
+		light = laid(ash, body) + (color * glow * 1.5 + hot * pow(glow, 2.5) * 1.3) * strength;
+		light += color * (exp(-r * 2.6) * 0.42 + 0.05 * n) * flare * edge * strength;
 	} else if (kind == FROST) {
 		float open = 1.0 - pow(1.0 - ramp(0.0, 0.35, time), 3.0);
 		float veins = 1.0 - smoothstep(0.0, 0.32, texture(noise_map, p * 1.1 + seed).a);
@@ -177,6 +195,6 @@ void fragment() {
 		body = water * open * 0.85;
 		light = laid(mix(color * 0.28, mix(color, vec3(1.0), 0.45), streak * 0.95), body) + shine(hot * pow(streak, 3.0) * open * water * 0.5);
 	}
-	ALBEDO = kind == SCORCH || kind == CRACKS || kind == FROST || kind == RIPPLE || kind == WHIRL ? light : shine(light);
+	ALBEDO = kind == COALS || kind == SCORCH || kind == CRACKS || kind == FROST || kind == RIPPLE || kind == WHIRL ? light : shine(light);
 	ALPHA = clamp(body, 0.0, 1.0);
 }

@@ -14,7 +14,7 @@ const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
 ## Domains are opened by a script built on this one, so it is loaded when first needed.
 const ZONE_PATH := "res://scripts/magic/magic_zone.gd"
 enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS, LEAF, FIRE}
-enum Ground {SIGIL, CRACKS, SHOCK, SCORCH, FROST, RIPPLE, ABYSS, POOL, WHIRL}
+enum Ground {SIGIL, CRACKS, SHOCK, SCORCH, FROST, RIPPLE, ABYSS, POOL, WHIRL, COALS}
 enum Ribbon {BOLT, TENDRIL, THREAD}
 enum Beam {LIGHT, WATER, WIND}
 enum Orb {FIRE, WATER, VOID, BUBBLE, LIGHT}
@@ -253,8 +253,8 @@ func _fireball() -> void:
 	# The flame streams off the ball: puffs of fire born along its way.
 	var way := hit - _from
 	if Kit.illustrated:
-		_wisps(0.0, t + 0.5, 9, func(i: int) -> Dictionary:
-			var k := (i + 0.5) / 9.0
+		_wisps(0.0, t + 0.5, 14, func(i: int) -> Dictionary:
+			var k := (i + 0.5) / 14.0
 			return {"at": _from + way * k + _jitter(0.06), "v": way / t * 0.25 / unit + _jitter(0.3) / unit, "size": _rng.randf_range(0.3, 0.44), "life": _rng.randf_range(0.26, 0.4), "delay": maxf(t * k - 0.03, 0.0), "gravity": -1.2})
 	else:
 		_sprites(0.0, t + 0.5, Sprite.GAS, 26, func(i: int) -> Dictionary:
@@ -265,11 +265,12 @@ func _fireball() -> void:
 		var k := (i + 0.5) / 34.0
 		return {"at": _from + way * k + _jitter(0.12), "v": way / t * 0.3 + _jitter(1.4), "size": 0.022, "life": _rng.randf_range(0.25, 0.6), "delay": t * k, "gravity": 2.0, "stretch": 1.6, "color": Color("ff8a30"), "bright": 1.6})
 	_explode(t, hit, 1.7)
-	_flames(t + (0.2 if Kit.illustrated else 0.05), _to, 7, 0.2, 0.85, 1.05, 1.0)
-	_smoke(t + 0.18, _to + Vector3.UP * 0.5 * unit, 3 if Kit.illustrated else 7, 0.7, Color("2a2320"), 0.55, 1.3)
-	_ground(t, 2.6, Ground.SCORCH, _to, 1.75, {"color": Color("ff5a10"), "hot": Color("ffd080")})
+	_flames(t + (0.2 if Kit.illustrated else 0.05), _to, 7, 0.2, 0.85, 1.0 if Kit.illustrated else 1.05, 1.35 if Kit.illustrated else 1.0)
+	if Kit.illustrated: _haze(t + 0.3, _to + Vector3.UP * 0.8 * unit, 4, 0.5, 1.4)
+	else: _smoke(t + 0.18, _to + Vector3.UP * 0.5 * unit, 7, 0.7, Color("2a2320"), 0.55, 1.3)
+	_ground(t, 3.0 if Kit.illustrated else 2.6, Ground.COALS if Kit.illustrated else Ground.SCORCH, _to, 1.75, {"color": Color("ff5a10"), "hot": Color("ffd080")})
 	_ground(t, 0.5, Ground.SHOCK, _to, 2.7, {"color": Color("ff7a28"), "hot": Color("ffe0a8")})
-	_light_hold = 1.0
+	_light_hold = 1.7 if Kit.illustrated else 1.0
 
 func _fire_area() -> void:
 	_land_time = AREA_STRIKE
@@ -277,12 +278,13 @@ func _fire_area() -> void:
 	_rim_sparks()
 	# Embers are drawn in and the ground begins to give before it all goes up.
 	_draw_in(0.05, t - 0.05, _to + Vector3.UP * 0.4 * unit, _reach * 1.1, 46, Color("ff8a30"))
-	_ground(t - 0.22, 2.4, Ground.CRACKS, _to, _reach * 1.25, {"color": Color("ff4a0a"), "hot": Color("ffd27a"), "strength": 1.4, "plates": 1.0})
-	_ground(t, 3.0, Ground.SCORCH, _to, _reach * 1.3, {"color": Color("ff5a10"), "hot": Color("ffd080")})
+	# Molten between the plates: it glows and cools in shades, as the fire over it does.
+	_ground(t - 0.22, 2.4, Ground.CRACKS, _to, _reach * 1.25, {"color": Color("ff4a0a"), "hot": Color("ffd27a"), "strength": 1.4, "plates": 1.0, "inked": 0.0})
+	_ground(t, 3.4 if Kit.illustrated else 3.0, Ground.COALS if Kit.illustrated else Ground.SCORCH, _to, _reach * 1.3, {"color": Color("ff5a10"), "hot": Color("ffd080")})
 	_explode(t, _to + Vector3.UP * 0.9 * unit, 2.5)
 	# The pillar in the middle, then fire breaking out round the circle.
 	if Kit.illustrated:
-		_fire(t + 0.2, 1.5, 1, func(_i: int) -> Dictionary: return {"at": _to, "size": 2.5, "life": 1.35})
+		_fire(t + 0.2, 1.8, 1, func(_i: int) -> Dictionary: return {"at": _to, "size": 2.5, "life": 1.7})
 	else:
 		_sprites(t, 1.35, Sprite.GAS, 5, func(i: int) -> Dictionary:
 			return {"at": _to + _around(0.0, 0.3), "size": _rng.randf_range(2.5, 3.3), "life": 1.0 + i * 0.07, "delay": i * 0.03, "color": Color(0.3, 0.24, 0.2)},
@@ -290,12 +292,13 @@ func _fire_area() -> void:
 	for index in (0 if Kit.illustrated else 8):
 		var at := _to + _spoke(index, 8, _reach * 0.72)
 		_explode(t + 0.07 + index * 0.035, at + Vector3.UP * 0.4 * unit, _rng.randf_range(0.9, 1.25), false)
-	if Kit.illustrated: _flames(t + 0.2, _to, 14, _reach * 0.78 / unit, _reach * 0.95 / unit, 1.15, 1.25)
+	if Kit.illustrated: _flames(t + 0.2, _to, 14, _reach * 0.78 / unit, _reach * 0.95 / unit, 1.6, 1.6)
 	else: _flames(t + 0.1, _to, 20, _reach * 0.3 / unit, _reach * 0.95 / unit, 1.35, 1.25)
-	_smoke(t + 0.35, _to + Vector3.UP * 1.0 * unit, 5 if Kit.illustrated else 14, _reach * 0.7 / unit, Color("241d1a"), 0.9, 1.7)
+	if Kit.illustrated: _haze(t + 0.45, _to + Vector3.UP * 1.5 * unit, 8, _reach * 0.5 / unit, 1.8)
+	else: _smoke(t + 0.35, _to + Vector3.UP * 1.0 * unit, 14, _reach * 0.7 / unit, Color("241d1a"), 0.9, 1.7)
 	_embers(t, _to, 30 if Kit.illustrated else 90, _reach / unit, Color("ff8a30"))
 	_ground(t, 0.6, Ground.SHOCK, _to, _reach * 1.6, {"color": Color("ff7a28"), "hot": Color("ffe0a8"), "strength": 1.2})
-	_light_hold = 1.6
+	_light_hold = 2.1 if Kit.illustrated else 1.6
 
 func _blizzard() -> void:
 	# As in the reference: ice breaks out of the ground in a line that runs at the target and ends in the greatest.
@@ -851,7 +854,7 @@ func _arrow_hit(t: float, hit: Vector3, foot: Vector3, size: float) -> void:
 			_explode(t, hit, 1.05 * size, false)
 			if few: _explode(t + 0.04, hit + _jitter(0.3), 0.75 * size, false)
 			_flames(t + 0.05, foot, 3 if lone else 2, 0.05, 0.4, 0.75 * size, 0.7)
-			_ground(t, 1.8, Ground.SCORCH, foot, 0.95 * size, {"color": Color("ff5a10"), "hot": Color("ffd080")})
+			_ground(t, 1.8, Ground.COALS if Kit.illustrated else Ground.SCORCH, foot, 0.95 * size, {"color": Color("ff5a10"), "hot": Color("ffd080")})
 		"ice":
 			var list: Array[Dictionary] = []
 			_cluster(list, foot, 1.85 * size, t, 7 if lone else 5, 1.3)
@@ -945,16 +948,32 @@ func _explode(t: float, at: Vector3, size: float, whole := true) -> void:
 	_spatter(t, at, int(26 * size), 5.0 * sqrt(size), Color("ff9a3c"))
 	if whole: _embers(t, at - Vector3.UP * 0.6 * unit, int(24 * size), size * 0.7, Color("ff8a30"))
 
-## The drawn one: a single ball of fire that is eaten away, a few sparks and a little smoke.
+## The drawn one: a ball of fire, smaller ones flung out of it, their glow on the air, and thin smoke that follows them up.
 func _blow_up(t: float, at: Vector3, size: float, whole: bool) -> void:
-	_wisps(t, 0.7, 1, func(_i: int) -> Dictionary: return {"at": at + Vector3.UP * maxf(size - 1.7, 0.0) * 0.45 * unit, "size": size * 1.1, "life": 0.6}, 0.5 * size)
+	var middle := at + Vector3.UP * maxf(size - 1.7, 0.0) * 0.45 * unit
+	_glow(t, middle, size * 2.1, 0.9)
+	_wisps(t, 0.95, 1, func(_i: int) -> Dictionary: return {"at": middle, "v": Vector3.UP * 0.5 * size, "size": size * 1.05, "life": 0.8, "drag": 2.0}, 0.5 * size)
+	var flung := 6 if whole else 3
+	_wisps(t + 0.03, 0.9, flung, func(i: int) -> Dictionary:
+		var out := (_spoke(i, flung, 1.0) * Vector3(1, 0, 1)).normalized() + Vector3.UP * _rng.randf_range(0.15, 1.0)
+		return {"at": middle + out * 0.2 * size * unit, "v": out * size * _rng.randf_range(1.7, 2.6), "size": size * _rng.randf_range(0.36, 0.56), "life": _rng.randf_range(0.5, 0.8), "delay": _rng.randf_range(0.0, 0.06), "drag": 3.4, "gravity": -0.8}, 0.4 * size)
 	if whole:
-		_smoke(t + 0.3, at + Vector3.UP * 0.35 * size * unit, int(3 * size), 0.35 * size, Color("2a2320"), 0.45, 1.0)
-		_embers(t, at - Vector3.UP * 0.6 * unit, int(9 * size), size * 0.6, Color("ff8a30"))
+		_haze(t + 0.35, middle, int(3 * size), 0.35 * size, 1.3)
+		_embers(t, at - Vector3.UP * 0.6 * unit, int(16 * size), size * 0.6, Color("ff8a30"))
 	_flare(t, at, size, 0.16, Color("ff9a48"), false)
-	_spatter(t, at, int(9 * size), 4.5 * sqrt(size), Color("ff9a3c"))
+	_spatter(t, at, int(14 * size), 4.5 * sqrt(size), Color("ff9a3c"))
 
-## Flames drawn in two tones, standing on the ground.
+## The light of a fire on the air round it.
+func _glow(t: float, at: Vector3, size: float, life: float) -> void:
+	_sprites(t, life, Sprite.GLOW, 1, func(_i: int) -> Dictionary: return {"at": at, "size": size, "life": life, "color": Color("c23c08"), "bright": 0.9}, {"soft": 0.8})
+	_parts.back().node.material_override.render_priority = 0
+
+## Smoke over a drawn fire: thin and brown, lit from below, with more of the cloud it was simulated as than of the drawing.
+func _haze(t: float, at: Vector3, count: int, spread: float, life: float) -> void:
+	_smoke(t, at, count, spread, Color("4a3a32"), 0.34, life)
+	_parts.back().material.set_shader_parameter("inked", 0.25)
+
+## Drawn flames standing on the ground.
 ## Sprites of one cloud are not sorted by the engine: those behind the middle, at it and before it are drawn in turn.
 func _fire(t: float, life: float, count: int, each: Callable, lift := 0.3) -> void:
 	var camera := get_viewport().get_camera_3d()
@@ -968,13 +987,13 @@ func _fire(t: float, life: float, count: int, each: Callable, lift := 0.3) -> vo
 		var list: Array = layers[layer]
 		if list.is_empty(): continue
 		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.near < b.near)
-		_sprites(t, life, Sprite.FIRE, list.size(), func(i: int) -> Dictionary: return list[i], {"upright": 1.0, "soft": 0.1, "lift": lift * unit, "heat_low": Color("f2500c"), "heat_mid": Color("ff970a"), "heat_high": Color("fffa92")})
+		_sprites(t, life, Sprite.FIRE, list.size(), func(i: int) -> Dictionary: return list[i], {"upright": 1.0, "soft": 0.1, "lift": lift * unit, "heat_low": Color("d63208"), "heat_mid": Color("ff8412"), "heat_high": Color("fff6cc")})
 		_parts.back().node.material_override.render_priority = 2 + layer
 
 ## Drawn balls of fire in the air.
 func _wisps(t: float, life: float, count: int, each: Callable, lift := 0.2) -> void:
 	_sprites(t, life, Sprite.FIRE, count, each, {"soft": 0.2, "lift": lift * unit,
-		"heat_low": Color("f2500c"), "heat_mid": Color("ff970a"), "heat_high": Color("fffa92")})
+		"heat_low": Color("d63208"), "heat_mid": Color("ff8412"), "heat_high": Color("fff6cc")})
 
 ## Darkness going up the same way, its fire violet over black smoke.
 func _shadow_burst(t: float, at: Vector3, size: float, whole := true) -> void:
@@ -988,15 +1007,36 @@ func _shadow_fire(options: Dictionary) -> Dictionary:
 	options.merge({"heat": 3.0 if options.sheet == Kit.BLAST else 0.4, "heat_low": Color("3a0a8c"), "heat_mid": Color("a02cf0"), "heat_high": Color("ff9af0")})
 	return options
 
+## What small fires give off while they burn down: sparks that ride up on the heat, and a thread of smoke as they go out.
+func _afterglow(t: float, life: float, feet: Array[Vector3], size: float) -> void:
+	_sprites(t + 0.15, life + 1.4, Sprite.SPARK, feet.size() * 6, func(i: int) -> Dictionary:
+		return {"at": feet[i % feet.size()] + _around(0.0, 0.25 * size) + Vector3.UP * 0.15 * unit, "v": Vector3(_rng.randf_range(-0.35, 0.35), _rng.randf_range(0.7, 1.7), _rng.randf_range(-0.35, 0.35)), "size": _rng.randf_range(0.012, 0.026), "life": _rng.randf_range(0.6, 1.2), "delay": _rng.randf_range(0.0, life), "gravity": -0.3, "drag": 0.8, "stretch": 0.35, "color": Color("ff8a30"), "bright": 1.7})
+	_sprites(t + life * 0.6, 1.9, Sprite.GAS, feet.size() * 2, func(i: int) -> Dictionary:
+		return {"at": feet[i % feet.size()] + Vector3.UP * 0.3 * size * unit, "v": Vector3(_rng.randf_range(-0.12, 0.12), _rng.randf_range(0.5, 0.8), _rng.randf_range(-0.12, 0.12)), "size": size * _rng.randf_range(0.26, 0.36), "life": _rng.randf_range(1.1, 1.5), "delay": (i / feet.size()) * 0.22 + _rng.randf_range(0.0, 0.15), "drag": 0.4, "grow": 2.0, "spin": _rng.randf_range(-0.3, 0.3), "color": Color(Color("5a4c44"), 0.3)},
+		{"sheet": Kit.PUFF, "frames": Vector2(6, 63), "heat": 0.0, "soft": 0.5, "inked": 0.2})
+
 ## Fire standing on the ground between `inner` and `outer` (m, times unit).
 func _flames(t: float, at: Vector3, count: int, inner: float, outer: float, size: float, life: float) -> void:
 	if Kit.illustrated:
-		# Fewer than the painted ones, set apart round the circle: every one is to be read by itself.
+		# Fewer than the painted ones, set apart round the circle: a tall flame with one or two low ones about its foot.
 		count = maxi(roundi(count * 0.4), 2)
-		_fire(t, life + 0.45, count, func(i: int) -> Dictionary:
-			var foot := at + _spoke(i, count, 1.0).normalized() * _rng.randf_range(maxf(inner, outer * 0.6), outer) * unit
+		var feet: Array[Vector3] = []
+		var fires: Array[Dictionary] = []
+		for index in count:
+			var foot := at + _spoke(index, count, 1.0).normalized() * _rng.randf_range(maxf(inner, outer * 0.6), outer) * unit
 			foot.y = _height(foot)
-			return {"at": foot, "size": size * _rng.randf_range(0.6, 0.95), "life": life * _rng.randf_range(0.85, 1.15), "delay": _rng.randf_range(0.0, 0.2)})
+			feet.append(foot)
+			var tall := size * _rng.randf_range(0.6, 1.05)
+			var lasts := life * _rng.randf_range(0.8, 1.15)
+			fires.append({"at": foot, "size": tall, "life": lasts, "delay": _rng.randf_range(0.0, 0.2)})
+			for more in _rng.randi_range(1, 2):
+				var by := foot + _around(tall * 0.3, tall * 0.55)
+				by.y = _height(by)
+				fires.append({"at": by, "size": tall * _rng.randf_range(0.32, 0.5), "life": lasts * _rng.randf_range(0.65, 1.1), "delay": _rng.randf_range(0.05, 0.3)})
+			# Out on the circle there is no burnt ground yet for it to stand on.
+			if outer > 1.5: _ground(t, life + 1.2, Ground.COALS, foot, tall * 0.8, {"color": Color("ff4e0c"), "hot": Color("ffc46a"), "seed": _rng.randf()})
+		_fire(t, life * 1.3 + 0.3, fires.size(), func(i: int) -> Dictionary: return fires[i])
+		_afterglow(t, life, feet, size)
 		return
 	_sprites(t, life + 0.45, Sprite.GAS, count, func(i: int) -> Dictionary:
 		var foot := at + _around(inner, outer)
@@ -1288,7 +1328,7 @@ func _ground(t: float, life: float, kind: int, at: Vector3, size: float, paramet
 	var node := _part(t, life, Kit.drape(middle, r, ground), Kit.GROUND, parameters)
 	node.position = middle
 	# Burns and holes under the light that lies on them.
-	node.material_override.render_priority = -3 if kind in [Ground.SCORCH, Ground.ABYSS, Ground.FROST, Ground.WHIRL, Ground.RIPPLE] else -2
+	node.material_override.render_priority = -3 if kind in [Ground.SCORCH, Ground.COALS, Ground.ABYSS, Ground.FROST, Ground.WHIRL, Ground.RIPPLE] else -2
 
 func _orb(t: float, life: float, kind: int, at: Vector3, size: float, parameters: Dictionary, move := Callable()) -> void:
 	parameters.kind = kind
