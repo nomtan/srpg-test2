@@ -1,11 +1,12 @@
 extends Node3D
-## Every staff spell, domain and magic arrow on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
+## Every staff spell, domain, magic arrow and support spell on a bare stage lit like the field's evening. Run scenes/dev/magic_fx_stage.tscn:
 ## ←/→ choose, Space / Enter cast, A plays them all, Q/E turn, W/S tilt, wheel zooms, N night, T slow motion.
 ## C shows the aura of the chosen spell's casting, round the goblin in the middle.
 ## I switches between the illustrated look and the painted one, for what is cast from then on.
 ## F and R bring back the ground and the element of the domains (陣, 宝珠), off in the game for now.
 ## Contact sheets: godot --path . scenes/dev/magic_fx_stage.tscn -- --capture-dir=<dir> [--spells=a,b]
-##   [--times=0.2,0.4 (seconds from the cast)] [--film (every 30th of a second as jpg instead)] [--size=640x360] [--distance=9] [--night] [--charge (the casting instead)] [--painted (not illustrated)] [--floor] [--element]
+##   [--support (all the support spells)] [--fps=30 (of the film; run godot with --fixed-fps of the same for the figures to keep time)] [--focus (close on the target, which is an ally for blessings)]
+##   [--times=0.2,0.4 (seconds from the cast)] [--film (every frame as jpg instead)] [--size=640x360] [--distance=9] [--night] [--charge (the casting instead)] [--painted (not illustrated)] [--floor] [--element]
 const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const MagicFx := preload("res://scripts/magic/magic_fx.gd")
 const MagicZone := preload("res://scripts/magic/magic_zone.gd")
@@ -13,6 +14,8 @@ const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
 const GRASS := preload("res://assets/texture/grass/grass_top_01_1.png")
 const REACH := 3.0
 const MARKS := [Vector3(0, 0.05, 0), Vector3(1.9, 0.05, 0.9)]
+## Who the support spells for allies are cast on.
+const ALLY := "res://scenes/characters/tripo_roster/charcter003.tscn"
 const CASTER := Vector3(-4.2, 0, 1.6)
 
 var index := 0
@@ -25,17 +28,26 @@ var sun: DirectionalLight3D
 var environment: Environment
 var label: Label
 var fx: Node3D
+var spells: Array[Dictionary] = SpellBook.all() + SpellBook.SUPPORT
+var foes: Array[Node3D] = []
+var ally: Node3D
+var focused := false
+var floor_mesh: MeshInstance3D
 
 func _ready() -> void:
 	_build()
 	var options := {}
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--"): options[argument.get_slice("=", 0).trim_prefix("--")] = argument.get_slice("=", 1)
-	if options.has("night"): _night(true)
+	if options.has("focus"): focused = true
+	_night(options.has("night"))
 	if options.has("painted"): Kit.illustrated = false
 	if options.has("floor"): MagicZone.show_floor = true
 	if options.has("element"): MagicZone.show_element = true
 	if options.has("distance"): distance = float(options.distance)
+	if focused:
+		floor_mesh.mesh.size = Vector2(260, 260)
+		floor_mesh.material_override.uv1_scale = Vector3(170, 170, 1)
 	_look()
 	if options.has("capture-dir"): _capture(options)
 
@@ -51,7 +63,7 @@ func _build() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 	_night(false)
-	var floor_mesh := MeshInstance3D.new()
+	floor_mesh = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(70, 70)
 	floor_mesh.mesh = plane
@@ -68,6 +80,11 @@ func _build() -> void:
 		body.rotation.y = -1.2
 		add_child(body)
 		body.process_mode = Node.PROCESS_MODE_DISABLED
+		foes.append(body)
+	ally = load(ALLY).instantiate()
+	ally.rotation.y = 0.35
+	ally.get_node("NameLabel").hide()
+	add_child(ally)
 	camera = Camera3D.new()
 	camera.fov = 52
 	add_child(camera)
@@ -85,18 +102,23 @@ func _build() -> void:
 func _night(on: bool) -> void:
 	environment.background_color = Color("18233a") if on else Color("c9c3ad")
 	environment.ambient_light_color = Color("6b80aa") if on else Color("aeb9c6")
-	environment.ambient_light_energy = 0.24 if on else 0.36
+	environment.ambient_light_energy = (0.6 if focused else 0.24) if on else 0.36
 	sun.light_color = Color("b2c9f3") if on else Color("ffd19a")
-	sun.light_energy = 0.22 if on else 0.95
+	sun.light_energy = (0.9 if focused else 0.22) if on else 0.95
 
 func _look() -> void:
-	var focus := Vector3(-0.5, 0.9, 0)
+	var focus := Vector3(0, 1.45, 0) if focused else Vector3(-0.5, 0.9, 0)
+	# Blessings are for the ally, which takes the goblin's place in the middle.
+	ally.visible = spells[index].get("support", "") == "buff"
+	foes[0].visible = not ally.visible
+	for foe in foes.slice(1): foe.visible = not focused
+	foes[0].get_node("NameLabel").visible = not focused
 	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.look_at(focus)
-	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー   C 詠唱   I イラスト調   F 陣の床   R 陣の演出)" % [SpellBook.glyph(SpellBook.all()[index]), SpellBook.all()[index].name]
+	label.text = "%s %s   (←/→ 選ぶ   Space 唱える   A 連続   Q/E・W/S 視点   N 夜   T スロー   C 詠唱   I イラスト調   F 陣の床   R 陣の演出)" % [SpellBook.glyph(spells[index]), spells[index].name]
 
 func _cast(at: int) -> Node3D:
-	var spell: Dictionary = SpellBook.all()[at]
+	var spell: Dictionary = spells[at]
 	var heals := SpellBook.heals(spell)
 	# A domain is shown as in the field: as wide, and as long.
 	if SpellBook.is_zone(spell):
@@ -104,7 +126,7 @@ func _cast(at: int) -> Node3D:
 	return MagicFx.cast(self, spell, CASTER + Vector3.UP * 1.7, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0, func(_x: float, _z: float) -> float: return 0.0, 1.0, PackedVector3Array(MARKS.slice(0, spell.get("arrows", 0)))) if not heals else MagicFx.cast(self, spell, CASTER, Vector3(0, 0.05, 0), REACH if spell.radius > 0 else 1.0)
 
 func _charge(at: int) -> Node3D:
-	return MagicFx.charge(self, SpellBook.all()[at], Vector3(0, 0.02, 0), 0.75)
+	return MagicFx.charge(self, spells[at], Vector3(0, 0.02, 0), 0.75)
 
 func _process(delta: float) -> void:
 	var turn := Input.get_axis("ui_page_up", "ui_page_down") + float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
@@ -116,7 +138,7 @@ func _process(delta: float) -> void:
 	if play_all and not is_instance_valid(fx):
 		fx = _cast(index)
 		_look()
-		index = (index + 1) % SpellBook.all().size()
+		index = (index + 1) % spells.size()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -127,20 +149,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_C: _charge(index)
 		KEY_I: Kit.illustrated = not Kit.illustrated
 		KEY_LEFT, KEY_RIGHT:
-			index = posmod(index + (1 if event.keycode == KEY_RIGHT else -1), SpellBook.all().size())
+			index = posmod(index + (1 if event.keycode == KEY_RIGHT else -1), spells.size())
 			_look()
 		KEY_SPACE, KEY_ENTER: fx = _cast(index)
 		KEY_A: play_all = not play_all
 		KEY_F: MagicZone.show_floor = not MagicZone.show_floor
 		KEY_R: MagicZone.show_element = not MagicZone.show_element
-		KEY_N: _night(sun.light_energy > 0.5)
+		KEY_N: _night(sun.light_energy > 0.92)
 		KEY_T: Engine.time_scale = 1.0 if Engine.time_scale < 1.0 else 0.25
 
-func _film(shown: Node3D, path: String) -> void:
-	for frame in (100 if not shown.has_method("dismiss") else 340):
+func _film(shown: Node3D, path: String, fps: float) -> void:
+	for frame in int((5.0 if SpellBook.is_support(shown.spell) else 11.4 if shown.has_method("dismiss") else 3.4) * fps):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s_%03d.jpg" % [path, frame], 0.92)
-		shown._process(1.0 / 30.0)
+		shown._process(1.0 / fps)
 		if shown.is_queued_for_deletion(): break
 	await get_tree().process_frame
 
@@ -150,15 +172,18 @@ func _capture(options: Dictionary) -> void:
 	if options.has("size"): size = Vector2i(int(options.size.get_slice("x", 0)), int(options.size.get_slice("x", 1)))
 	get_window().size = size
 	var wanted: PackedStringArray = options.get("spells", "").split(",", false)
-	for at in SpellBook.all().size():
-		var spell: Dictionary = SpellBook.all()[at]
+	for at in spells.size():
+		var spell: Dictionary = spells[at]
 		if not wanted.is_empty() and spell.id not in wanted: continue
+		if options.has("support") and not SpellBook.is_support(spell): continue
+		index = at
+		_look()
 		seed(at)
 		var shown := _cast(at) if not options.has("charge") else _charge(at)
 		shown.set_process(false)
 		var land: float = shown._land_time
 		if options.has("film"):
-			await _film(shown, String(options["capture-dir"]).path_join("%02d" % at))
+			await _film(shown, String(options["capture-dir"]).path_join("%02d" % at if not SpellBook.is_support(spell) else spell.id), float(options.get("fps", "30")))
 			continue
 		var times: Array = [land * 0.6, land + 0.04, land + 0.14, land + 0.35, land + 0.75, land + 1.35]
 		if options.has("times"): times = Array(options.times.split_floats(","))

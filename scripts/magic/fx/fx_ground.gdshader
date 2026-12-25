@@ -22,6 +22,7 @@ uniform float strength = 1.0;
 uniform float seed = 0.0;
 uniform float lift = 0.35;
 uniform float quick = 1.0;  // SIGIL: how many times faster it is drawn
+uniform vec3 pale : source_color = vec3(0.93, 0.98, 1.0); // FROST: its veins
 uniform float plates = 0.0; // CRACKS: 1 breaks the ground into slabs instead of forking
 
 void vertex() {
@@ -142,7 +143,7 @@ void fragment() {
 		}
 		float rime = reach * (0.42 + 0.35 * veins + 0.3 * fine * n);
 		body = clamp(rime, 0.0, 0.9) * show;
-		light = laid(mix(color, vec3(0.93, 0.98, 1.0), 0.35 + 0.6 * veins), body) + shine(hot * exp(-r * 5.0) * pow(1.0 - k, 4.0));
+		light = laid(mix(color, pale, 0.35 + 0.6 * veins), body) + shine(hot * exp(-r * 5.0) * pow(1.0 - k, 4.0));
 	} else if (kind == RIPPLE) {
 		float show = ramp(0.0, 0.1, time) * (1.0 - smoothstep(0.55, 1.0, k));
 		float n = texture(noise_map, np * 2.0).r;

@@ -1,6 +1,6 @@
 """Bakes the textures of the staff's spells into assets/fx/magic (scripts/magic/magic_fx*.gd use them).
 
-    python3 tools/magic_fx/bake.py [--work DIR] [--only gas,splash,noise,ground,rock]
+    python3 tools/magic_fx/bake.py [--work DIR] [--only gas,splash,noise,ground,rock,emblems]
 
 gas     blast / flame / puff: 3D gas simulations (fluid.c, needs gcc) as 8 x 8 flipbooks.
         R light on the smoke, G heat, B soft light, A opacity.
@@ -8,6 +8,7 @@ splash  a water crown thrown up by some 78,000 ballistic droplets, 8 x 6. R shee
 noise   tiling 512 px. R fbm, G ridged fbm, B cells, A cell edges.
 ground  R cracks, G magic circle, B the circle's halo, A crack halo.
 rock    tiling height-derived normal (RG), albedo (B) and cavity (A).
+emblems 4 x 4 signs of the support spells as distance fields (0.5 at the edge). R the shape, G what is engraved in it.
 Needs numpy, scipy, opencv and cairocffi. Everything is made here: no third-party artwork.
 """
 import argparse, math, os, subprocess
@@ -280,10 +281,266 @@ def ground():
     save("ground", np.stack([cracks, sigil, halo(sigil, ((4, 1), (14, 1.6))), halo(cracks, ((6, 1), (22, 1.2)))], -1))
 
 
+# In the order of the Emblem enum in scripts/magic/magic_support.gd.
+EMBLEMS = ["shield", "note", "notes", "clef", "sword", "chevron", "hourglass", "eye",
+           "wing", "skull", "gem", "bracket", "drop", "flame", "leaf", "star"]
+
+
+def emblems():
+    """Each sign is a function of (shape, engraving), two cairo contexts over -1..1 (y down) kept within 0.74."""
+    import cairocffi as cairo
+    from scipy.ndimage import distance_transform_edt
+    size, spread = 512, 0.24
+
+    def poly(c, points, close=True):
+        c.move_to(*points[0])
+        for x, y in points[1:]:
+            c.line_to(x, y)
+        if close:
+            c.close_path()
+
+    def line(c, points, width, close=False):
+        poly(c, points, close)
+        c.set_line_width(width)
+        c.stroke()
+
+    def oval(c, x, y, rx, ry, turned=0.0):
+        c.save()
+        c.translate(x, y)
+        c.rotate(turned)
+        c.scale(rx, ry)
+        c.new_sub_path()
+        c.arc(0, 0, 1, 0, 2 * math.pi)
+        c.restore()
+
+    def heater(c, k=1.0):
+        c.move_to(0, -0.74 * k)
+        c.curve_to(0.2 * k, -0.62 * k, 0.42 * k, -0.58 * k, 0.6 * k, -0.6 * k)
+        c.curve_to(0.64 * k, -0.05 * k, 0.46 * k, 0.46 * k, 0, 0.74 * k)
+        c.curve_to(-0.46 * k, 0.46 * k, -0.64 * k, -0.05 * k, -0.6 * k, -0.6 * k)
+        c.curve_to(-0.42 * k, -0.58 * k, -0.2 * k, -0.62 * k, 0, -0.74 * k)
+        c.close_path()
+
+    def shield(c, e):
+        heater(c)
+        c.fill()
+        heater(e, 0.8)
+        e.set_line_width(0.035)
+        e.stroke()
+        poly(e, [(0, -0.42), (0.09, -0.1), (0.34, -0.04), (0.09, 0.03), (0, 0.44), (-0.09, 0.03), (-0.34, -0.04), (-0.09, -0.1)])
+        e.fill()
+
+    def note(c, e):
+        oval(c, -0.16, 0.48, 0.27, 0.19, -0.42)
+        c.fill()
+        line(c, [(0.075, 0.42), (0.075, -0.7)], 0.075)
+        c.move_to(0.05, -0.72)
+        c.curve_to(0.12, -0.36, 0.56, -0.32, 0.36, 0.14)
+        c.curve_to(0.42, -0.14, 0.2, -0.24, 0.05, -0.3)
+        c.close_path()
+        c.fill()
+
+    def notes(c, e):
+        for x, y in ((-0.44, 0.5), (0.3, 0.38)):
+            oval(c, x, y, 0.23, 0.165, -0.42)
+            c.fill()
+        line(c, [(-0.245, 0.46), (-0.245, -0.44)], 0.07)
+        line(c, [(0.495, 0.34), (0.495, -0.56)], 0.07)
+        poly(c, [(-0.28, -0.5), (0.53, -0.62), (0.53, -0.4), (-0.28, -0.28)])
+        c.fill()
+        poly(c, [(-0.28, -0.2), (0.53, -0.32), (0.53, -0.22), (-0.28, -0.1)])
+        c.fill()
+
+    def clef(c, e):
+        # One stroke: from the curl in the middle out, up into the loop and down through it to the hook.
+        points = [(0.02, 0.17), (-0.13, 0.12), (-0.1, -0.06), (0.1, -0.08), (0.3, 0.1), (0.2, 0.36), (-0.05, 0.4), (-0.33, 0.26), (-0.34, -0.02),
+                  (-0.12, -0.26), (0.1, -0.46), (0.14, -0.66), (0.05, -0.73), (-0.06, -0.55), (-0.02, -0.25), (0.06, 0.2), (0.11, 0.55), (0.02, 0.7), (-0.13, 0.67), (-0.14, 0.58)]
+        widths = [3, 4, 5, 7, 10, 9, 8, 11, 11, 9, 8, 8, 5, 6, 7, 6, 6, 6, 7, 9]
+        fine = []
+        for i in range(len(points) - 1):
+            a, b, d, f = (np.array(points[min(max(j, 0), len(points) - 1)]) for j in (i - 1, i, i + 1, i + 2))
+            for t in np.linspace(0, 1, 40, endpoint=False):
+                at = 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - f) * t * t + (3 * b - a - 3 * d + f) * t ** 3)
+                fine.append((at[0], at[1], widths[i] + (widths[i + 1] - widths[i]) * t))
+        for x, y, w in fine:
+            oval(c, x, y, w * 0.0052, w * 0.0052)
+            c.fill()
+        oval(c, -0.12, 0.6, 0.075, 0.075)
+        c.fill()
+
+    def sword(c, e):
+        poly(c, [(0, -0.74), (0.085, -0.56), (0.07, 0.28), (-0.07, 0.28), (-0.085, -0.56)])
+        c.fill()
+        poly(c, [(-0.34, 0.2), (-0.1, 0.27), (0.1, 0.27), (0.34, 0.2), (0.3, 0.34), (0.08, 0.38), (-0.08, 0.38), (-0.3, 0.34)])
+        c.fill()
+        line(c, [(0, 0.34), (0, 0.62)], 0.09)
+        oval(c, 0, 0.66, 0.085, 0.085)
+        c.fill()
+        line(e, [(0, -0.5), (0, 0.2)], 0.03)
+        oval(e, 0, 0.31, 0.04, 0.04)
+        e.fill()
+
+    def chevron(c, e):
+        for up in (-0.36, 0.14):
+            poly(c, [(0, up - 0.26), (0.58, up + 0.24), (0.58, up + 0.46), (0, up + 0.03), (-0.58, up + 0.46), (-0.58, up + 0.24)])
+            c.fill()
+
+    def hourglass(c, e):
+        for side in (-1, 1):
+            poly(c, [(-0.5, side * 0.72), (0.5, side * 0.72), (0.5, side * 0.58), (-0.5, side * 0.58)])
+            c.fill()
+            c.move_to(-0.4, side * 0.6)
+            c.curve_to(-0.4, side * 0.24, -0.05, side * 0.16, -0.05, 0)
+            c.line_to(0.05, 0)
+            c.curve_to(0.05, side * 0.16, 0.4, side * 0.24, 0.4, side * 0.6)
+            c.close_path()
+            c.fill()
+            line(c, [(side * 0.46, -0.62), (side * 0.46, 0.62)], 0.055)
+        poly(e, [(-0.25, -0.27), (0.25, -0.27), (0.03, -0.06), (0.012, 0.3), (0.3, 0.52), (-0.3, 0.52), (-0.012, 0.3), (-0.03, -0.06)])
+        e.fill()
+
+    def eye(c, e):
+        c.move_to(-0.74, 0.02)
+        c.curve_to(-0.4, -0.5, 0.4, -0.5, 0.74, 0.02)
+        c.curve_to(0.4, 0.46, -0.4, 0.46, -0.74, 0.02)
+        c.close_path()
+        c.fill()
+        oval(e, 0, 0, 0.27, 0.27)
+        e.set_line_width(0.07)
+        e.stroke()
+        poly(e, [(0, -0.2), (0.06, 0), (0, 0.2), (-0.06, 0)])
+        e.fill()
+
+    def wing(c, e):
+        # Three rows of feathers fanning back from the shoulder at the lower left.
+        for row, (count, far, wide) in enumerate(((6, 1.3, 0.095), (5, 0.92, 0.085), (4, 0.56, 0.075))):
+            for i in range(count):
+                k = i / (count - 1)
+                angle = -1.36 + 1.3 * k + 0.04 * row
+                reach = far * (1.0 - 0.42 * k ** 1.3)
+                c.save()
+                c.translate(-0.56 + 0.05 * k, 0.5 - 0.12 * k)
+                c.rotate(angle)
+                c.move_to(0, -wide * 0.5)
+                c.curve_to(reach * 0.5, -wide * 1.5, reach * 0.9, -wide * 1.1, reach, 0.05)
+                c.curve_to(reach * 0.8, wide * 1.0, reach * 0.4, wide * 0.9, 0, wide * 0.5)
+                c.close_path()
+                c.fill()
+                c.restore()
+                e.save()
+                e.translate(-0.56 + 0.05 * k, 0.5 - 0.12 * k)
+                e.rotate(angle)
+                line(e, [(reach * 0.42, 0.075), (reach * 0.93, 0.062)], 0.022)
+                e.restore()
+
+    def skull(c, e):
+        oval(c, 0, -0.17, 0.56, 0.5)
+        c.fill()
+        poly(c, [(-0.33, 0.1), (0.33, 0.1), (0.29, 0.58), (0.14, 0.66), (-0.14, 0.66), (-0.29, 0.58)])
+        c.fill()
+        for side in (-1, 1):
+            oval(e, side * 0.235, -0.06, 0.165, 0.15, side * 0.35)
+            e.fill()
+            line(e, [(side * 0.09, 0.42), (side * 0.085, 0.64)], 0.032)
+        poly(e, [(0, 0.12), (0.075, 0.27), (-0.075, 0.27)])
+        e.fill()
+
+    def gem(c, e):
+        poly(c, [(0, -0.74), (0.34, -0.3), (0.34, 0.26), (0, 0.74), (-0.34, 0.26), (-0.34, -0.3)])
+        c.fill()
+        line(e, [(0, -0.7), (-0.12, -0.24), (-0.12, 0.24), (0, 0.7), (0.12, 0.24), (0.12, -0.24)], 0.026, True)
+        for side in (-1, 1):
+            line(e, [(side * 0.33, -0.3), (side * 0.12, -0.24)], 0.026)
+            line(e, [(side * 0.33, 0.26), (side * 0.12, 0.24)], 0.026)
+
+    def bracket(c, e):
+        for x in (-1, 1):
+            for y in (-1, 1):
+                poly(c, [(x * 0.72, y * 0.72), (x * 0.26, y * 0.72), (x * 0.36, y * 0.62), (x * 0.62, y * 0.62), (x * 0.62, y * 0.36), (x * 0.72, y * 0.26)])
+                c.fill()
+        for angle in range(4):
+            c.save()
+            c.rotate(angle * math.pi / 2)
+            poly(c, [(0, -0.2), (0.045, -0.46), (-0.045, -0.46)])
+            c.fill()
+            c.restore()
+
+    def drop(c, e):
+        c.move_to(0, -0.74)
+        c.curve_to(0.12, -0.3, 0.46, -0.08, 0.46, 0.26)
+        c.curve_to(0.46, 0.9, -0.46, 0.9, -0.46, 0.26)
+        c.curve_to(-0.46, -0.08, -0.12, -0.3, 0, -0.74)
+        c.fill()
+        e.arc(0, 0.26, 0.29, 1.9, 2.9)
+        e.set_line_width(0.07)
+        e.stroke()
+
+    def flame(c, e):
+        def tongue(d, k, down):
+            d.save()
+            d.translate(0, down)
+            d.scale(k, k)
+            d.move_to(0.02, -0.74)
+            d.curve_to(0.16, -0.4, 0.56, -0.16, 0.5, 0.28)
+            d.curve_to(0.46, 0.56, 0.22, 0.72, 0, 0.72)
+            d.curve_to(-0.3, 0.72, -0.52, 0.5, -0.5, 0.2)
+            d.curve_to(-0.48, 0.0, -0.36, -0.1, -0.34, -0.32)
+            d.curve_to(-0.22, -0.24, -0.16, -0.14, -0.14, -0.02)
+            d.curve_to(0.02, -0.2, 0.08, -0.46, 0.02, -0.74)
+            d.close_path()
+            d.restore()
+        tongue(c, 1.0, 0)
+        c.fill()
+        tongue(e, 0.5, 0.3)
+        e.fill()
+
+    def leaf(c, e):
+        c.move_to(0, -0.74)
+        c.curve_to(0.56, -0.36, 0.52, 0.26, 0.03, 0.5)
+        c.line_to(0.03, 0.74)
+        c.line_to(-0.03, 0.74)
+        c.line_to(-0.03, 0.5)
+        c.curve_to(-0.52, 0.26, -0.56, -0.36, 0, -0.74)
+        c.fill()
+        line(e, [(0, -0.52), (0, 0.5)], 0.03)
+        for y in (-0.22, 0.04, 0.28):
+            for side in (-1, 1):
+                line(e, [(0, y), (side * 0.24, y - 0.17)], 0.026)
+
+    def star(c, e):
+        points = []
+        for i in range(8):
+            angle, r = math.pi * i / 4 - math.pi / 2, (0.74 if i % 4 == 0 else 0.5 if i % 2 == 0 else 0.13)
+            points.append((math.cos(angle) * r, math.sin(angle) * r))
+        poly(c, points)
+        c.fill()
+
+    def field(surface):
+        image = np.frombuffer(surface.get_data(), np.uint8).reshape(size, surface.get_stride())[:, :size] > 127
+        far = (distance_transform_edt(image) - distance_transform_edt(~image)) / (size / 2)
+        return cv2.resize(np.clip(far / spread * 0.5 + 0.5, 0, 1).astype(np.float32), (CELL, CELL), interpolation=cv2.INTER_AREA)
+
+    made = []
+    for name in EMBLEMS:
+        layers = []
+        for _ in range(2):
+            surface = cairo.ImageSurface(cairo.FORMAT_A8, size, size)
+            context = cairo.Context(surface)
+            context.translate(size / 2, size / 2)
+            context.scale(size / 2, size / 2)
+            context.set_source_rgba(1, 1, 1, 1)
+            context.set_line_join(cairo.LINE_JOIN_ROUND)
+            layers.append((surface, context))
+        locals()[name](layers[0][1], layers[1][1])
+        shape, engraved = (field(surface) for surface, _ in layers)
+        made.append(np.stack([shape, engraved, np.zeros_like(shape), np.ones_like(shape)], -1))
+    save("emblems", sheet(made, 4))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--work", default="/tmp/magic_fx")
-    parser.add_argument("--only", default="gas,splash,noise,ground,rock")
+    parser.add_argument("--only", default="gas,splash,noise,ground,rock,emblems")
     arguments = parser.parse_args()
     os.makedirs(arguments.work, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
