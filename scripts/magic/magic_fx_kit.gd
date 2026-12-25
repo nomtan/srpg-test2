@@ -17,10 +17,8 @@ const ZONE := preload("res://scripts/magic/fx/fx_zone.gdshader")
 const CURTAIN := preload("res://scripts/magic/fx/fx_curtain.gdshader")
 const CORE := preload("res://scripts/magic/fx/fx_core.gdshader")
 const AURA := preload("res://scripts/magic/fx/fx_aura.gdshader")
-const EMBLEM := preload("res://scripts/magic/fx/fx_emblem.gdshader")
-const WARD := preload("res://scripts/magic/fx/fx_ward.gdshader")
-const STAFF := preload("res://scripts/magic/fx/fx_staff.gdshader")
-const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE, AURA, EMBLEM, WARD, STAFF]
+const FILM := preload("res://scripts/magic/fx/fx_film.gdshader")
+const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE, AURA, FILM]
 
 ## Draws every spell like an illustration: flat tones, clean edges, a white core in a colored glow. false gives back the
 ## softer, painted light they had before (key I on the magic_fx_stage).
@@ -33,7 +31,6 @@ const SPLASH := preload("res://assets/fx/magic/splash.png")
 const NOISE := preload("res://assets/fx/magic/noise.png")
 const GROUND_MAP := preload("res://assets/fx/magic/ground.png")
 const ROCK_MAP := preload("res://assets/fx/magic/rock.png")
-const EMBLEMS := preload("res://assets/fx/magic/emblems.png")
 
 ## Rings of a crystal and of a slab of rock: height along it, and width there.
 const CRYSTAL_RINGS := [Vector2(0.0, 0.8), Vector2(0.14, 1.0), Vector2(0.56, 0.74), Vector2(0.84, 0.36)]
@@ -45,8 +42,6 @@ static var _sphere: SphereMesh
 static var _arrow: ArrayMesh
 static var _blade: ArrayMesh
 static var _dome: ArrayMesh
-static var _sheet: QuadMesh
-static var _panes: ArrayMesh
 static var _boulders: Array[ArrayMesh] = []
 
 
@@ -69,17 +64,9 @@ static func material(shader: Shader, parameters: Dictionary) -> ShaderMaterial:
 	made.set_shader_parameter("noise_map", NOISE)
 	made.set_shader_parameter("inked", 1.0 if illustrated else 0.0)
 	if shader == GROUND or shader == ZONE: made.set_shader_parameter("ground_map", GROUND_MAP)
-	if shader == EMBLEM: made.set_shader_parameter("emblem_map", EMBLEMS)
 	if shader == ROCK: made.set_shader_parameter("rock_map", ROCK_MAP)
 	for key in parameters: made.set_shader_parameter(key, parameters[key])
 	return made
-
-## A quad with enough columns to be bent into a shield.
-static func sheet() -> QuadMesh:
-	if _sheet == null:
-		_sheet = QuadMesh.new()
-		_sheet.subdivide_width = 11
-	return _sheet
 
 ## Open cylinder of radius 1 standing on y 0..1, UV y 0 at its foot.
 static func cylinder() -> ArrayMesh:
@@ -211,72 +198,6 @@ static func curtain(middle: Vector3, r: float, ground: Callable) -> ArrayMesh:
 			tool.set_uv(Vector2(float(side) / SIDES, float(row) / ROWS))
 			tool.add_vertex(feet[side])
 	_index_rows(tool, SIDES, ROWS)
-	return tool.commit()
-
-## A ball of radius 1 out of six-sided panes (and the twelve five-sided ones it cannot do without), each its own flat
-## piece for fx_ward to move: UV x = 0 in its middle and 1 at its edge, UV2 = (its height, luck), CUSTOM0 = its middle.
-static func panes() -> ArrayMesh:
-	if _panes: return _panes
-	const FINE := 4
-	var golden := (1.0 + sqrt(5.0)) / 2.0
-	var corners: Array[Vector3] = []
-	for a: float in [-1.0, 1.0]:
-		for b: float in [-golden, golden]:
-			corners.append_array([Vector3(a, b, 0).normalized(), Vector3(0, a, b).normalized(), Vector3(b, 0, a).normalized()])
-	var side := corners[0].distance_to(corners[1])
-	for corner in corners: side = minf(side, corners[0].distance_to(corner) if corner != corners[0] else side)
-	# Every face of the icosahedron split into FINE x FINE triangles; the panes are what lies round each of their points.
-	var around := {}
-	for i in 12:
-		for j in range(i + 1, 12):
-			for l in range(j + 1, 12):
-				if maxf(corners[i].distance_to(corners[j]), maxf(corners[j].distance_to(corners[l]), corners[i].distance_to(corners[l]))) > side * 1.1: continue
-				var point := func(u: int, v: int) -> Vector3: return (corners[i] * (FINE - u - v) + corners[j] * u + corners[l] * v).normalized()
-				for u in FINE:
-					for v in FINE - u:
-						_note_face(around, [point.call(u, v), point.call(u + 1, v), point.call(u, v + 1)])
-						if u + v < FINE - 1: _note_face(around, [point.call(u + 1, v), point.call(u + 1, v + 1), point.call(u, v + 1)])
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	tool.set_custom_format(0, SurfaceTool.CUSTOM_RGB_FLOAT)
-	for pane: Dictionary in around.values():
-		var out: Vector3 = pane.at
-		var right := out.cross(Vector3(0.31, 0.2, 0.93)).normalized()
-		var up := right.cross(out)
-		var rim: Array = pane.rim
-		rim.sort_custom(func(a: Vector3, b: Vector3) -> bool: return atan2(a.dot(up), a.dot(right)) < atan2(b.dot(up), b.dot(right)))
-		var middle := Vector3.ZERO
-		for corner: Vector3 in rim: middle += corner / rim.size()
-		tool.set_normal(out)
-		tool.set_uv2(Vector2(out.y, rng.randf()))
-		tool.set_custom(0, Color(middle.x, middle.y, middle.z))
-		for index in rim.size():
-			for corner: Array in [[middle, 0.0], [rim[(index + 1) % rim.size()], 1.0], [rim[index], 1.0]]:
-				tool.set_uv(Vector2(corner[1], 0.0))
-				tool.add_vertex(corner[0])
-	_panes = tool.commit()
-	return _panes
-
-static func _note_face(around: Dictionary, face: Array) -> void:
-	var middle: Vector3 = ((face[0] + face[1] + face[2]) / 3.0).normalized()
-	for corner: Vector3 in face:
-		var key := Vector3i((corner * 1000.0).round())
-		if not around.has(key): around[key] = {"at": corner, "rim": []}
-		around[key].rim.append(middle)
-
-## A band `wide` (half its height) along `points`, standing upright. UV = (across it -1..1, along it 0..1).
-static func band(points: PackedVector3Array, wide: float) -> ArrayMesh:
-	const ROWS := 2
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in ROWS + 1:
-		var across := lerpf(-1.0, 1.0, float(row) / ROWS)
-		for index in points.size():
-			tool.set_uv(Vector2(across, float(index) / (points.size() - 1)))
-			tool.add_vertex(points[index] + Vector3.UP * across * wide)
-	_index_rows(tool, points.size() - 1, ROWS)
 	return tool.commit()
 
 static func _index_rows(tool: SurfaceTool, sides: int, rows: int) -> void:

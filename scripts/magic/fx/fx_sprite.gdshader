@@ -27,7 +27,6 @@ uniform float soft = 0.35;
 uniform float cover = 1.0;             // how much gas hides what is behind it
 uniform float heat = 1.0;
 uniform float upright = 0.0;           // 1: turns about the vertical only and stands on its foot
-uniform vec3 soot = vec3(0.24, 0.085, 0.04); // FIRE: what is left where it has gone out
 uniform vec3 heat_low : source_color = vec3(0.62, 0.17, 0.03);
 uniform vec3 heat_mid : source_color = vec3(1.0, 0.5, 0.1);
 uniform vec3 heat_high : source_color = vec3(1.0, 0.86, 0.45);
@@ -176,7 +175,7 @@ void fragment() {
 		h -= stands * (0.85 * smoothstep(-0.55, 0.75, q.y) + 0.45 * smoothstep(0.55, 1.0, k));
 		h = mix(min(h, 0.2), h, smoothstep(0.0, 0.05, f));
 		float shape = smoothstep(0.0, mix(0.02 + 0.07 * old, 0.02 + 0.04 * high, stands), f);
-		vec3 fire = mix(soot, heat_low * 0.7, smoothstep(-0.7, 0.05, h));
+		vec3 fire = mix(vec3(0.24, 0.085, 0.04), heat_low * 0.7, smoothstep(-0.7, 0.05, h));
 		fire = mix(fire, heat_low, smoothstep(0.0, 0.25, h));
 		fire = mix(fire, heat_mid, smoothstep(0.2, 0.55, h));
 		fire = mix(fire, mix(heat_mid, heat_high, 0.75), smoothstep(0.55, 0.95, h));

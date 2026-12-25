@@ -15,6 +15,7 @@ uniform float strength = 1.0;
 uniform float draw_time = 0.06; // seconds from one end to the other
 uniform float seed = 0.0;
 uniform float tail = 0.4;       // THREAD: length of the lit part
+uniform float tip = 0.0;        // THREAD: 1 runs out to a point at its head too
 uniform float lift = 0.3;
 
 varying float age;
@@ -98,6 +99,7 @@ void fragment() {
 	} else {
 		float head = drawn * (1.0 + tail);
 		float lit = smoothstep(head - tail, head, UV.y) * step(UV.y, head);
+		across /= mix(1.0, max(smoothstep(head, head - 0.07, UV.y), 0.02), tip);
 		float core = smoothstep(0.22, 0.0, across);
 		float halo = pow(max(1.0 - across, 0.0), 2.6);
 		light = (hot * core + color * halo * 0.8) * lit * strength;
