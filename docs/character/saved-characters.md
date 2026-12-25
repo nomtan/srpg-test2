@@ -46,6 +46,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | ミニキャラの目の形（9番目の「ツリ目三白眼」以降の8種類） | 輪郭は `tools/bake_mini_drawn_eyes.py`（実行すると `mini_drawn_eyes.png` を書き出す）、瞳の位置・大きさは `mini.gdshader` の `DRAWN_IRIS`、瞳の絵は不気味目と共通の `eerie_iris` |
 | ミニキャラのしわと目の傷（「顔」の「しわ」「目の傷」。右目・左目はキャラから見た向き。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `face_wrinkles`・`eye_scar` |
+| ミニキャラの目と眉毛の位置（「顔」の「目の間隔」「目の高さ」「眉毛の間隔」「眉毛の高さ」。100% が元の位置。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `eye_shift`・`brow_shift`、スライダーの範囲は `mini_editor.gd`。確認：`godot --headless --path . --script res://test/mini_face_position_test.gd` |
 | ミニキャラのエルフの耳（「顔」の「耳の種類」「耳の長さ」。キャラと一緒に保存） | `scripts/character_edit/mini_ears.gd`（素体の耳を先端へ伸ばす。向きと長さは `REACH`、反りは `LIFT`、細さは `TAPER`、スライダーの範囲は `LENGTHS`）。確認：`godot --headless --path . --script res://test/mini_ears_test.gd` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 
@@ -55,7 +56,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 
 ## ミニキャラの表情
 
-エディット画面の「表情」で「通常」と33種類の表情を試せます。「顔をアップ」で拡大、「順番に再生」で自動的に切り替わります。目の色・まぶたと眉の種類・肌の色などキャラの設定は保ったまま、眉・まぶた・瞳・口と、涙・汗・赤面などの記号を重ねます。しぐさ・歩行・攻撃と同時に使えます（しぐさ自身の表情より優先）。
+エディット画面の「表情」で「通常」と34種類の表情を試せます。「顔をアップ」で拡大、「順番に再生」で自動的に切り替わります。目の色・まぶたと眉の種類・肌の色などキャラの設定は保ったまま、眉・まぶた・瞳・口と、涙・汗・赤面などの記号を重ねます。しぐさ・歩行・攻撃と同時に使えます（しぐさ自身の表情より優先）。
 
 - 表情は保存データに含めません。同じキャラを場面ごとに違う表情で使えます。
 - マップでは SavedCharacter の `Expression` に ID を入れるか、`npc.set_expression("anger")` で切り替えます。`""` で元の顔に戻ります。ID は `mini_expressions.gd` の `LIST` のキーです。

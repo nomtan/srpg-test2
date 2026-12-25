@@ -269,10 +269,14 @@ func _ui() -> void:
 	_pick("瞳の種類","eye_type",["標準","糸目","竜眼","魔族","魔眼","悪魔","渦巻き","星眼","白濁","異形"])
 	_color("目の色","eye","8c8894")
 	_pick("眉毛の種類","brow_type",["ノーマル","太眉","細眉","つり眉","困り眉","麻呂眉","一文字眉","への字眉","三日月眉","ボサボサ眉","剣眉"])
+	_slider("眉毛の間隔","brow_gap",80,120)
+	_slider("眉毛の高さ","brow_height",70,130)
 	_color("眉毛の色","brow_color","b46851")
 	_color("アイラインの色","liner_color","431e19")
 	_color("まつ毛の色","lash_color","1f0c09")
 	_slider("目の大きさ","eye_scale",80,120)
+	_slider("目の間隔","eye_gap",80,120)
+	_slider("目の高さ","eye_height",70,130)
 	_slider("目の開き","eye_opening",0,100,40)
 	_slider("瞳の大きさ","iris_size",60,140)
 	_slider("まつ毛の長さ","lash",0,100,40)
@@ -483,7 +487,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else 1. if key == "ear_length" else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

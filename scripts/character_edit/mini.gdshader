@@ -100,6 +100,17 @@ uniform int mouth_shape = 0;
 uniform sampler2D mouths : filter_linear_mipmap, repeat_disable;
 uniform float lash;
 uniform float eye_scale = 1.;
+uniform float eye_gap = 1.; // distance between the eyes, 1 as sculpted
+uniform float eye_height = 1.; // 1 as sculpted, .1 more raises the eyes by 5 thousandths
+uniform float brow_gap = 1.; // and between the brows
+uniform float brow_height = 1.; // 1 as painted, .1 more raises the brows by 5 thousandths
+// How far outwards and up the eyes and the brows move.
+vec2 eye_shift() {
+	return vec2(.067*(eye_gap-1.),.05*(eye_height-1.));
+}
+vec2 brow_shift() {
+	return vec2(.0745*(brow_gap-1.),.05*(brow_height-1.));
+}
 uniform float eye_opening = .4;
 uniform float wrinkle = 0.;
 uniform int scar = 0; // over an eye, bits: 1 the right one, 2 the left one (of the character)
@@ -1035,7 +1046,7 @@ vec3 draw_drop(vec3 base, vec2 d, float amount) {
 
 // Cartoon marks on the cheeks, in rest space like the mouth.
 vec3 draw_marks(vec3 base, vec2 pos, float blush_amount) {
-	vec2 cheek = vec2(abs(pos.x)-.082,pos.y-.716);
+	vec2 cheek = vec2(abs(pos.x)-.082,pos.y-.716-min(eye_shift().y,0.)); // clear of lowered eyes
 	float glow = 1.-smoothstep(.2,1.,length(cheek/vec2(.034,.018)));
 	// Parallel strokes leaning the same way on both sides.
 	vec2 local = vec2(pos.x-sign(pos.x)*.082-.45*cheek.y,cheek.y);
@@ -1050,6 +1061,9 @@ vec3 draw_marks(vec3 base, vec2 pos, float blush_amount) {
 vec3 draw_expression_marks(vec3 base, vec2 pos) {
 	float x = abs(pos.x);
 	float y = pos.y-(female ? 0. : .004);
+	// What belongs to the eyes follows them, and the cheeks make way for lowered ones.
+	vec2 eye_pos = vec2(x,y)-eye_shift();
+	float below = y-min(eye_shift().y,0.);
 	// Soft shade falling from the brows, narrowing down the nose.
 	float down = clamp((.806-y)/.066,0.,1.);
 	float shade = (1.-smoothstep(.006,.052-.020*down,x))*smoothstep(0.,.45,down)*(1.-smoothstep(.45,1.,down));
@@ -1058,10 +1072,10 @@ vec3 draw_expression_marks(vec3 base, vec2 pos) {
 	float rise = y-.727-.010*(1.-smoothstep(.0,.045,x));
 	float band = exp(-rise*rise/(rise > 0. ? .00011 : .00026))*(1.-smoothstep(.060,.118,x));
 	// It stays below the eyes, which carry their own paint.
-	band *= mix(1.,1.-smoothstep(.733,.743,y),smoothstep(.030,.046,x));
+	band *= mix(1.,1.-smoothstep(.733,.743,below),smoothstep(.030,.046,x));
 	float slant = pos.x-.45*(y-.73);
 	float hatch = 1.-smoothstep(.0008,.0016,abs(fract(slant/.0095)-.5)*.0095);
-	hatch *= smoothstep(.721,.724,y)*(1.-smoothstep(.737,.740,y))*(1.-smoothstep(.088,.092,x));
+	hatch *= smoothstep(.721,.724,y)*(1.-smoothstep(.737,.740,below))*(1.-smoothstep(.088,.092,x));
 	float brow_heat = smoothstep(.800,.830,y)*(1.-smoothstep(.835,.905,y))*(1.-smoothstep(.05,.115,x));
 	float heat = max(min(ex_flush,1.)*max(.62*band,.55*hatch),.46*max(ex_flush-1.,0.)*brow_heat);
 	base = mix(base,vec3(.95,.40,.36),heat);
@@ -1069,28 +1083,30 @@ vec3 draw_expression_marks(vec3 base, vec2 pos) {
 	float crease_ink = max(stroke(vec2(x,y),vec2(.017,.801),vec2(-.006,.013),.0013),
 		stroke(vec2(x,y),vec2(.012,.796),vec2(.004,.006),.0010));
 	base = mix(base,vec3(.68,.33,.27),.75*ex_furrow*crease_ink);
-	float u = (x-.074)/.027;
+	float u = (eye_pos.x-.074)/.027;
 	float bags = 0.;
 	for (int i=0;i<3;i++) {
 		float k = float(i);
-		float line = abs(y-(.7365-.0038*k+.0035*u*u+.0012*u));
+		float line = abs(eye_pos.y-(.7365-.0038*k+.0035*u*u+.0012*u));
 		bags = max(bags,(1.-smoothstep(.0004,.0013,line))*(1.-smoothstep(.55,.95-.15*k,abs(u-.25*k))));
 	}
 	base = mix(base,vec3(.45,.24,.22),.62*ex_bags*bags);
 	float strand = (pos.x+.079)/.0068;
 	float drop_end = .706+.006*abs(floor(strand+.5));
 	float gloom = (1.-smoothstep(.0005,.0012,abs(strand-floor(strand+.5))*.0068))*step(abs(strand),2.5)
-		*smoothstep(drop_end,drop_end+.010,y)*(1.-smoothstep(.732,.734,y));
+		*smoothstep(drop_end,drop_end+.010,y)*(1.-smoothstep(.732,.734,below));
 	base = mix(base,vec3(.33,.29,.42),.72*ex_gloom*gloom);
 	if (ex_tears==2) {
-		vec2 d = (vec2(x,y)-vec2(.086,.7455))/vec2(.024,.0082);
+		vec2 d = (eye_pos-vec2(.086,.7455))/vec2(.024,.0082);
 		d.y -= .55*d.x*d.x+.12*d.x;
 		float inside = 1.-length(d);
 		vec3 water = mix(vec3(.50,.64,.76),vec3(.93,.98,1.),smoothstep(.06,.30,inside));
 		base = mix(base,water,(.94-.34*smoothstep(.25,.7,inside))*smoothstep(-.05,.05,inside));
-		base = draw_drop(base,vec2(x,pos.y)-vec2(.099,.713),1.);
+		// Kept on the cheek, which narrows downwards.
+		vec2 inward = min(eye_shift(),vec2(0.));
+		base = draw_drop(base,vec2(x-inward.x-inward.y,pos.y-.6*inward.y)-vec2(.099,.713),1.);
 	} else if (ex_tears==1) {
-		base = draw_drop(base,vec2(pos.x+.106,y-.742),1.);
+		base = draw_drop(base,vec2(pos.x+.106+eye_shift().x,eye_pos.y-.742),1.);
 	}
 	if ((ex_sweat&1)!=0) base = draw_drop(base,pos-vec2(.101,.722),1.);
 	if ((ex_sweat&2)!=0) base = draw_drop(base,pos-vec2(.072,.868),1.);
@@ -1237,10 +1253,19 @@ vec2 sword_brow(vec2 p) {
 	return vec2(smoothstep(-.0006,.0006,inside),1.-smoothstep(.0009,.0021,inside));
 }
 
+// The brow painted in the atlas, redrawn where it can be moved.
+float painted_brow(vec2 p) {
+	float h = female ? .8320-2.3*(p.x-.091)*(p.x-.091) : .8308+.180*(p.x-.082);
+	float r = female ? .0041*smoothstep(.030,.048,p.x)*(1.-smoothstep(.050,.126,p.x))
+		: .0031*smoothstep(.036,.064,p.x)*(1.-smoothstep(.080,.121,p.x));
+	return (1.-smoothstep(-.0005,.0005,abs(p.y-h)-r))*smoothstep(0.,.0005,r);
+}
+
 // Mirrored face coordinates. t runs from the inner end to the temple.
 // pose: raise, tilt, arch and pinch of an expression, in thousandths.
 float styled_brow(vec2 p, vec4 pose, out float outline) {
 	outline = 0.;
+	if (brow_type==0 && !ex_brows) return painted_brow(p);
 	pose *= .001;
 	p.x += pose.w;
 	float t = (p.x-.031)/.087;
@@ -1339,10 +1364,10 @@ vec2 face_wrinkles(vec2 p) {
 vec2 eye_scar(vec3 p, float slant) {
 	float t = (.880-p.y)/.180;
 	if (t <= 0. || t >= 1. || p.x <= 0.) return vec2(0.);
-	float off = p.x-(.0415+.068*t-.0195*t*t);
+	float off = p.x-eye_shift().x-(.0415+.068*t-.0195*t*t);
 	// The bases are stepped between the brow and the lid. Seen from the side, a cut projected straight from the
 	// front would zigzag down those steps: follow the line of sight back to the even slope of the brow.
-	float slope = .102+.037*smoothstep(.765,.850,p.y)-.42*off;
+	float slope = .102+.037*smoothstep(.765,.850,p.y)-.42*(off+eye_shift().x);
 	off -= slant*(p.z-slope)*smoothstep(.765,.785,p.y)*(1.-smoothstep(.835,.850,p.y));
 	float width = .0145*t*pow(1.-t,.6);
 	float aa = clamp(fwidth(off)*.6,.0003,.002);
@@ -1409,8 +1434,10 @@ void fragment() {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
 			vec3 face = c*skin/vec3(1.,.79,.66);
-			bool custom_brow = (brow_type>0 || ex_brows) && z>.05 && x<.135 && e.y>(brow_type==10 ? .765 : .790) && e.y<.890;
-			if (custom_brow && e.y>.812) {
+			float painted = c.g;
+			// The brow of the atlas cannot move: once shifted, it is drawn like the other styles.
+			bool custom_brow = brow_type>0 || ex_brows || brow_gap!=1. || brow_height!=1.;
+			if (custom_brow && z>.05 && x<.135 && e.y>.812 && e.y<.890) {
 				// Remove the painted brow before compositing the scaled eyes.
 				float ridge = .823+.155*(x-.04)+(female ? .005 : 0.);
 				float patch = (1.-smoothstep(.007,.023,abs(e.y-ridge)))
@@ -1421,8 +1448,8 @@ void fragment() {
 				NORMAL = normalize(mix(NORMAL,forehead,patch));
 			}
 			// Inverse-map the complete eye around its own centre, including lashes and blink.
-			float ex = .067+(x-.067)/eye_scale;
-			float ey = .766+(e.y-.766)/eye_scale;
+			float ex = .067+(x-eye_shift().x-.067)/eye_scale;
+			float ey = .766+(e.y-eye_shift().y-.766)/eye_scale;
 			float eye_paint = 0.; // where the skin is hidden by the eye
 			// The sculpted socket stays put even when the painted lids shrink.
 			// Blend lighting across the entire socket, independently of the blink mask.
@@ -1432,12 +1459,14 @@ void fragment() {
 					*smoothstep(.058,.078,z);
 				vec3 soft_normal = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,e.y-.789,.18));
 				NORMAL = normalize(mix(NORMAL,soft_normal,socket));
-				if (eye_scale < 1.) {
-					float original = smoothstep(.006,.038,x)*smoothstep(.0,.016,min(.128-x,min(e.y-.709,.816-e.y)));
+				bool moved = eye_gap != 1. || eye_height != 1.;
+				if (eye_scale < 1. || moved) {
+					float original = smoothstep(.006,.038,x)*smoothstep(.0,.016,min((moved ? .137 : .128)-x,min(e.y-.709,(moved ? .824 : .816)-e.y))); // all of the lashes once moved
 					face = mix(face,skin,max(original,socket*(1.-smoothstep(.808,.816,e.y))));
 				}
 			}
-			if (z>.058 && ex<.128 && ey>.709 && ey<.816) {
+			// Further out, the face curves away.
+			if (z>.058-2.*max(eye_shift().x,0.) && ex<.128 && ey>.709 && ey<.816) {
 				float edge = smoothstep(.0,.016,min(.128-ex,min(ey-.709,.816-ey)))
 					*smoothstep(.006,.038,ex);
 				float local = ex-.067;
@@ -1523,12 +1552,14 @@ void fragment() {
 					paint = mix(paint,lash_color,strokes*smoothstep(0.,.12,lash));
 					c = mix(face,mix(paint,lid.rgb,lid.a),max(edge,strokes*(1.-lid.a)));
 				}
-			} else if (brow_type==0 && !ex_brows) {
-				float brow = smoothstep(.814,.820,e.y)*(1.-smoothstep(.86,.87,e.y))
-					*smoothstep(.025,.036,x)*(1.-smoothstep(.116,.128,x))*smoothstep(.05,.075,z);
-				c = mix(face,brow_color*(.55+c.g),brow*(1.-smoothstep(.50,.72,c.g)));
 			} else {
 				c = face;
+			}
+			if (!custom_brow) {
+				// Over the eye, like the drawn brows: a raised or enlarged one reaches up here.
+				float brow = smoothstep(.814,.820,e.y)*(1.-smoothstep(.86,.87,e.y))
+					*smoothstep(.025,.036,x)*(1.-smoothstep(.116,.128,x))*smoothstep(.05,.075,z);
+				c = mix(c,brow_color*(.55+painted),brow*(1.-smoothstep(.50,.72,painted)));
 			}
 			if ((wrinkle > 0. || scar > 0) && z > .04 && e.y < .89) {
 				// On the skin only: below the eye, and below the painted brow and lashes, which are darker than it.
@@ -1548,9 +1579,10 @@ void fragment() {
 					c *= mix(vec3(1.),vec3(.72,.65,.60),cut.y);
 				}
 			}
-			if (custom_brow) {
+			vec2 b = vec2(x,e.y)-brow_shift();
+			if (custom_brow && z>.05 && b.x<.135 && b.y>(brow_type==10 ? .765 : .790) && b.y<.890) {
 				float outline;
-				float styled = styled_brow(vec2(x,e.y),rest.x < 0. ? ex_brow_r : ex_brow_l,outline);
+				float styled = styled_brow(b,rest.x < 0. ? ex_brow_r : ex_brow_l,outline);
 				c = mix(c,brow_color*(1.-.6*outline),styled*smoothstep(.05,.075,z));
 			}
 			if (z>.061) {
