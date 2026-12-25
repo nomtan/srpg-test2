@@ -43,6 +43,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 両手剣の「スキル発動１」〜「スキル発動３」（ダメージなし） | １・２の動きは片手剣と共通。３の動きは `scripts/character_edit/mini_greatsword.gd` の `PLANT_KEYS`、回す速さと回数は `WHIRL_TIME`・`WHIRL_TURNS`、発動の瞬間は `CASTS`。終わった後は歩く・攻撃する・構えを選び直すまで「地面に立てる」の構えのまま（`SETTLES`、保存した構えは変わらない） |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
 | ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣・杖の「標準」は `STANDARD`） |
+| ミニキャラの構えの向き（「武器・攻撃プレビュー」の「体の向き」：左半身・正面・右半身。どの構えとも組み合わせられ、キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd` の `FACINGS`（角度は `TURN`）。「左半身」の体勢（下半身は「右半身」の左右反転で右足が前、上半身は武器を正面に向ける）は `LEFT`・`LEFT_BOW`、目線を正面に戻す量は `mini_combat.gd` の `FACING_GAZE`。歩行・攻撃・納刀中は正面を向く |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | ミニキャラの目の形（9番目の「ツリ目三白眼」以降の8種類） | 輪郭は `tools/bake_mini_drawn_eyes.py`（実行すると `mini_drawn_eyes.png` を書き出す）、瞳の位置・大きさは `mini.gdshader` の `DRAWN_IRIS`、瞳の絵は不気味目と共通の `eerie_iris` |
 | ミニキャラのしわと目の傷（「顔」の「しわ」「目の傷」。右目・左目はキャラから見た向き。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `face_wrinkles`・`eye_scar` |
@@ -51,6 +52,8 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 
 待機の構えの確認：`godot --headless --path . --script scripts/character_edit/check_mini_stances.gd`
+
+構えの向きの確認：`godot --headless --path . --script scripts/character_edit/check_mini_facings.gd`（末尾に `-- left` などを付けるとその向きだけ）
 
 確認：`godot --headless --fixed-fps 60 --path . --script res://test/saved_world_test.gd -- mini`（`standard` も同様）
 

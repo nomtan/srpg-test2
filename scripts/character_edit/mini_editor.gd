@@ -115,6 +115,7 @@ func _fill_stances(weapon: String) -> void:
 	for id: String in Stances.of(weapon): stance_menu.add_item(Stances.STANCES[id].label, Stances.ids().find(id))
 	_select_stance(stances.get(weapon, 0))
 	stance_menu.get_parent().visible = stance_menu.item_count > 1
+	if fields.has("facing"): fields.facing.get_parent().visible = weapon != ""
 
 func _select_stance(index: int) -> void:
 	# Another weapon's stance, from a recipe edited by hand: the loadout's own.
@@ -314,6 +315,7 @@ func _ui() -> void:
 		_change("stance", stance_menu.get_selected_id()))
 	_pick("武器","weapon",Reference.WARDROBE.weapon.values())
 	column.move_child(stance_menu.get_parent(), -1)
+	_pick("体の向き","facing",Stances.FACINGS.values().map(func(way: Dictionary) -> String: return way.label),Stances.FACINGS.keys().find("front"))
 	sheathe_button.text = "納刀"
 	sheathe_button.hide()
 	sheathe_button.toggled.connect(func(_on: bool) -> void: _change("weapon", weapon_index))
@@ -487,7 +489,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

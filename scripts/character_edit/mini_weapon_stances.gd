@@ -19,6 +19,16 @@ extends RefCounted
 ##   poses that keep the upper arms well under half a turn from where they rest.
 ## slide: how far the staff is pushed through the hand toward its head.
 ## breath: seconds per breath.
+##
+## Every stance also comes with the body turned aside (FACINGS), saved with the character: the whole of it is turned by
+## TURN degrees and the eyes go back to the foe. That holds for a weapon that is not pointed at anybody. Turned to the
+## left, one that is would point past the foe on the far side: LEFT has those stances over again.
+const TURN := 30.
+const FACINGS := {
+	"left": {"label": "左半身", "turn": TURN},
+	"front": {"label": "正面", "turn": 0.},
+	"right": {"label": "右半身", "turn": -TURN},
+}
 const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana"]
 # Stances of before that are the loadout's own now; recipes may still name them (CharacterStore.read).
 const RETIRED := ["sword_point", "sword_shield_point", "staff_point"]
@@ -33,6 +43,12 @@ const SHIELD_DOWN := {"at": Vector3(.44, -.70, .26), "elbow": Vector3(1, -.3, -.
 const POINT_BODY := {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -16., "hip_yaw": -12., "pitch": 7., "look": .9,
 	"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .24)}
 const POINT_HAND := {"at": Vector3(-.30, -.66, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.10, .34, 1)}
+# The same turned to the left (LEFT): the legs the other way round, the right foot leading.
+const LEFT_POINT_BODY := {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -8., "hip_yaw": 12., "pitch": 7., "look": 1.,
+	"step": Vector3(0, 0, .24), "back": Vector3(0, 0, -.24)}
+const LEFT_POINT_HAND := {"at": Vector3(-.42, -.58, .26), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(-.40, .36, .92)}
+const LEFT_TURN := {"R": 12., "L": 46.}
+const LEFT_FREE_HAND := {"at": Vector3(.44, -.60, .44), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.2, -.1, 1)}
 const STANCES := {
 	"sword_shoulder": {
 		"label": "肩に担ぐ",
@@ -150,7 +166,7 @@ const STANCES := {
 		},
 	},
 	"bow_watch": {
-		"label": "弓を前に構えて警戒",
+		"label": "前に構える",
 		"weapon": "bow",
 		"breath": 3.2,
 		"body": {"hip": Vector3(.02, -.08, 0), "stance": .24, "yaw": 5., "hip_yaw": -8., "pitch": 4., "look": 1., "nod": 1.,
@@ -271,6 +287,111 @@ const STANDARD := {
 		},
 	},
 }
+
+## The stances turned to the left, by the id of the stance, or by the loadout for its own (標準). Written in the turned
+## body's frame, as all of this file is: the foe stands TURN degrees to its right, along (-.5, 0, .87).
+## Only the legs and hips are the mirror image of the body turned to the right, so that the right foot leads. The upper
+## body is not: it holds the weapon at the foe.
+const LEFT := {
+	"sword_only": {
+		"weapon": "sword_only",
+		"breath": 3.2,
+		"body": LEFT_POINT_BODY,
+		"turn": LEFT_TURN,
+		"hands": {"R": LEFT_POINT_HAND, "L": LEFT_FREE_HAND},
+	},
+	"sword_shield": {
+		"weapon": "sword_shield",
+		"breath": 3.2,
+		"body": LEFT_POINT_BODY,
+		"turn": LEFT_TURN,
+		"hands": {
+			"R": LEFT_POINT_HAND,
+			"L": {"at": Vector3(.20, -.42, .72), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(-.20, 0, 1)},
+		},
+	},
+	"greatsword": {
+		"weapon": "greatsword",
+		"breath": 3.4,
+		"body": {"hip": Vector3(0, -.24, 0), "stance": .34, "yaw": -14., "hip_yaw": 14., "pitch": 6.,
+			"step": Vector3(0, 0, .26), "back": Vector3(0, 0, -.24)},
+		"turn": {"R": 10., "L": 46.},
+		"hands": {
+			"R": STANCES.greatsword_shoulder.hands.R,
+			"L": {"at": Vector3(.34, -.66, .54), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.1, -.35, 1)},
+		},
+	},
+	# The right dagger out at the foe, the left one drawn back by the cheek.
+	"dual_daggers": {
+		"weapon": "dual_daggers",
+		"breath": 2.8,
+		"body": {"hip": Vector3(0, -.24, 0), "stance": .34, "yaw": -10., "hip_yaw": 14., "pitch": 8., "look": 1.,
+			"step": Vector3(0, 0, .26), "back": Vector3(0, 0, -.24)},
+		"turn": {"R": 10., "L": 46.},
+		"hands": {
+			"R": {"at": Vector3(-.44, -.38, .57), "elbow": Vector3(-1, -.8, 0), "blade": Vector3(-.15, .62, 1.07)},
+			"L": {"at": Vector3(.50, .20, .42), "elbow": Vector3(1, .1, -.7), "blade": Vector3(-.79, -.14, .70)},
+		},
+	},
+	"staff": {
+		"weapon": "staff",
+		"breath": 3.2,
+		"body": {"hip": Vector3(0, -.14, 0), "stance": .26, "yaw": -6., "hip_yaw": 10., "pitch": 5., "look": 1.,
+			"step": Vector3(0, 0, .22), "back": Vector3(0, 0, -.22)},
+		"turn": {"R": 12., "L": 44.},
+		"hands": {
+			"R": {"at": Vector3(-.44, -.56, .28), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(-.40, .42, .92)},
+			"L": LEFT_FREE_HAND,
+		},
+	},
+	"daggers_guard": {
+		"weapon": "dual_daggers",
+		"breath": 2.6,
+		"body": {"hip": Vector3(0, -.19, 0), "stance": .32, "yaw": 14., "pitch": 8., "look": .9,
+			"step": Vector3(0, 0, -.14), "back": Vector3(0, 0, .14)},
+		"turn": {"R": 40., "L": 20.},
+		"hands": {
+			"R": STANCES.daggers_guard.hands.R,
+			"L": {"at": Vector3(.42, .06, .62), "elbow": Vector3(1, -1, 0), "blade": Vector3(.70, -.55, .80)},
+		},
+	},
+	"bow_watch": {
+		"weapon": "bow",
+		"breath": 3.2,
+		"body": {"hip": Vector3(-.02, -.08, 0), "stance": .24, "yaw": -11., "hip_yaw": 8., "pitch": 4., "look": 1., "nod": 1.,
+			"step": Vector3(0, 0, .16), "back": Vector3(0, 0, -.16)},
+		"turn": {"R": -10., "L": 50.},
+		"hands": {
+			"R": STANCES.bow_watch.hands.R,
+			"L": STANCES.bow_watch.hands.L,
+		},
+	},
+	"katana_chudan": {
+		"weapon": "katana",
+		"breath": 3.4,
+		"body": {"hip": Vector3(0, -.08, 0), "stance": .22, "yaw": -8., "pitch": 3., "look": 1.,
+			"step": Vector3(0, 0, -.06), "back": Vector3(0, 0, .06)},
+		"turn": {"R": 34., "L": 20.},
+		"hands": {
+			"R": {"at": Vector3(-.36, -.32, .74), "elbow": Vector3(-1, -.6, -.1), "blade": Vector3(-.50, .66, .70), "edge": Vector3(-.30, -1, .52)},
+			"L": {"handle": true, "elbow": Vector3(1, -.7, -.2)},
+		},
+	},
+	"katana_jodan": {
+		"weapon": "katana",
+		"breath": 3.,
+		"round": true,
+		"body": {"hip": Vector3(0, -.08, 0), "stance": .32, "yaw": -32., "hip_yaw": 4., "pitch": 3., "look": 1.,
+			"step": Vector3(0, 0, .16), "back": Vector3(0, 0, -.16)},
+		"turn": {"R": -12., "L": 52.},
+		"hands": {
+			"R": {"at": Vector3(-.50, .32, .76), "shrug": Vector3(0, 0, .12), "elbow": Vector3(-1, -.7, -.3), "blade": Vector3(-.10, 1, -.14), "edge": Vector3(-.4, 0, .9)},
+			"L": {"handle": true, "shrug": Vector3(-.08, 0, .10), "elbow": Vector3(1, -1, 0)},
+		},
+	},
+}
+## The bow's own stance has no entry above (SwordCombat.BW_READY): what of it is held otherwise, turned to the left.
+const LEFT_BOW := {"bow": Vector3(.30, -.8, .56), "bow_up": Vector3(-.54, .5, .84)}
 
 
 ## The ids as the recipes save them, "" (the loadout's own stance) first.

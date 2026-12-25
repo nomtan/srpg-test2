@@ -68,6 +68,8 @@ const HORSE_BACK := 0.04
 const HOP_SECONDS := 0.42
 const HOP_HEIGHT := 0.22
 var pivot := Node3D.new()
+## Inside the pivot, turned by the armed stance's facing (mini_combat.gd).
+var turner := Node3D.new()
 var models: Array[MeshInstance3D] = []
 var base_meshes: Array[Mesh] = [] # of the male and the female body, with their own ears
 var ears := 0
@@ -108,7 +110,7 @@ static func asset_choices() -> Dictionary:
 	var cuts := []
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
-	return {"cut": cuts, "stance": Stances.ids(), "weapon": Reference.WARDROBE.weapon.keys(),
+	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.WARDROBE.weapon.keys(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values()}
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
@@ -136,7 +138,9 @@ func _part_scene(path: String) -> Node:
 
 func _build_model(settings := {}) -> void:
 	add_child(pivot)
-	pivot.add_child(combat)
+	pivot.add_child(turner)
+	combat.turner = turner
+	turner.add_child(combat)
 	var parts := ["male/model", "female/model"]
 	for file in parts + MINI_CUTS.keys() + BEARDS.keys():
 		var fit: Array = MINI_CUTS.get(file, [])
@@ -391,7 +395,7 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 		mat.set_shader_parameter("ex_mouths",preload("res://scripts/character_edit/mini_expression_mouths.svg"))
 	item.material_override = mat
 	item.extra_cull_margin = 1.
-	pivot.add_child(item)
+	turner.add_child(item)
 	models.append(item)
 	materials.append(mat)
 
@@ -409,6 +413,9 @@ func _change(key: String, value: Variant) -> void:
 			return
 		"stance":
 			combat.stance = Stances.ids()[int(value)]
+			return
+		"facing":
+			combat.facing = Stances.FACINGS.keys()[int(value)]
 			return
 		"build": combat.body = value
 		"arms":
@@ -509,6 +516,7 @@ func set_expression(id: String) -> bool:
 	combat._uniform("brow_type", brow)
 	var look := Expressions.uniforms(id)
 	for key: String in look: combat._uniform(key, look[key])
+	combat.gaze = look.ex_gaze
 	return true
 
 func _process(delta: float) -> void:

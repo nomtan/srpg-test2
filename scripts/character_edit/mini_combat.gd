@@ -89,9 +89,12 @@ const DRAW_LEAVE := .22
 # How far the shoulder of an arm drawn straight across the chest comes forward, in arm lengths (MiniCombat._clear_chest).
 const CHEST_CLEARANCE := Vector3(0, 0, .24)
 # Pose values only the weapon stances have, and what the other poses mean without them.
-const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0., "round": 0., "whirl": 0., "free_L": 0.}
+const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0., "round": 0., "whirl": 0., "free_L": 0., "facing": 0.}
 # The most a wrist bends to the katana's handle; past it the handle lies aslant in the fist.
 const HANDLE_BEND := deg_to_rad(50.)
+# How far the eyes go back to the front in a stance with the body turned aside (FACINGS), in half-widths of the eye: the
+# よそ見 of mini_expressions.gd.
+const FACING_GAZE := .24
 const DIRECTIONS := ["bend_R", "bend_L", "upper_R", "fore_R", "upper_L", "fore_L", "knee_R", "knee_L"]
 # ATTACKS field -> clip, per loadout.
 const CLIPS := {
@@ -122,6 +125,21 @@ var stance := "":
 		stance = value
 		settled = ""
 		if state == "idle": state = ""
+## Which way the body is turned in its stance (Stances.FACINGS); its walks and attacks go straight ahead.
+var facing := "front":
+	set(value):
+		if value == facing: return
+		facing = value
+		settled = ""
+		if state == "idle": state = ""
+## Carries the body and its weapons, turned by the stance's facing (mini_model.gd).
+var turner: Node3D
+## The expression's own look aside; the eyes of a turned body add theirs to it.
+var gaze := 0.:
+	set(value):
+		gaze = value
+		_look_ahead()
+var turned := 0.
 ## The stance a skill left the body in (Heavy.SETTLES), in place of the picked one until it walks, attacks or changes.
 var settled := ""
 ## Body sliders: build (shoulder width), arm length and leg length.
@@ -209,6 +227,7 @@ func _ready() -> void:
 
 func equip(id: String) -> void:
 	kind = id
+	_turn_body(0.)
 	action = ""
 	guard_hold = 0.
 	state = ""
@@ -334,8 +353,32 @@ func _katana_one_handed() -> bool:
 
 ## The chosen stance, or the loadout's own where mini_weapon_stances.gd has it; {} for the others' own.
 func _stance() -> Dictionary:
-	var spec: Dictionary = Stances.STANCES.get(stance if settled.is_empty() else settled, {})
-	return spec if spec.get("weapon", "") == kind else Stances.STANDARD.get(kind, {})
+	var id := stance if settled.is_empty() else settled
+	var spec: Dictionary = Stances.STANCES.get(id, {})
+	if spec.get("weapon", "") != kind: return _own_stance()
+	return Stances.LEFT.get(id, spec) if facing == "left" else spec
+
+
+## The loadout's own stance, {} where mini_weapon_stances.gd does not have it.
+func _own_stance() -> Dictionary:
+	var spec: Dictionary = Stances.STANDARD.get(kind, {})
+	return Stances.LEFT.get(kind, spec) if facing == "left" else spec
+
+
+## A pose of the chosen stance, turned the way it faces. Left in the ground by a skill, the sword stays where it is.
+func _face(pose: Dictionary) -> Dictionary:
+	if settled.is_empty(): pose.facing = deg_to_rad(Stances.FACINGS[facing].turn)
+	return pose
+
+
+func _turn_body(angle: float) -> void:
+	turned = angle
+	if turner != null: turner.rotation.y = angle
+	_look_ahead()
+
+
+func _look_ahead() -> void:
+	_uniform("ex_gaze", gaze - FACING_GAZE * turned / deg_to_rad(Stances.TURN))
 
 
 func _describe() -> void:
@@ -658,7 +701,7 @@ func _key_pose(key: Dictionary) -> Dictionary:
 	if Stances.STANDARD.has(kind) and not (key.has("blade") or key.has("blade_l")):
 		# The stance the attack leaves and comes back to; not with the blade in the ground.
 		var spec := _stance()
-		return _weapon_stance(Stances.STANDARD[kind] if spec.get("planted", false) and kind != "staff" else spec)
+		return _weapon_stance(_own_stance() if spec.get("planted", false) and kind != "staff" else spec)
 	if kind == "bow" and key.size() <= 2 and not key.has("ready") and not _stance().is_empty():
 		# The skill poses leave the chosen stance and come back to it.
 		return _weapon_stance(_stance())
@@ -728,6 +771,7 @@ func _reverse_grip(pose: Dictionary, roll: float) -> void:
 func _planted_pose(key: Dictionary) -> Dictionary:
 	var spec: Dictionary = Stances.STANCES.greatsword_planted
 	var pose := _weapon_stance(spec)
+	pose.erase("facing")
 	if key.has("hip"):
 		var stood := pose
 		pose = _body(key)
@@ -1240,11 +1284,11 @@ func _idle_pose() -> Dictionary:
 		return _stance_pose(spec.stance, fposmod(idle_time / spec.stance.length, 1.))
 	match kind:
 		"bow":
-			var pose := _key_pose({"ready": true})
+			var pose := _face(_key_pose(Gear.BW_READY.merged(Stances.LEFT_BOW if facing == "left" else {}, true)))
 			_breathe(pose)
 			return pose
 		"katana":
-			var pose := _key_pose({"kamae": true})
+			var pose := _face(_key_pose({"kamae": true}))
 			_breathe(pose)
 			_katana(pose, 1., 1., "", 0.)
 			return pose
@@ -1315,7 +1359,7 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		# the rest of its blade is in the ground.
 		pose.slide_R = STAFF_FOOT - height if kind == "staff" else GREATSWORD_SLIDE
 	if kind == "staff": pose.wrist_R = 1.
-	return pose
+	return _face(pose)
 
 
 ## An open hand laid flat: where its fingers point and its palm faces. The forearm takes the turn, the wrist only bends.
@@ -1522,6 +1566,7 @@ func _staff_light() -> void:
 # --- Shader ----------------------------------------------------------------------------------------------------
 
 func _apply(pose: Dictionary) -> void:
+	_turn_body(pose.get("facing", 0.))
 	var values := {"rig_hips": pose.hips, "rig_chest": pose.chest, "rig_head": pose.head, "rig_legs": pose.legs,
 		"rig_round": pose.get("round", 0.)}
 	var chosen := not _stance().is_empty()

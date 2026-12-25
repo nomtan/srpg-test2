@@ -68,9 +68,9 @@ static func read(path: String) -> Dictionary:
 				if not Appearance.WARDROBE[key].has(item): return {}
 		"mini":
 			if not data.get("settings") is Dictionary: return {}
-			# Version 1 recipes saved before riding, the mane's own colour, the weapon stances, the elf ears, the scars
+			# Version 1 recipes saved before riding, the mane's own colour, the weapon stances, the way they face, the elf ears, the scars
 			# or the places of the eyes and brows lack these.
-			data.settings.merge({"stance": "", "mount": 0, "horse_color": "ffffff", "horse_mane": "3d3f41", "horse_tail": "3d3f41",
+			data.settings.merge({"stance": "", "facing": "front", "mount": 0, "horse_color": "ffffff", "horse_mane": "3d3f41", "horse_tail": "3d3f41",
 				"ears": 0, "ear_length": 1.0, "scar": 0, "eye_gap": 1.0, "eye_height": 1.0, "brow_gap": 1.0, "brow_height": 1.0})
 			if data.settings.stance in Mini.Stances.RETIRED: data.settings.stance = ""
 			# JSON numbers are floats, which never match the integers of an array.
