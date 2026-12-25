@@ -17,7 +17,8 @@ const ZONE := preload("res://scripts/magic/fx/fx_zone.gdshader")
 const CURTAIN := preload("res://scripts/magic/fx/fx_curtain.gdshader")
 const CORE := preload("res://scripts/magic/fx/fx_core.gdshader")
 const AURA := preload("res://scripts/magic/fx/fx_aura.gdshader")
-const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE, AURA]
+const FILM := preload("res://scripts/magic/fx/fx_film.gdshader")
+const SHADERS := [SPRITE, GROUND, CRYSTAL, ROCK, RIBBON, BEAM, ORB, ARROW, BLADE, VEIL, ZONE, CURTAIN, CORE, AURA, FILM]
 
 ## Draws every spell like an illustration: flat tones, clean edges, a white core in a colored glow. false gives back the
 ## softer, painted light they had before (key I on the magic_fx_stage).

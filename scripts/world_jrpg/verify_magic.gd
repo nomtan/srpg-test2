@@ -57,6 +57,7 @@ func run() -> void:
 			var shares := range(count).map(func(index: int) -> int: return SpellBook.hits(volley, index, count))
 			check(shares.reduce(func(sum: int, share: int) -> int: return sum + share) == volley.arrows and shares.min() > 0, "%d arrows shared among %d" % [volley.arrows, count])
 	_check_tactics()
+	await _check_support()
 	var world := SAMPLE.instantiate()
 	var lineup: Array[PackedScene] = []
 	for kind in ["goblin", "wolf", "skeleton"]: lineup.append(load("res://scenes/characters/enemies/%s.tscn" % kind))
@@ -89,6 +90,23 @@ func run() -> void:
 	await _check_battle(world, SpellBook.arrows())
 	print("MAGIC: ", "FAILED" if failed else "PASSED")
 	quit(1 if failed else 0)
+
+## The support spells: found by id, landing once, over in 2 to 5 seconds, no magic circle in any of them.
+func _check_support() -> void:
+	check(SpellBook.SUPPORT.size() == 14 and SpellBook.SUPPORT.filter(func(spell: Dictionary) -> bool: return spell.support == "buff").size() == 8, "Eight blessings and six curses")
+	for spell in SpellBook.SUPPORT:
+		check(SpellBook.find(spell.id) == spell and spell not in SpellBook.all(), "%s: found by its id, in no weapon's list" % spell.name)
+		var fx = MagicFx.cast(root, spell, Vector3.ZERO, Vector3.ZERO, 1.0)
+		fx.set_process(false)
+		var landed := [0]
+		fx.landed.connect(func() -> void: landed[0] += 1)
+		var circles: Array = fx._parts.filter(func(part: Dictionary) -> bool: return part.material.shader == MagicFx.Kit.GROUND and part.material.get_shader_parameter("kind") == MagicFx.Ground.SIGIL)
+		var lasted := 0.0
+		while not fx.is_queued_for_deletion() and lasted < 6.0:
+			fx._process(1.0 / 60.0)
+			lasted += 1.0 / 60.0
+		check(landed[0] == 1 and lasted >= 2.0 and lasted <= 5.0 and circles.is_empty(), "%s: lands once and is over in %.1f s, without a circle" % [spell.name, lasted])
+		await process_frame
 
 func _check_field(world: Node3D, spells: Array[Dictionary]) -> void:
 	var player: Node3D = world.player
