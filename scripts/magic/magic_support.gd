@@ -2,7 +2,7 @@ extends "res://scripts/magic/magic_fx.gd"
 ## The support spells (spell_book.gd's SUPPORT): eight that strengthen an ally and six that weaken a foe, 2 to 5 seconds
 ## each. MagicFx.cast() brings them here. `landed` comes as the state takes hold.
 ## Kept plain on purpose: light, trails, smoke and sparks alone, no signs or pictures and no magic circle. Each spell is
-## told by its color and by how it moves; what strengthens gathers and rises, what weakens closes in and sinks.
+## told by its color and by how it moves.
 ## Built from the parts of magic_fx.gd and a film of light of its own (fx_film).
 
 ## Heights on a unit 1.6 m tall (m, times `unit`).
@@ -73,18 +73,7 @@ func _shell() -> void:
 	_light_hold = 1.8
 
 ## Lights race round the ally on tilted orbits, each lap faster than the last.
-func _haste() -> void:
-	_land_time = 0.5
-	var t := _land_time
-	_well_up(0.0, 2.2, 0.8)
-	for wave in 3:
-		var lines: Array[Dictionary] = []
-		for orbit in 3:
-			lines.append({"points": _orbit(_middle(), 0.98, 0.42, TAU * orbit / 3.0, TAU * orbit / 3.0 + wave * 0.5, 2.0), "width": 0.1 * unit, "delay": orbit * 0.04, "taper": 1.0})
-		_threads(wave * 0.48, 0.95 - wave * 0.05, lines, _look.glow, 0.66 - 0.14 * wave, 0.4, 1.25)
-	_streaks(0.2, 1.9, 40, 0.9, _look.light)
-	_flare(t, _chest(), 1.4, 0.35, _look.glow, false)
-	_light_hold = 1.5
+func _haste() -> void: _race()
 
 ## Gold threads circle in ever narrower and meet in one keen point.
 func _madrigal() -> void:
@@ -150,7 +139,7 @@ func _regen() -> void:
 		_motes(t - 0.1, _to, int(34 * weaker), 0.95, 1.5, _look.light)
 	_light_hold = 3.0
 
-## A fresh wind runs round the ally's feet and spreads out over the ground.
+## A fresh wind runs round the ally's feet and spreads outward.
 func _mazurka() -> void:
 	_land_time = 0.7
 	var t := _land_time
@@ -161,27 +150,14 @@ func _mazurka() -> void:
 			lines.append({"points": _closing(0.6, 1.25, 1.1, TAU * thread / 3.0 + 0.9 * wave, 0.05, 0.55 + 0.3 * thread), "width": 0.09 * unit, "delay": thread * 0.05, "taper": 0.6})
 		_threads(0.1 + wave * 0.7, 1.5, lines, _look.glow, 1.0 - 0.15 * wave, 0.42, 1.15)
 	_flare(t, _to + Vector3.UP * 0.2 * unit, 1.4, 0.4, _look.glow, false)
-	_mist(t, _to, 9, 1.25, 0.6, Color("c8f4ee"), 0.35)
 	_streaks(t, 1.6, 26, 0.9, _look.light)
 	_light_hold = 1.4
 
 
 # --- For foes -----------------------------------------------------------------------------------------------------
 
-## Heavy coils sink round the foe ever more slowly, and dust with them.
-func _slow() -> void:
-	_land_time = 0.8
-	var t := _land_time
-	_sink_in(0.0, 3.2)
-	var lines: Array[Dictionary] = []
-	for thread in 3:
-		lines.append({"points": _helix(_to + Vector3.UP * 2.0 * unit, _to + Vector3.UP * 0.08 * unit, 0.88, 1.35, TAU * thread / 3.0), "width": 0.15 * unit, "delay": thread * 0.08, "taper": 1.0})
-	_threads(0.05, 3.1, lines, _look.glow, 2.95, 0.6, 1.0)
-	_sprites(0.2, 2.8, Sprite.SPARK, 70, func(_i: int) -> Dictionary:
-		return {"at": _to + _around(0.1, 0.85) + Vector3.UP * _rng.randf_range(1.2, 2.2) * unit, "v": Vector3(0, -0.25, 0), "size": _rng.randf_range(0.012, 0.022), "life": _rng.randf_range(0.9, 1.5), "delay": _rng.randf_range(0.0, 1.25), "gravity": 1.1, "drag": 0.8, "stretch": 0.5, "color": Color("ffcf80"), "bright": 1.4}, {"floor_y": _to.y + 0.03})
-	_orb(t, 1.0, Orb.BUBBLE, _chest(), 1.5, {"color": _look.glow, "hot": _look.hot, "bend": 0.09}, _shrink(0.45))
-	_flare(t, _chest(), 1.2, 0.6, _look.glow, false)
-	_light_hold = 1.8
+## The same race as haste's, in blue.
+func _slow() -> void: _race()
 
 ## Current runs all over the foe and holds it fast.
 func _paralyze() -> void:
@@ -207,13 +183,12 @@ func _paralyze() -> void:
 func _poison() -> void:
 	_land_time = 0.8
 	var t := _land_time
-	var purple := Color("7a2ac0")
 	_ground(0.0, 3.4, Ground.POOL, _to, 1.7, {"color": _look.glow, "hot": _look.glow, "strength": 0.75, "inked": 0.0})
-	_fumes(0.0, 3.1, 12, 0.9, Color("36590e", 0.5), 0.85)
-	_fumes(0.3, 2.9, 10, 0.65, Color("3a1558", 0.55), 0.9)
+	_fumes(0.0, 3.1, 12, 0.9, Color("4a1a70", 0.55), 0.85)
+	_fumes(0.3, 2.9, 10, 0.65, Color("2e1048", 0.55), 0.9)
 	_sprites(0.1, 3.2, Sprite.DROP, 46, func(i: int) -> Dictionary:
 		var own := _rng.randf_range(0.9, 1.5)
-		return {"at": _to + _around(0.1, 0.9), "v": Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf_range(0.5, 1.2), _rng.randf_range(-0.15, 0.15)), "size": _rng.randf_range(0.03, 0.1), "grow": 1.5, "life": own, "delay": _rng.randf_range(0.0, 3.1 - own), "gravity": -0.3, "drag": 0.4, "color": _look.glow if i % 3 else purple.lightened(0.2), "bright": 1.1})
+		return {"at": _to + _around(0.1, 0.9), "v": Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf_range(0.5, 1.2), _rng.randf_range(-0.15, 0.15)), "size": _rng.randf_range(0.03, 0.1), "grow": 1.5, "life": own, "delay": _rng.randf_range(0.0, 3.1 - own), "gravity": -0.3, "drag": 0.4, "color": _look.glow if i % 3 else _look.light, "bright": 1.1})
 	_flare(t, _chest(), 1.3, 0.55, _look.glow, false)
 	_motes(0.3, _to, 26, 0.85, 2.7, _look.light)
 	_light_hold = 2.0
@@ -234,7 +209,6 @@ func _gravity() -> void:
 		var tremble := 1.0 + 0.03 * sin(k * 90.0) * smoothstep(0.4, 0.66, k)
 		node.scale = Vector3(1.0 + 0.35 * crush, 1.0 - 0.93 * crush, 1.0 + 0.35 * crush) * maxf(open * tremble * (1.0 - gone * gone), 0.01) * 1.5 * unit
 		node.position = high.lerp(low, crush))
-	_ground(t, 2.0, Ground.CRACKS, _to, 1.8, {"color": _look.glow, "hot": _look.hot, "strength": 1.3, "plates": 1.0, "seed": _rng.randf()})
 	_flare(t, low, 2.0, 0.35, _look.glow, false)
 	_mist(t, _to, 12, 1.3, 0.7, Color("6a5c86"), 0.7)
 	# The weight that stays: the air itself comes down.
@@ -257,9 +231,7 @@ func _blind() -> void:
 		var out := _spoke(i, 14, 0.3)
 		return {"at": _head() + out + Vector3.UP * _rng.randf_range(-0.14, 0.2) * unit, "v": Vector3(-out.z, 0, out.x) * 1.1 + Vector3.UP * 0.06, "size": _rng.randf_range(0.36, 0.52), "life": _rng.randf_range(1.6, 2.2), "delay": _rng.randf_range(0.0, 0.2), "drag": 0.5, "grow": 1.35, "spin": 0.8, "color": Color(0.03, 0.008, 0.055, 0.95)},
 		{"sheet": Kit.PUFF, "frames": Vector2(6, 60), "heat": 0.0, "lift": 0.35 * unit})
-	_draw_in(0.1, t, _head(), 1.7, 26, _look.light)
 	_flare(t, _head(), 1.5, 0.45, _look.glow, false)
-	_motes(t, _to, 20, 0.8, 1.7, _look.light)
 	_light_hold = 1.3
 
 ## The light of the foe's magic flares up once, turns to ash and runs away into the ground.
@@ -297,6 +269,20 @@ func _on_body() -> Vector3:
 ## Soft trails of light with a bright head.
 func _threads(t: float, life: float, lines: Array[Dictionary], color: Color, draw_time: float, tail: float, strength: float) -> void:
 	_ribbon(t, life, Ribbon.THREAD, lines, {"color": color, "hot": _look.hot, "draw_time": draw_time, "tail": tail, "strength": strength, "inked": 0.0, "tip": 1.0})
+
+## Lights racing round the unit on tilted orbits, each lap faster than the last: haste, and slow in blue.
+func _race() -> void:
+	_land_time = 0.5
+	var t := _land_time
+	_well_up(0.0, 2.2, 0.8)
+	for wave in 3:
+		var lines: Array[Dictionary] = []
+		for orbit in 3:
+			lines.append({"points": _orbit(_middle(), 0.98, 0.42, TAU * orbit / 3.0, TAU * orbit / 3.0 + wave * 0.5, 2.0), "width": 0.1 * unit, "delay": orbit * 0.04, "taper": 1.0})
+		_threads(wave * 0.48, 0.95 - wave * 0.05, lines, _look.glow, 0.66 - 0.14 * wave, 0.4, 1.25)
+	_streaks(0.2, 1.9, 40, 0.9, _look.light)
+	_flare(t, _chest(), 1.4, 0.35, _look.glow, false)
+	_light_hold = 1.5
 
 ## A film of light over the unit; `size` is its half width, height and depth.
 func _film(t: float, life: float, size: Vector3, draw_time: float, color: Color, second: Color, strength: float) -> void:
@@ -368,7 +354,3 @@ func _fetter(at: Vector3, r: float, width: float) -> Dictionary:
 		var way := Vector3(cos(angle), 0, sin(angle))
 		points.append(at + way * r * _rng.randf_range(0.86, 1.14) * unit + Vector3.UP * (way.dot(tip) + _rng.randf_range(-0.07, 0.07)) * unit)
 	return {"points": points, "width": width * 1.9 * unit, "delay": 0.0, "taper": 0.9}
-
-## Closes from all of its size down to `end` of it.
-func _shrink(end: float) -> Callable:
-	return func(node: Node3D, k: float) -> void: node.scale = node.get_meta("size") * lerpf(1.0, end, k * k * (3.0 - 2.0 * k))
