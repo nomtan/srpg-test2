@@ -123,21 +123,19 @@ func _acumen() -> void:
 	_motes(t - 0.1, _to, 46, 0.8, 1.9, violet.lightened(0.35))
 	_light_hold = 1.7
 
-## Life comes back in three soft waves, each a little fainter than the last.
+## Life comes back in one soft wave: a glow, and a veil of light rising from it.
 func _regen() -> void:
 	_land_time = 0.55
+	var t := _land_time
 	var lines: Array[Dictionary] = []
 	for thread in 2:
-		lines.append({"points": _helix(_to + Vector3.UP * 0.02 * unit, _to + Vector3.UP * 2.3 * unit, 0.85, 2.0, PI * thread), "width": 0.07 * unit, "delay": thread * 0.1, "taper": 0.5})
-	_threads(0.1, 3.4, lines, _look.glow, 2.5, 0.35, 0.95)
-	for wave in 3:
-		var t := _land_time + wave * 0.95
-		var weaker := 1.0 - 0.18 * wave
-		_ground(t - 0.1, 1.3, Ground.POOL, _to, 1.9, {"color": _look.glow, "hot": _look.hot, "strength": 0.95 * weaker, "inked": 0.0})
-		_beam(t - 0.05, 1.15, Beam.LIGHT, _to, 0.75, 2.8, {"color": _look.glow, "hot": _look.hot, "strength": 0.55 * weaker, "falling": 0.0, "open_time": 0.35, "seed": _rng.randf(), "inked": 0.0})
-		_flare(t, _chest(), 1.25 * weaker, 0.65, _look.glow, false)
-		_motes(t - 0.1, _to, int(34 * weaker), 0.95, 1.5, _look.light)
-	_light_hold = 3.0
+		lines.append({"points": _helix(_to + Vector3.UP * 0.02 * unit, _to + Vector3.UP * 2.3 * unit, 0.85, 1.7, PI * thread), "width": 0.07 * unit, "delay": thread * 0.1, "taper": 0.5})
+	_threads(0.1, 2.3, lines, _look.glow, 1.6, 0.4, 0.95)
+	_ground(0.1, 2.3, Ground.POOL, _to, 1.9, {"color": _look.glow, "hot": _look.hot, "strength": 0.95, "inked": 0.0})
+	_beam(t - 0.05, 1.7, Beam.LIGHT, _to, 0.75, 2.8, {"color": _look.glow, "hot": _look.hot, "strength": 0.6, "falling": 0.0, "open_time": 0.35, "seed": _rng.randf(), "inked": 0.0})
+	_flare(t, _chest(), 1.25, 0.65, _look.glow, false)
+	_motes(t - 0.1, _to, 40, 0.95, 1.9, _look.light)
+	_light_hold = 1.2
 
 ## A fresh wind runs round the ally's feet and spreads outward.
 func _mazurka() -> void:
@@ -193,29 +191,15 @@ func _poison() -> void:
 	_motes(0.3, _to, 26, 0.85, 2.7, _look.light)
 	_light_hold = 2.0
 
-## A black star swallows the foe, is crushed flat and leaves its weight behind.
+## A black star opens over the foe, holds it, and thins away where it stands.
 func _gravity() -> void:
-	_land_time = 1.05
-	var t := _land_time
-	_sink_in(0.0, 3.1)
-	_draw_in(0.0, 0.95, _chest(), 2.6, 46, _look.light)
-	var high := _to + Vector3.UP * 0.85 * unit
-	var low := _to + Vector3.UP * 0.1 * unit
-	_orb(0.05, 1.22, Orb.VOID, high, 1.5, {"color": _look.glow, "hot": _look.hot, "bend": 0.14, "strength": 1.35}, func(node: Node3D, k: float) -> void:
-		# Opens, trembles, and falls in on itself as a flat disc.
-		var open := 1.0 - pow(1.0 - clampf(k / 0.42, 0.0, 1.0), 3.0)
-		var crush := pow(clampf((k - 0.66) / 0.17, 0.0, 1.0), 2.0)
-		var gone := clampf((k - 0.86) / 0.14, 0.0, 1.0)
-		var tremble := 1.0 + 0.03 * sin(k * 90.0) * smoothstep(0.4, 0.66, k)
-		node.scale = Vector3(1.0 + 0.35 * crush, 1.0 - 0.93 * crush, 1.0 + 0.35 * crush) * maxf(open * tremble * (1.0 - gone * gone), 0.01) * 1.5 * unit
-		node.position = high.lerp(low, crush))
-	_flare(t, low, 2.0, 0.35, _look.glow, false)
-	_mist(t, _to, 12, 1.3, 0.7, Color("6a5c86"), 0.7)
-	# The weight that stays: the air itself comes down.
-	_sprites(t + 0.05, 1.9, Sprite.SPARK, 90, func(_i: int) -> Dictionary:
-		return {"at": _to + _around(0.1, 1.15) + Vector3.UP * _rng.randf_range(1.8, 2.8) * unit, "v": Vector3(0, -4.5, 0), "size": _rng.randf_range(0.018, 0.036), "life": _rng.randf_range(0.35, 0.55), "delay": _rng.randf_range(0.0, 1.3), "gravity": 6.0, "stretch": 1.1, "color": _look.light, "bright": 1.3}, {"floor_y": _to.y + 0.03})
-	_light_hold = 1.6
-	_shake = 0.09
+	_land_time = 0.9
+	_sink_in(0.0, 2.7)
+	_draw_in(0.0, 1.0, _chest(), 2.6, 46, _look.light)
+	_orb(0.05, 2.5, Orb.VOID, _to + Vector3.UP * 0.85 * unit, 1.5, {"color": _look.glow, "hot": _look.hot, "bend": 0.14, "strength": 1.35, "fade_time": 1.0}, func(node: Node3D, k: float) -> void:
+		var open := 1.0 - pow(1.0 - clampf(k / 0.22, 0.0, 1.0), 3.0)
+		node.scale = Vector3.ONE * maxf(open, 0.01) * 1.5 * unit)
+	_light_hold = 0.9
 
 ## Darkness streams in from all round and closes over the foe's head.
 func _blind() -> void:

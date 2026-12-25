@@ -16,6 +16,7 @@ uniform vec3 hot : source_color = vec3(1.0, 0.9, 0.6);
 uniform float strength = 1.0;
 uniform float bend = 0.06;
 uniform float dimmed = 0.0; // the veil over the scene, which the screen map does not have yet
+uniform float fade_time = 0.0; // VOID: seconds before its end over which it thins away
 
 varying vec3 local;
 
@@ -75,6 +76,7 @@ void fragment() {
 		light += (hot * ring * (0.5 + swirl) + color * disc * pow(swirl, 1.6) * 2.4) * strength;
 		body = 1.0;
 		float edge = smoothstep(1.0, 0.93, r);
+		if (fade_time > 0.0) edge *= 1.0 - smoothstep(life - fade_time, life, time);
 		light = laid(light, edge);
 		body *= edge;
 	} else if (kind == BUBBLE) {
