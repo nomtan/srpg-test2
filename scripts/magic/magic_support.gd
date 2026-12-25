@@ -10,6 +10,12 @@ const CHEST_AT := 0.75
 const HEAD_AT := 1.12
 ## How far the scene darkens.
 const SHADE := {"buff": 0.4, "debuff": 0.5}
+## What they sound like, by id, from tools/magic_fx/sounds.py. The rest are still silent.
+const SOUNDS := {
+	"protes": preload("res://assets/audio/magic/protes.wav"),
+	"haste": preload("res://assets/audio/magic/haste.wav"),
+	"gravity": preload("res://assets/audio/magic/gravity.wav"),
+}
 
 
 static func bestow(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector3, ground_height := Callable(), size := 1.0) -> Node3D:
@@ -17,7 +23,16 @@ static func bestow(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vect
 	fx.call("_" + cast_spell.id)
 	fx._settle()
 	fx._begin()
+	if SOUNDS.has(cast_spell.id): _sound(parent, SOUNDS[cast_spell.id])
 	return fx
+
+## Beside the effect, not in it: a sound may ring on a little after the last light.
+static func _sound(parent: Node, stream: AudioStream) -> void:
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.finished.connect(player.queue_free)
+	parent.add_child(player)
+	player.play()
 
 ## Like _stage(), but the dark stays until the last light has nearly gone.
 func _settle() -> void:
