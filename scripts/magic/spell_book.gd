@@ -29,6 +29,25 @@ const SPELLS: Array[Dictionary] = [
 	{"id": "cure", "name": "ケアル", "element": "heal", "range": 4, "radius": 0, "mp": 6, "power": 90.0, "ap": 6, "skill_power": 25, "heal": true},
 	{"id": "cure_area", "name": "範囲ケアル", "element": "heal", "range": 3, "radius": 1, "mp": 14, "power": 70.0, "ap": 12, "skill_power": 20, "heal": true},
 ]
+## Magic that strengthens an ally or weakens a foe (magic_support.gd has the effects). `support` is "buff" or "debuff",
+## `status` the value of docs/status.md it bears on. Only cast by id so far: the battles know no lasting states yet, so it
+## is in no weapon's list and not in all().
+const SUPPORT: Array[Dictionary] = [
+	{"id": "protes", "name": "プロテス", "support": "buff", "status": "defense", "element": "light", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "盾", "glow": Color("#3f9bff")},
+	{"id": "shell", "name": "シェル", "support": "buff", "status": "magic_defense", "element": "light", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "殻", "glow": Color("#8a6bff")},
+	{"id": "haste", "name": "ヘイスト", "support": "buff", "status": "speed", "element": "wind", "range": 4, "radius": 0, "mp": 10, "ap": 8, "glyph": "速", "glow": Color("#ff7426")},
+	{"id": "madrigal", "name": "マドリガル", "support": "buff", "status": "hit_rate", "element": "light", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "的", "glow": Color("#ffc02e")},
+	{"id": "minuet", "name": "メヌエット", "support": "buff", "status": "attack", "element": "light", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "剣", "glow": Color("#ff3048")},
+	{"id": "acumen", "name": "アキュメン", "support": "buff", "status": "magic_attack", "element": "light", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "智", "glow": Color("#5a5cff")},
+	{"id": "regen", "name": "リジェネ", "support": "buff", "status": "regen", "element": "heal", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "癒", "glow": Color("#4fd66a")},
+	{"id": "mazurka", "name": "マズルカ", "support": "buff", "status": "move", "element": "wind", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "翼", "glow": Color("#22cfc4")},
+	{"id": "slow", "name": "スロウ", "support": "debuff", "status": "speed", "element": "earth", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "遅", "glow": Color("#2f62ff")},
+	{"id": "paralyze", "name": "パライズ", "support": "debuff", "status": "paralysis", "element": "thunder", "range": 4, "radius": 0, "mp": 10, "ap": 8, "glyph": "痺", "glow": Color("#ffd522")},
+	{"id": "poison", "name": "ポイズン", "support": "debuff", "status": "poison", "element": "water", "range": 4, "radius": 0, "mp": 6, "ap": 5, "glyph": "毒", "glow": Color("#9a30e0")},
+	{"id": "gravity", "name": "グラビティ", "support": "debuff", "status": "move", "element": "dark", "range": 4, "radius": 0, "mp": 10, "ap": 8, "glyph": "重", "glow": Color("#5b2bd8")},
+	{"id": "blind", "name": "ブライン", "support": "debuff", "status": "hit_rate", "element": "dark", "range": 4, "radius": 0, "mp": 6, "ap": 5, "glyph": "盲", "glow": Color("#6d3f9e")},
+	{"id": "fade", "name": "フェイド", "support": "debuff", "status": "magic_attack", "element": "ice", "range": 4, "radius": 0, "mp": 8, "ap": 6, "glyph": "褪", "glow": Color("#7f9fd0")},
+]
 ## The magic arrow of every element but healing, and its three volleys.
 const ARROW_NAMES := {"fire": "ファイアアロー", "ice": "アイスアロー", "thunder": "サンダーアロー", "earth": "ストーンアロー",
 	"water": "ウォーターアロー", "wind": "ウィンドアロー", "light": "ホーリーアロー", "dark": "ダークアロー"}
@@ -102,7 +121,7 @@ static func columns(spells: Array) -> int:
 	return VOLLEYS.size() if not spells.is_empty() and is_arrow(spells[0]) else 2 + ZONES.size()
 
 static func find(id: String) -> Dictionary:
-	for spell in all():
+	for spell in all() + SUPPORT:
 		if spell.id == id: return spell
 	return {}
 
@@ -111,6 +130,9 @@ static func is_arrow(spell: Dictionary) -> bool:
 
 static func is_zone(spell: Dictionary) -> bool:
 	return spell.has("zone")
+
+static func is_support(spell: Dictionary) -> bool:
+	return spell.has("support")
 
 ## Whether it opens round the caster and is not aimed.
 static func is_centered(spell: Dictionary) -> bool:
@@ -125,10 +147,10 @@ static func heals(spell: Dictionary) -> bool:
 	return spell.get("heal", false)
 
 static func glow(spell: Dictionary) -> Color:
-	return ELEMENTS[spell.element].glow
+	return spell.get("glow", ELEMENTS[spell.element].glow)
 
 static func glyph(spell: Dictionary) -> String:
-	return ELEMENTS[spell.element].glyph
+	return spell.get("glyph", ELEMENTS[spell.element].glyph)
 
 static func cheapest(spells: Array) -> int:
 	return spells.map(func(spell: Dictionary) -> int: return spell.mp).min()

@@ -13,6 +13,8 @@ const SpellBook := preload("res://scripts/magic/spell_book.gd")
 const Kit := preload("res://scripts/magic/magic_fx_kit.gd")
 ## Domains are opened by a script built on this one, so it is loaded when first needed.
 const ZONE_PATH := "res://scripts/magic/magic_zone.gd"
+## So are the support spells.
+const SUPPORT_PATH := "res://scripts/magic/magic_support.gd"
 enum Sprite {GLOW, SPARK, GAS, GLINT, SPLASH, DROP, RAYS, LEAF, FIRE}
 enum Ground {SIGIL, CRACKS, SHOCK, SCORCH, FROST, RIPPLE, ABYSS, POOL, WHIRL, COALS}
 enum Ribbon {BOLT, TENDRIL, THREAD}
@@ -44,6 +46,23 @@ const COLORS := {
 	"light": {"light": Color("fff0c0"), "glow": Color("ffc653"), "hot": Color("fffbea")},
 	"dark": {"light": Color("a04cff"), "glow": Color("7a1fe0"), "hot": Color("ff8ae0"),
 		"arrow": {"color": Color("8a2be8"), "hot": Color("c070ff"), "heart": Color("08000e"), "solid": 1.0}},
+}
+## The support spells have colors of their own, by id.
+const SUPPORT_COLORS := {
+	"protes": {"light": Color("9ccbff"), "glow": Color("2f8dff"), "hot": Color("eef8ff")},
+	"shell": {"light": Color("c3b4ff"), "glow": Color("7a52ff"), "hot": Color("f1ecff")},
+	"haste": {"light": Color("ffb27a"), "glow": Color("ff5c12"), "hot": Color("fff0c4")},
+	"madrigal": {"light": Color("ffe39a"), "glow": Color("ff9c0c"), "hot": Color("fff3c8")},
+	"minuet": {"light": Color("ff9aa0"), "glow": Color("ff1028"), "hot": Color("ffd8b4")},
+	"acumen": {"light": Color("a9b2ff"), "glow": Color("4a48ff"), "hot": Color("e9ecff")},
+	"regen": {"light": Color("b8ffb0"), "glow": Color("3fce5c"), "hot": Color("f6ffdc")},
+	"mazurka": {"light": Color("a8fff2"), "glow": Color("12c8bc"), "hot": Color("effffb")},
+	"slow": {"light": Color("9ab8ff"), "glow": Color("1f56ff"), "hot": Color("e4eeff")},
+	"paralyze": {"light": Color("ffe98a"), "glow": Color("ffc400"), "hot": Color("fffde0")},
+	"poison": {"light": Color("d09aff"), "glow": Color("9a30e0"), "hot": Color("f4deff")},
+	"gravity": {"light": Color("8a5cff"), "glow": Color("5a1ee0"), "hot": Color("d9b0ff")},
+	"blind": {"light": Color("7a4cb0"), "glow": Color("5a2a96"), "hot": Color("d8b8ff")},
+	"fade": {"light": Color("a8c4ee"), "glow": Color("5f8fe0"), "hot": Color("eef5ff")},
 }
 ## Arrows are drawn this large, by how many a volley has.
 const ARROW_SIZE := {1: 1.15, 3: 0.95, 7: 0.82}
@@ -88,6 +107,7 @@ static func cast(parent: Node, cast_spell: Dictionary, from: Vector3, to: Vector
 	if SpellBook.is_zone(cast_spell):
 		var zone := load(ZONE_PATH)
 		return zone.deploy(parent, cast_spell, from, to, reach, ground_height, size, zone.BRIEF)
+	if SpellBook.is_support(cast_spell): return load(SUPPORT_PATH).bestow(parent, cast_spell, from, to, ground_height, size)
 	var fx = _make(parent, cast_spell, from, to, reach, ground_height, size)
 	fx._marks = marks
 	fx._schedule_spell()
@@ -116,7 +136,7 @@ static func _prepare(fx: Node3D, parent: Node, cast_spell: Dictionary, from: Vec
 	fx._from = from
 	fx._to = to
 	fx._reach = reach
-	fx._look = COLORS[cast_spell.element]
+	fx._look = SUPPORT_COLORS.get(cast_spell.id, COLORS[cast_spell.element])
 	fx._rng.randomize()
 	parent.add_child(fx)
 	return fx
