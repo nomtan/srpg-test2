@@ -102,6 +102,7 @@ uniform float lash;
 uniform float eye_scale = 1.;
 uniform float eye_opening = .4;
 uniform float wrinkle = 0.;
+uniform int scar = 0; // over an eye, bits: 1 the right one, 2 the left one (of the character)
 uniform float iris_size = 1.0;
 uniform float blink;
 uniform float blush; // standing poses: hatched cheeks
@@ -1272,36 +1273,71 @@ float styled_brow(vec2 p, vec4 pose) {
 	return mask;
 }
 
-// Taper each crease at both ends. Coordinates are in thousandths of model units.
-float crease(float distance_to_line, float along, float width) {
-	float taper = 1.-smoothstep(.45,1.,abs(along));
-	return taper*(1.-smoothstep(0.,width*(.5+.5*taper),abs(distance_to_line)));
+// A line from a to b, swelling to half_width in the middle and pointed at both ends. bow bends it to its left.
+float sliver(vec2 p, vec2 a, vec2 b, float bow, float half_width) {
+	vec2 d = b-a;
+	float size = length(d);
+	d /= size;
+	float t = dot(p-a,d)/size;
+	float swell = 4.*t*(1.-t);
+	float off = dot(p-a,vec2(-d.y,d.x))-bow*swell;
+	float aa = clamp(fwidth(off)*.6,.0003,.002);
+	float width = half_width*max(swell,0.);
+	return (1.-smoothstep(-aa,aa,abs(off)-width))*min(1.,width/aa);
 }
 
-float face_wrinkles(vec2 p) {
-	float x = abs(p.x)*1000.;
-	float y = p.y*1000.;
-	float mask = 0.;
-	if (y > 810.) {
-		float wave = y + .002*x*x + 1.8*cos(x*.115);
-		mask = max(crease(wave-854.,x/59.,2.3),crease(wave-845.,x/69.,2.8));
-		mask = max(mask,crease(wave-836.,x/51.,2.));
-		float t = (y-814.)/16.;
-		mask = max(mask,crease(x-7.-3.*t-2.*t*t,t,2.4));
+// Few, thin lines: one across the forehead, and on either side one above the brow's inner end, one beside
+// the bridge of the nose and one below the eye. x: the soft crease, y: the darker core beside the nose.
+vec2 face_wrinkles(vec2 p) {
+	p.x = abs(p.x);
+	float soft = 0.;
+	float core = 0.;
+	if (p.y > .81) {
+		// Half of the line, mirrored in the middle.
+		float t = p.x/.041;
+		float off = p.y-.8535-.0065*t*t;
+		float aa = clamp(fwidth(p.y)*.6,.0003,.002);
+		float width = .0015*max(1.-t*t,0.);
+		soft = (1.-smoothstep(-aa,aa,abs(off)-width))*min(1.,width/aa);
+		soft = max(soft,sliver(p,vec2(.0255,.8435),vec2(.0160,.8200),.0008,.0021));
 	} else {
-		float t = (x-57.)/38.;
-		float arc = y-735.-10.*t*t;
-		mask = max(crease(arc,t,4.2),.78*crease(arc+8.,t,2.2));
-		float corner = (x-105.)/9.;
-		mask = max(mask,.7*crease(y-763.+2.*corner,corner,1.8));
-		mask = max(mask,.6*crease(y-758.+5.*corner,corner,1.8));
-		float u = (y-706.)/27.;
-		float cheek = x-33.+8.*u+5.*u*u;
-		mask = max(mask,crease(cheek,u,3.6));
-		mask = max(mask,.65*crease(cheek-9.,u,1.9));
-		mask = max(mask,crease(x-21.+.32*(y-692.),(y-692.)/12.,2.4));
+		// The furrow of an expression takes the place of the pair beside the nose.
+		float calm = 1.-min(ex_furrow,1.);
+		soft = calm*sliver(p,vec2(.0118,.8060),vec2(.0172,.7860),-.0045,.0014);
+		core = calm*sliver(p,vec2(.0110,.8000),vec2(.0172,.7862),-.0032,.0006);
+		soft = max(soft,sliver(p,vec2(.0310,.7400),vec2(.0640,.7240),-.0012,.0016));
 	}
-	return mask;
+	return vec2(soft,core);
+}
+
+// A cut from the forehead over the brow and the eye down to the cheek. p.x counts from the nose.
+// slant: how far the line of sight runs away from the nose per unit of depth.
+// x: the healed skin, y: its darker rim.
+vec2 eye_scar(vec3 p, float slant) {
+	float t = (.880-p.y)/.180;
+	if (t <= 0. || t >= 1. || p.x <= 0.) return vec2(0.);
+	float off = p.x-(.0415+.068*t-.0195*t*t);
+	// The bases are stepped between the brow and the lid. Seen from the side, a cut projected straight from the
+	// front would zigzag down those steps: follow the line of sight back to the even slope of the brow.
+	float slope = .102+.037*smoothstep(.765,.850,p.y)-.42*off;
+	off -= slant*(p.z-slope)*smoothstep(.765,.785,p.y)*(1.-smoothstep(.835,.850,p.y));
+	float width = .0145*t*pow(1.-t,.6);
+	float aa = clamp(fwidth(off)*.6,.0003,.002);
+	float inside = (1.-smoothstep(-aa,aa,abs(off)-width))*min(1.,width/aa);
+	float rim = 1.-smoothstep(-aa,aa,width-.0008-abs(off));
+	return vec2(inside,inside*rim);
+}
+
+// How far the open eye covers the skin at q, lid line included.
+float eye_cover(vec2 q, float opening) {
+	if (shape==6 || ex_shut>0) return 0.;
+	float u = (q.x-.074)/.038;
+	float pos = (q.y-.766)/.038;
+	float v = (pos-mix(lid_closed(u),0.,min(opening,1.)))/max(.04,opening);
+	float top = shape==0 ? .58-.06*u*u : lid_height(clamp(u,-1.1,1.1));
+	top = min(top,ex_lid.x+ex_lid.y*u)+.14;
+	float aa = clamp(fwidth(pos)*.55,.012,.11);
+	return eye_fill(max(max(v-top,lid_bottom(u)-v),abs(u)-1.1),aa)*smoothstep(.02,.12,opening);
 }
 
 void fragment() {
@@ -1364,6 +1400,7 @@ void fragment() {
 			// Inverse-map the complete eye around its own centre, including lashes and blink.
 			float ex = .067+(x-.067)/eye_scale;
 			float ey = .766+(e.y-.766)/eye_scale;
+			float eye_paint = 0.; // where the skin is hidden by the eye
 			// The sculpted socket stays put even when the painted lids shrink.
 			// Blend lighting across the entire socket, independently of the blink mask.
 			if (z>.058 && x<.135 && e.y>.705 && e.y<.827) {
@@ -1390,6 +1427,7 @@ void fragment() {
 				float closed = .752+5.*local*local;
 				float center = mix(closed,.766,min(opening,1.));
 				vec2 q = vec2(ex,ey);
+				eye_paint = eye_cover(q,opening);
 				float lid_area = smoothstep(.030,.050,ex)*(1.-smoothstep(.102,.123,ex))
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
 				vec3 lid_skin = skin;
@@ -1469,12 +1507,26 @@ void fragment() {
 			} else {
 				c = face;
 			}
+			if ((wrinkle > 0. || scar > 0) && z > .04 && e.y < .89) {
+				// On the skin only: below the eye, and below the painted brow and lashes, which are darker than it.
+				const vec3 weights = vec3(.3,.55,.15);
+				float on_skin = (1.-eye_paint)*smoothstep(.04,.065,z)
+					*smoothstep(.58,.80,dot(c,weights)/max(dot(skin,weights),.02));
+				vec2 lines = wrinkle*on_skin*face_wrinkles(e);
+				c *= mix(vec3(1.),vec3(.86,.72,.71),lines.x);
+				c *= mix(vec3(1.),vec3(.72,.62,.58),lines.y);
+				if ((scar&(rest.x < 0. ? 1 : 2)) != 0) {
+					// The line of sight in the rest pose of the head.
+					vec3 sight = transpose(mat3(VIEW_MATRIX*MODEL_MATRIX))*(PROJECTION_MATRIX[3][3] == 1. ? vec3(0.,0.,1.) : VIEW);
+					if (rigged) sight = transpose(rig_head)*sight;
+					float slant = clamp(sign(rest.x)*sight.x/max(sight.z,.3),-1.4,1.4);
+					vec2 cut = on_skin*eye_scar(vec3(x,e.y,z),slant);
+					c *= mix(vec3(1.),vec3(.86,.72,.73),cut.x);
+					c *= mix(vec3(1.),vec3(.72,.65,.60),cut.y);
+				}
+			}
 			if (custom_brow) {
 				c = mix(c,brow_color,styled_brow(vec2(x,e.y),rest.x < 0. ? ex_brow_r : ex_brow_l)*smoothstep(.05,.075,z));
-			}
-			if (wrinkle > 0. && z > .04 && e.y < .87) {
-				float depth = wrinkle*face_wrinkles(e)*smoothstep(.04,.065,z);
-				c *= mix(vec3(1.),vec3(.48,.27,.23),depth);
 			}
 			if (z>.061) {
 				if (ex_mouth>0) c = clean_mouth(c,rest.xy-(female ? vec2(-.002,.6965) : vec2(0.,.699)));

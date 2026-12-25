@@ -266,6 +266,7 @@ func _ui() -> void:
 	_category("顔")
 	_pick("顔立ち","face_style",["ノーマル","少し大人","まあまあ大人","かなり大人","大人"],1)
 	_slider("しわ","wrinkle",0,100,0)
+	_pick("目の傷","scar",["なし","右目","左目","両目"])
 	_pick("耳の種類","ears",Ears.LABELS)
 	_slider("耳の長さ","ear_length",roundi(Ears.LENGTHS.x*100.),roundi(Ears.LENGTHS.y*100.))
 	ear_length_row = column.get_child(-1)

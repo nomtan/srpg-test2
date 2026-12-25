@@ -110,7 +110,7 @@ static func asset_choices() -> Dictionary:
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
 	"eye_type": 10, "brow_type": 10, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "outfit": 13, "cloak": 2, "ears": 2}
+	"two_tone": 2, "scar": 4, "outfit": 13, "cloak": 2, "ears": 2}
 
 var sheathed := false
 var weapon := 0
