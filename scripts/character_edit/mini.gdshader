@@ -1220,9 +1220,27 @@ vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 	return mix(result,body_skin(c),bare);
 }
 
+// The lower of two lines, rounded where they cross.
+float brow_edge(float rising, float falling) {
+	float k = max(.007-abs(rising-falling),0.)/.007;
+	return min(rising,falling)-k*k*.00175;
+}
+
+// The brow of the "allback3" knight: broad and blunt at the nose, bent down to a point at the temple, with an outline.
+// Returns the brow, then its outline.
+vec2 sword_brow(vec2 p) {
+	float top = brow_edge(-.0289+.4355*(p.x-.018),-.0091-.66*(p.x-.1237));
+	float bottom = brow_edge(-.0407+.479*(p.x-.0313),-.0091-.22*(p.x-.1237));
+	// The blunt end leans outwards, from (.018, top) to (.0313, bottom).
+	float end = dot(p-vec2(.018,-.0289),vec2(.664,.748));
+	float inside = min(min((top-p.y)*.9,(p.y-bottom)*.9),end);
+	return vec2(smoothstep(-.0006,.0006,inside),1.-smoothstep(.0009,.0021,inside));
+}
+
 // Mirrored face coordinates. t runs from the inner end to the temple.
 // pose: raise, tilt, arch and pinch of an expression, in thousandths.
-float styled_brow(vec2 p, vec4 pose) {
+float styled_brow(vec2 p, vec4 pose, out float outline) {
+	outline = 0.;
 	pose *= .001;
 	p.x += pose.w;
 	float t = (p.x-.031)/.087;
@@ -1233,6 +1251,11 @@ float styled_brow(vec2 p, vec4 pose) {
 	// An expression tilts slanted brows itself: leave only a trace of their own slant.
 	float own = ex_brows ? .3 : 1.;
 	float h = base+.009*(t-.5)+.006*(arch-.7);
+	if (brow_type==10) {
+		vec2 sword = sword_brow(vec2(p.x,p.y-base+.035*(1.-own)*(t-.5)));
+		outline = sword.y;
+		return sword.x;
+	}
 	float r = .0055;
 	if (brow_type==0) {
 		r = .0042; // as fine as the painted brow that an expression replaces
@@ -1386,7 +1409,7 @@ void fragment() {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
 			vec3 face = c*skin/vec3(1.,.79,.66);
-			bool custom_brow = (brow_type>0 || ex_brows) && z>.05 && x<.135 && e.y>.790 && e.y<.890;
+			bool custom_brow = (brow_type>0 || ex_brows) && z>.05 && x<.135 && e.y>(brow_type==10 ? .765 : .790) && e.y<.890;
 			if (custom_brow && e.y>.812) {
 				// Remove the painted brow before compositing the scaled eyes.
 				float ridge = .823+.155*(x-.04)+(female ? .005 : 0.);
@@ -1526,7 +1549,9 @@ void fragment() {
 				}
 			}
 			if (custom_brow) {
-				c = mix(c,brow_color,styled_brow(vec2(x,e.y),rest.x < 0. ? ex_brow_r : ex_brow_l)*smoothstep(.05,.075,z));
+				float outline;
+				float styled = styled_brow(vec2(x,e.y),rest.x < 0. ? ex_brow_r : ex_brow_l,outline);
+				c = mix(c,brow_color*(1.-.6*outline),styled*smoothstep(.05,.075,z));
 			}
 			if (z>.061) {
 				if (ex_mouth>0) c = clean_mouth(c,rest.xy-(female ? vec2(-.002,.6965) : vec2(0.,.699)));

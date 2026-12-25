@@ -1,12 +1,10 @@
 extends VBoxContainer
 
-## A character was saved or deleted.
-signal changed
-
 const Store := preload("res://scripts/character_edit/character_store.gd")
 var title := LineEdit.new()
 var destination := OptionButton.new()
-var entries := OptionButton.new()
+var entries := ItemList.new()
+var active := "" # the save last written or loaded, marked in the list
 var message := Label.new()
 var confirm := ConfirmationDialog.new()
 var confirm_delete := ConfirmationDialog.new()
@@ -30,12 +28,14 @@ func setup(model: String, getter: Callable, setter: Callable) -> void:
 	save_button.text = "名前を付けて保存"
 	save_button.pressed.connect(request_save)
 	add_child(save_button)
-	entries.fit_to_longest_item = false
+	var heading := Label.new()
+	heading.text = "保存済みキャラ（クリックで切り替え）"
+	add_child(heading)
+	entries.auto_height = true
+	entries.allow_reselect = true # clicking the active character again goes back to its save
+	entries.add_theme_constant_override("v_separation", 12)
+	entries.item_selected.connect(func(_index): load_selected())
 	add_child(entries)
-	var open := Button.new()
-	open.text = "選択したキャラを読み込む"
-	open.pressed.connect(load_selected)
-	add_child(open)
 	var delete_button := Button.new()
 	delete_button.text = "選択したキャラを削除"
 	delete_button.pressed.connect(request_delete)
@@ -51,13 +51,18 @@ func setup(model: String, getter: Callable, setter: Callable) -> void:
 	confirm_delete.confirmed.connect(delete_selected)
 	refresh()
 
-func refresh(selected := "") -> void:
+func refresh() -> void:
 	entries.clear()
 	message.text = ""
 	for item in Store.list_names(kind, destination.selected == 1):
 		entries.add_item(item)
-		if item == selected: entries.select(entries.item_count - 1)
-	if entries.item_count == 0: entries.text = "保存データなし"
+		if path_for(item) == active: entries.select(entries.item_count - 1)
+	if entries.item_count == 0: entries.add_item("保存データなし", null, false)
+
+## The name marked in the list, or "" for none.
+func selected_name() -> String:
+	var items := entries.get_selected_items()
+	return "" if items.is_empty() else entries.get_item_text(items[0])
 
 func path_for(value: String) -> String:
 	return Store.path_for(kind, value, destination.selected == 1)
@@ -79,27 +84,29 @@ func write() -> void:
 	if err != OK:
 		message.text = "保存失敗 " + error_string(err)
 		return
-	refresh(title.text)
+	active = path
+	refresh()
 	message.text = "保存しました " + path
-	changed.emit()
 
 func load_selected() -> void:
-	if entries.selected < 0:
-		message.text = "保存データがありません"
+	if selected_name().is_empty():
+		message.text = "一覧からキャラを選んでください"
 		return
-	var record := Store.read(path_for(entries.get_item_text(entries.selected)))
+	var path := path_for(selected_name())
+	var record := Store.read(path)
 	if record.get("kind") != kind or not _compatible(capture.call(), record.recipe):
 		message.text = "データを読み込めませんでした"
 		return
 	restore.call(record.recipe)
+	active = path
 	title.text = record.name
 	message.text = "読み込みました " + title.text
 
 func request_delete() -> void:
-	if entries.selected < 0:
-		message.text = "保存データがありません"
+	delete_name = selected_name()
+	if delete_name.is_empty():
+		message.text = "一覧からキャラを選んでください"
 		return
-	delete_name = entries.get_item_text(entries.selected)
 	confirm_delete.dialog_text = "%sの「%s」を削除しますか？\nファイルはごみ箱に移動します。" % [
 		"ゲーム制作用" if destination.selected == 1 else "個人用", delete_name]
 	confirm_delete.popup_centered()
@@ -109,7 +116,6 @@ func delete_selected() -> void:
 	var err := Store.delete(path_for(delete_name))
 	refresh()
 	message.text = "削除しました " + delete_name if err == OK else "削除失敗 " + error_string(err)
-	if err == OK: changed.emit()
 
 func _compatible(sample: Dictionary, data: Dictionary) -> bool:
 	for key in sample:

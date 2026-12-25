@@ -44,7 +44,10 @@ func run() -> void:
 		ui.confirm.confirmed.emit()
 		if kind == "mini": editor.fields.head_scale.value = 88
 		else: editor.set_sex("male")
-		ui.load_selected()
+		# Clicking a name in the list switches to that character.
+		var listed := range(ui.entries.item_count).filter(func(i): return ui.entries.get_item_text(i) == title)
+		assert(listed.size() == 1)
+		ui.entries.item_selected.emit(listed[0])
 		assert(JSON.stringify(editor.recipe()) == JSON.stringify(expected), ui.message.text)
 		var project_path := Store.path_for(kind, title, true)
 		assert(not FileAccess.file_exists(project_path))
@@ -57,7 +60,7 @@ func run() -> void:
 		ui.title.text = doomed
 		ui.request_save()
 		assert(FileAccess.file_exists(doomed_path))
-		assert(ui.entries.get_item_text(ui.entries.selected) == doomed)
+		assert(ui.selected_name() == doomed)
 		ui.request_delete()
 		assert(ui.confirm_delete.visible and FileAccess.file_exists(doomed_path))
 		ui.confirm_delete.hide()

@@ -6,10 +6,12 @@ const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
 const MINI_CUTS := {
 	# The "/hair" files are cut out of whole characters by tools/asset_gen/character_pipeline/extract_mini_hair.py.
 	"ショート": ["short/hair", Vector4(1.1,-.002,-.035,0)],
+	"ショート2": ["short2/hair", Vector4(1.15,-.057,-.004,0)],
 	"セミロング": ["semilong/hair", Vector4(1.12,-.066,-.027,0)],
 	"ショートボブ": ["shortbob/hair", Vector4(1.1,-.068,-.012,0)],
 	"2ブロック": ["2block3/hair", Vector4(1.16,-.076,0,0)],
 	"オールバック": ["allback2/hair", Vector4(1.12,-.05,-.016,0)],
+	"オールバック３": ["allback3/hair", Vector4(1.1,-.058,-.03,0)],
 	"センター分け": ["center2/hair", Vector4(1.1,-.046,-.005,0)],
 	"マッシュ": ["mash2/hair", Vector4(1.03,-.002,0,0)],
 	"無造作パーマ": ["muzosaparma/hair", Vector4(1.1,-.025,-.005,0)],
@@ -33,15 +35,16 @@ const MINI_CUTS := {
 	"ちょんまげ": ["topknot/hair", Vector4(1.155,-.068,-.019,0)],
 }
 # Cuts whose mesh includes sideburns, which the painted ones would double.
-const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "セミロング", "ショートボブ",
+const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "オールバック３", "セミロング", "ショートボブ",
 	"ベリーショート", "アシンメトリー", "モヒカン", "73分け", "コーンロウ", "ちょんまげ"]
 # Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
 const SCALP_TONES := {"セミロング": 1.36}
 # Cuts painted paler or darker than the others: scales their shading to the same range, so that a dye looks the same on all.
-const HAIR_SHADES := {"セミロング": .79, "ドレッド": 1.4, "コーンロウ": 1.2}
+const HAIR_SHADES := {"セミロング": .79, "ドレッド": 1.4, "コーンロウ": 1.2, "ショート2": .7, "オールバック３": .74}
 # Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
 const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016),
-	"外ハネ": Vector3(.012,-.008,-.008), "姫カット": Vector3(.014,-.006,-.004), "ロングヘアー": Vector3(.005,-.006,-.010), "ドレッド": Vector3(.004,.012,.012)}
+	"外ハネ": Vector3(.012,-.008,-.008), "姫カット": Vector3(.014,-.006,-.004), "ロングヘアー": Vector3(.005,-.006,-.010), "ドレッド": Vector3(.004,.012,.012),
+	"オールバック３": Vector3(.003,.013,.013)}
 # The ears of the female base are larger: the same reach would push them through the strands behind.
 const FEMALE_EAR_REACHES := {"外ハネ": Vector3(.004,0,-.006), "姫カット": Vector3(.006,-.004,-.004), "ロングヘアー": Vector3(.002,-.003,-.004), "ドレッド": Vector3(0,.012,.012)}
 # Modelled beards, picked after the painted ones.
@@ -109,7 +112,7 @@ static func asset_choices() -> Dictionary:
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values()}
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
-	"eye_type": 10, "brow_type": 10, "mouth_shape": 11, "gradient_on": 2,
+	"eye_type": 10, "brow_type": 11, "mouth_shape": 11, "gradient_on": 2,
 	"two_tone": 2, "scar": 4, "outfit": 13, "cloak": 2, "ears": 2}
 
 var sheathed := false

@@ -345,6 +345,29 @@ SOURCES = {
                       ((.10, .70, .007), (.135, .765, .03))],
         "hairline": (0, 0, 0),
     },
+    # Grey hair: the skin is more saturated and the armour darker, so that colour alone finds it, even the locks on the shoulders.
+    # The hairline is painted across the faces of the forehead and the temples, as on the other allback hair.
+    "mini-allback3": {
+        "saturation": .2, "grey": .35, "chest": .59,
+        "painted": [((-.16, .71, .015), (.16, .90, .20))],
+        "lines": [((-.16, .71, .015), (.16, .90, .20))],
+        "hairline": (0, 0, 0),
+    },
+    # Grey too. The tips of the side locks are painted across large faces of the cheeks.
+    "mini-short2": {
+        "saturation": .2, "grey": .35, "chest": .62,
+        # The right brow, joined to the strands of the fringe just in front of it.
+        "skin": [((-.095, .76, .10), (-.075, .80, .1235)), ((-.075, .76, .11), (-.06, .78, .123)),
+                 ((-.06, .76, .11), (-.045, .78, .127)),
+                 ((-.045, .76, .11), (-.032, .775, .1315))],
+        # The side of the strand over the right eye, in a shade as red as skin but well in front of the forehead.
+        "hair": [((-.08, .752, .1265), (-.066, .80, .16)), ((-.066, .752, .1295), (-.052, .825, .16))],
+        "painted": [((-.14, .69, .03), (.14, .90, .20))],
+        "lines": [((-.14, .69, .03), (.14, .90, .20))],
+        "even": (.0045, [((-.10, .755, .10), (-.03, .84, .17))]),
+        "fine": (6, 5, .0046),
+        "hairline": (0, 0, 0),
+    },
 }
 SMOOTHING = 8
 SPLITS = 3
@@ -381,8 +404,12 @@ def hair_share(uv, image, limits, centre):
     high, low = rgb.max(2), rgb.min(2)
     chroma = np.maximum(high - low, 1e-5)
     hue = (rgb[..., 1] - rgb[..., 2]) / chroma / 6.
-    coloured = (chroma / np.maximum(high, 1e-5) > limits["saturation"]) & (hue > limits["hue"]) & (high > .2)
-    coloured &= (hue > reddest) | (high < brightest)
+    if "grey" in limits:
+        # Grey hair is less saturated than the skin instead, and brighter than grey clothes.
+        coloured = (chroma / np.maximum(high, 1e-5) < limits["saturation"]) & (high > limits["grey"])
+    else:
+        coloured = (chroma / np.maximum(high, 1e-5) > limits["saturation"]) & (hue > limits["hue"]) & (high > .2)
+        coloured &= (hue > reddest) | (high < brightest)
     if "shade" in limits:
         # In these boxes, hair in the shade is as red and pale as skin, but darker than skin and lighter than clothes.
         least, darkest, lightest, boxes = limits["shade"]

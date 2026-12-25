@@ -28,10 +28,6 @@ const EXPRESSION_SECONDS := 1.4
 var expression_buttons := {}
 var expression_tour := CheckButton.new()
 var expression_time := 0.0
-const Lineup := preload("res://scripts/character_edit/mini_lineup.gd")
-var lineup := Lineup.new()
-var lineup_button := CheckButton.new()
-var editing_label := Lineup.caption("編集中")
 
 func _ready() -> void:
 	_build_model()
@@ -50,10 +46,7 @@ func _ready() -> void:
 	light.light_energy = .75
 	_ui()
 	get_viewport().size_changed.connect(_layout)
-	add_child(lineup)
-	add_child(editing_label)
-	lineup.changed.connect(_layout)
-	lineup.refresh()
+	_layout()
 
 func _change(key: String, value: Variant) -> void:
 	if key == "mount":
@@ -275,7 +268,7 @@ func _ui() -> void:
 		"ツリ目三白眼","キレ目","四白眼","切れ長クール目","ジト目","死んだ魚の目","眠たげタレジト目","見下しツリ半目"])
 	_pick("瞳の種類","eye_type",["標準","糸目","竜眼","魔族","魔眼","悪魔","渦巻き","星眼","白濁","異形"])
 	_color("目の色","eye","8c8894")
-	_pick("眉毛の種類","brow_type",["ノーマル","太眉","細眉","つり眉","困り眉","麻呂眉","一文字眉","への字眉","三日月眉","ボサボサ眉"])
+	_pick("眉毛の種類","brow_type",["ノーマル","太眉","細眉","つり眉","困り眉","麻呂眉","一文字眉","への字眉","三日月眉","ボサボサ眉","剣眉"])
 	_color("眉毛の色","brow_color","b46851")
 	_color("アイラインの色","liner_color","431e19")
 	_color("まつ毛の色","lash_color","1f0c09")
@@ -335,7 +328,6 @@ func _ui() -> void:
 	var library := preload("res://scripts/character_edit/character_library.gd").new()
 	column.add_child(library)
 	library.setup("mini", recipe, apply_recipe)
-	library.changed.connect(lineup.refresh)
 	layer.add_child(controls)
 	var bar := HBoxContainer.new()
 	controls.add_child(bar)
@@ -366,13 +358,6 @@ func _ui() -> void:
 		else:
 			if group.get_pressed_button(): group.get_pressed_button().button_pressed = false
 			_set_gesture(GESTURES.keys()[index-1]))
-	lineup_button.text = "登録キャラを並べる"
-	lineup_button.add_theme_color_override("font_color",Color("444855"))
-	for state in ["font_pressed_color","font_hover_color","font_hover_pressed_color","font_focus_color"]:
-		lineup_button.add_theme_color_override(state,Color("262932"))
-	lineup_button.button_pressed = true
-	lineup_button.toggled.connect(func(_on: bool) -> void: _layout())
-	bar.add_child(lineup_button)
 	_label(controls,"ドラッグで回転    /    ホイールで拡大    /    右クリックで戻す",13,Color("444855")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 # Expressions are only tried on here, like the gestures: a saved character does not store one.
@@ -455,25 +440,11 @@ func _layout() -> void:
 	if mounted:
 		height += Horse.SIZE * Horse.SEAT - combat.HIP.y * leg_ratio
 		span = 1.70
-	var frame := maxf((height+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)
+	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
 	var focus := lerpf(height*(.5+.08*armed),height-.33+.155*(head_scale-1.),clampf(zoom-1.,0.,1.))
-	var middle := 0.
-	var lined_up := lineup_button.button_pressed and not lineup.actors.is_empty()
-	lineup.visible = lined_up
-	editing_label.visible = lined_up
-	if lined_up:
-		# The whole row at normal zoom; closing in goes to the character being edited.
-		var near := clampf(zoom-1.,0.,1.)
-		lineup.position.x = 1.35 if mounted else Lineup.SPACING # a horse turned sideways needs more room
-		var last := lineup.position.x+(lineup.actors.size()-1)*Lineup.SPACING
-		var tall := maxf(height,lineup.tallest()+.14)
-		var row := maxf((tall+.30)*1.25*size.y/maxf(size.y-90,1.),(last+lineup.position.x)*size.y/maxf(size.x-sidebar,1.))
-		frame = lerpf(maxf(frame,row),frame,near)
-		middle = lerpf(last*.5,0.,near)
-	camera.size = frame/zoom
 	camera.rotation = Vector3(pitch, 0., 0.)
-	var target := Vector3(middle,focus,0)
+	var target := Vector3(0,focus,0)
 	camera.position = target + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,3.)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -524,5 +495,4 @@ func apply_recipe(data: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	lineup.turn(pivot.rotation.y)
 	if expression_tour.button_pressed: _tour_expressions(delta)
