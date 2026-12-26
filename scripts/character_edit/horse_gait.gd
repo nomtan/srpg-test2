@@ -32,7 +32,8 @@ const GAITS: Array[Dictionary] = [
 	{"rate": Vector3(0.95, 0.55, 2.2), "duty": 0.62, "sweep": 0.32, "begin": [0.0, 0.25, 0.5, 0.75], "lift": Vector2(0.060, 0.045),
 		"crouch": 0.008, "bob": 0.005, "bob_at": 0.06, "beats": 2.0, "rock": 0.010, "rock_at": 0.0, "nod": 0.055, "nod_at": 0.44},
 	# Trot: the diagonal pairs together, with a moment in the air between them.
-	{"rate": Vector3(1.7, 1.2, 2.7), "duty": 0.42, "sweep": 0.40, "begin": [0.0, 0.5, 0.5, 0.0], "lift": Vector2(0.105, 0.075),
+	# Its fastest stays well below the gallop's: ordinary riding is at that limit, and looked hurried nearer to it.
+	{"rate": Vector3(1.45, 1.2, 2.3), "duty": 0.42, "sweep": 0.40, "begin": [0.0, 0.5, 0.5, 0.0], "lift": Vector2(0.105, 0.075),
 		"crouch": 0.010, "bob": 0.017, "bob_at": 0.46, "beats": 2.0, "rock": 0.008, "rock_at": 0.0, "nod": 0.020, "nod_at": 0.21},
 	# Gallop: both hinds, then both fores, then all four gathered in the air.
 	{"rate": Vector3(2.2, 1.8, 2.8), "duty": 0.25, "sweep": 0.46, "begin": [0.0, 0.34, 0.12, 0.48], "lift": Vector2(0.150, 0.120),

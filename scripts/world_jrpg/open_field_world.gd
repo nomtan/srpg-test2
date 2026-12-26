@@ -2842,16 +2842,7 @@ func _build_labels(parent: Node3D) -> void:
 func _add_saved_characters() -> void:
 	const Saved := preload("res://scripts/character_edit/saved_character.gd")
 	var saved: Array[PackedScene] = []
-	var records: Array[Dictionary] = []
-	for project in [false, true]:
-		for kind in ["standard", "mini"]:
-			for title in Saved.Store.list_names(kind, project):
-				var path := Saved.Store.path_for(kind, title, project)
-				var record := Saved.Store.read(path)
-				# The same character saved both for the player and for the game shows once.
-				if record.get("kind") != kind or record in records: continue
-				records.append(record)
-				saved.append(_saved_scene(path, record))
+	for entry in Saved.Store.all_saved(): saved.append(_saved_scene(entry.path, entry.record))
 	if saved.is_empty() and player_model == null: saved.append(_saved_scene("", Saved.Store.default_record()))
 	var index := character_roster.find(player_model) + 1
 	character_roster = character_roster.slice(0, index) + saved + character_roster.slice(index)

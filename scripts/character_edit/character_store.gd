@@ -22,6 +22,21 @@ static func list_names(kind: String, project := false) -> PackedStringArray:
 	result.sort()
 	return result
 
+## Every readable saved character as {path, record}: the player's own, then the game's. The same character saved for
+## both shows once.
+static func all_saved() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var records: Array[Dictionary] = []
+	for project in [false, true]:
+		for kind in ["standard", "mini"]:
+			for title in list_names(kind, project):
+				var path := path_for(kind, title, project)
+				var record := read(path)
+				if record.get("kind") != kind or record in records: continue
+				records.append(record)
+				result.append({"path": path, "record": record})
+	return result
+
 ## A plain standard body in the edit's first outfit, for a map with no saved character yet.
 static func default_record() -> Dictionary:
 	return {"version": 1, "name": "素体", "kind": "standard", "recipe": {"sex": "male", "base": "001", "sheathed": false,
@@ -72,6 +87,10 @@ static func read(path: String) -> Dictionary:
 			# or the places of the eyes and brows lack these.
 			data.settings.merge({"stance": "", "facing": "front", "mount": 0, "horse_color": "ffffff", "horse_mane": "3d3f41", "horse_tail": "3d3f41",
 				"ears": 0, "ear_length": 1.0, "scar": 0, "eye_gap": 1.0, "eye_height": 1.0, "brow_gap": 1.0, "brow_height": 1.0})
+			# The scholar's robe was dyed with the shared cloth colour before its hood and inner garment had their own.
+			var dyed: bool = data.settings.get("outfit") == Mini.SCHOLAR_ROBE and data.settings.get("suit_cloth", Mini.SUIT_CLOTH) != Mini.SUIT_CLOTH
+			data.settings.merge({"robe_hood": data.settings.suit_cloth if dyed else Mini.SCHOLAR_HOOD,
+				"robe_inner": data.settings.suit_cloth if dyed else Mini.SCHOLAR_INNER})
 			if data.settings.stance in Mini.Stances.RETIRED: data.settings.stance = ""
 			# JSON numbers are floats, which never match the integers of an array.
 			if typeof(data.settings.mount) not in [TYPE_FLOAT, TYPE_INT] or not (data.settings.mount == 0 or data.settings.mount == 1): return {}

@@ -37,6 +37,7 @@ static func cut(folder: String, mesh: Mesh, texture: Texture2D) -> ArrayMesh:
 	var arrays := mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	for i in points.size(): points[i].z -= fit.back
+	if folder == "armor/0009": _smooth_bars(arrays, points)
 	var weld := _weld(points)
 	var indices := _strip_head(points, arrays[Mesh.ARRAY_TEX_UV], arrays[Mesh.ARRAY_INDEX], weld, paint,
 		folder == "armor/0007")
@@ -65,6 +66,66 @@ static func cut(folder: String, mesh: Mesh, texture: Texture2D) -> ArrayMesh:
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	cache[folder] = result
 	return result
+
+# Three stitched bars stand out of the left sleeve of robe 0009. The right one is plain: take its shape there.
+# sleeve_bars() in mini.gdshader covers their paint.
+static func _smooth_bars(arrays: Array, points: PackedVector3Array) -> void:
+	const REACH := .009 # how far around a vertex the plain sleeve is averaged
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	# Both sleeves as heights out of the arm, over the distance along it and the depth.
+	var plain: Array[Vector3] = []
+	var plain_normals: Array[Vector3] = []
+	var bars := PackedInt32Array()
+	for i in points.size():
+		var p := points[i]
+		var q := Vector3((absf(p.x)-p.y)*.7071, (absf(p.x)+p.y)*.7071, p.z)
+		if q.y < .495 or q.x < -.36 or q.x > -.21 or q.z < -.07 or q.z > .09: continue
+		if p.x < 0.:
+			if normals[i].y-normals[i].x < 0.: continue # the inside of the sleeve
+			plain.append(q)
+			plain_normals.append(normals[i]*Vector3(-1,1,1))
+		elif q.x > -.330 and q.x < -.248 and q.z > -.045 and q.z < .070:
+			bars.append(i)
+	for i in bars:
+		var p := points[i]
+		var along := (p.x-p.y)*.7071
+		var total := 0.
+		var mean := Vector3.ZERO
+		var normal := Vector3.ZERO
+		var near: Array[Vector4] = []
+		for k in plain.size():
+			var away := Vector2(plain[k].x-along, plain[k].z-p.z)
+			if away.length_squared() > 9.*REACH*REACH: continue
+			var weight := exp(-away.length_squared()/(2.*REACH*REACH))
+			total += weight
+			mean += plain[k]*weight
+			normal += plain_normals[k]*weight
+			near.append(Vector4(plain[k].x, plain[k].y, plain[k].z, weight))
+		if total < .5: continue
+		mean /= total
+		# The slope of the sleeve around here, by least squares.
+		var xx := 1e-7
+		var zz := 1e-7
+		var xz := 0.
+		var xy := 0.
+		var zy := 0.
+		for n in near:
+			var d := Vector3(n.x, n.y, n.z)-mean
+			xx += n.w*d.x*d.x
+			zz += n.w*d.z*d.z
+			xz += n.w*d.x*d.z
+			xy += n.w*d.x*d.y
+			zy += n.w*d.z*d.y
+		var det := xx*zz-xz*xz
+		if det < 1e-14: continue
+		var height := mean.y+(xy*zz-zy*xz)/det*(along-mean.x)+(zy*xx-xy*xz)/det*(p.z-mean.z)
+		# Into the cloth around the bars.
+		var amount := smoothstep(-.330,-.318,along)*(1.-smoothstep(-.260,-.248,along)) \
+			*smoothstep(-.045,-.033,p.z)*(1.-smoothstep(.060,.070,p.z))
+		var out := (height-(p.x+p.y)*.7071)*amount*.7071
+		points[i] += Vector3(out,out,0.)
+		normals[i] = normals[i].lerp(normal.normalized(),amount).normalized()
+	arrays[Mesh.ARRAY_NORMAL] = normals
 
 # One id for all the vertices split at a seam of the atlas.
 static func _weld(points: PackedVector3Array) -> PackedInt32Array:

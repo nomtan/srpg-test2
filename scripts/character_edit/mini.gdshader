@@ -12,6 +12,9 @@ uniform vec3 armor_base = vec3(.972549,.913725,.862745);
 uniform vec3 armor_trim = vec3(.937255,.694118,.443137);
 uniform vec3 armor_leather = vec3(.509804,.282353,.184314);
 uniform vec3 suit_cloth = vec3(.568627,.537255,.360784);
+// The hood of robe 0009 and the garment under its coat. The defaults are the painted blues (SCHOLAR_* in mini_model.gd).
+uniform vec3 robe_hood = vec3(.231373,.290196,.352941);
+uniform vec3 robe_inner = vec3(.231373,.294118,.341176);
 uniform bool cloak_pressed; // a shield is worn over the cloak
 uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
 uniform bool female;
@@ -1189,6 +1192,35 @@ vec3 body_skin(vec3 paint) {
 	return skin*mix(paint/base,vec3(mix(tone,1.,.18)),.78);
 }
 
+// Robe 0009: the hood and the garment under the coat are both blue, told apart by where they lie.
+// c is the paint, coat the same with the coat and the leather already dyed.
+vec3 scholar_cloth(vec3 c, vec3 coat, vec3 p) {
+	float x = abs(p.x);
+	// The garment is nearly grey on the chest; straps and coat are warmer, the coat's shade brighter.
+	float chest = step(x,.075)*step(.45,p.y)*step(p.y,.60)*step(0.,p.z);
+	float cloth_mask = smoothstep(mix(-.005,-.055,chest),mix(.025,-.020,chest),c.b-c.r)*(1.-smoothstep(.50,.62,c.r));
+	// Leave the boots below the hem, and the blue on the pouches at the hips.
+	cloth_mask *= smoothstep(.092,.098,p.y);
+	cloth_mask *= 1.-step(.085,x)*step(.325,p.y)*step(p.y,.47);
+	// The hood hangs over the chest in an arc. Behind, only the hood is blue at that height.
+	float reach = min(x,.055);
+	float edge = p.z > 0. ? .569+5.5*reach*reach : .48;
+	float hood = smoothstep(-.001,.001,p.y-edge);
+	vec3 base = mix(vec3(59.,75.,87.),vec3(59.,74.,90.),hood)/255.;
+	vec3 dye = mix(robe_inner,robe_hood,hood);
+	// As painted until picked.
+	float picked = smoothstep(.004,.05,distance(dye,base));
+	return mix(mix(coat,c,cloth_mask),min(dye*c.b/base.b,vec3(1.)),picked*cloth_mask);
+}
+
+// Where three stitched bars are painted on the left sleeve of robe 0009: plain cloth is shown there instead.
+// Keep in step with _smooth_bars() in mini_robe.gd, which levels their relief.
+float sleeve_bars(vec3 p) {
+	vec2 sleeve = vec2(p.x-p.y,p.x+p.y)*.7071; // along the arm, then out of it
+	return smoothstep(-.334,-.316,sleeve.x)*(1.-smoothstep(-.262,-.240,sleeve.x))
+		*smoothstep(.485,.500,sleeve.y)*smoothstep(-.066,-.046,p.z)*(1.-smoothstep(.056,.070,p.z));
+}
+
 vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 	if (outfit == 6) return armor_tint(c); // neither green cloth nor bare skin
 	if (outfit == 9) {
@@ -1206,6 +1238,8 @@ vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 			float hue = max(c.r-c.b,.01);
 			float shadow = smoothstep(.50,.60,hue/max(c.r,.01))*smoothstep(.74,.82,(c.r-c.g)/hue)*smoothstep(.28,.42,c.r);
 			c = mix(c,vec3(.92,.62,.49),shadow*smoothstep(.27,.30,abs(p.x)));
+		} else if (outfit == 11) {
+			c = mix(c,vec3(.972,.952,.880),sleeve_bars(p));
 		} else if (outfit == 12) {
 			// Under the arms it left the sides of the trunk blue: show the dark quilting there.
 			c = mix(c,vec3(.19,.16,.14)*(.6+c.g),smoothstep(.0,.04,c.b-c.r));
@@ -1215,7 +1249,7 @@ vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 			c = mix(c,vec3(.13,.19,.35)*(.5+.6*c.g),neck);
 		}
 		float warmth = max(c.r-c.b,.01);
-		// The white cloth of armour 0008, the blue of robe 0009, the red of armour 0010, the blue of armour 0011: as painted until picked.
+		// The white cloth of armour 0008, the red of armour 0010, the blue of armour 0011: as painted until picked.
 		float dyed;
 		float paint;
 		if (outfit == 10) {
@@ -1224,15 +1258,19 @@ vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 			dyed *= 1.-smoothstep(.095,.110,abs(p.x))*smoothstep(.535,.550,p.y);
 			dyed *= 1.-smoothstep(.230,.245,abs(p.x));
 			paint = c.g/.80;
-		} else if (outfit == 11 || outfit == 13) {
+		} else if (outfit == 11) {
+			dyed = 0.; // scholar_cloth() below
+			paint = 0.;
+		} else if (outfit == 13) {
 			dyed = smoothstep(.02,.06,c.b-c.r)*smoothstep(.15,.28,(c.b-c.r)/max(c.b,.01));
-			paint = c.b/(outfit == 13 ? .60 : .42);
+			paint = c.b/.60;
 		} else {
 			dyed = smoothstep(.91,.97,(c.r-c.g)/warmth)*smoothstep(.10,.18,warmth)*smoothstep(.38,.48,warmth/max(c.r,.01));
 			paint = c.r/.62;
 		}
 		float picked = smoothstep(.01,.05,distance(suit_cloth,vec3(145.,137.,92.)/255.));
 		vec3 result = mix(armor_tint(c),mix(c,min(suit_cloth*paint,vec3(1.)),picked),dyed);
+		if (outfit == 11) result = scholar_cloth(c,result,p);
 		// Bare fingers, and the forearms out of the sleeves of robe 0009.
 		float hand = outfit >= 12 ? 0. : smoothstep(.27,.34,warmth)*smoothstep(.60,.68,c.r)*smoothstep(.215,.235,abs(p.x));
 		return mix(result,body_skin(c),hand);
@@ -1458,7 +1496,14 @@ void fragment() {
 	} else if (part == 8) {
 		// The throat painted between the edges of the collar of robe 0007 is redder than its gold: the body shows there.
 		if (outfit == 8 && y > .625 && length(rest.xz) < .075 && c.r-c.g > .21) discard;
-		c = suit_tint(c,rest,UV2.y,1.-COLOR.a)*(FRONT_FACING ? 1. : outfit == 8 ? .84 : .55);
+		float back_shade = outfit == 8 ? .84 : .55;
+		// The stitches are in the mesh too, with gaps: no dark specks of the inside through the plain cloth.
+		if (outfit == 11) {
+			float bars = sleeve_bars(rest);
+			back_shade = mix(back_shade,1.,bars);
+			if (!FRONT_FACING && bars > .5) NORMAL = -NORMAL;
+		}
+		c = suit_tint(c,rest,UV2.y,1.-COLOR.a)*(FRONT_FACING ? 1. : back_shade);
 	} else if (part >= 3 && part <= 6) {
 		c = armor_tint(c);
 	} else if (part == 0) {

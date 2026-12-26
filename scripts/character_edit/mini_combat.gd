@@ -107,6 +107,11 @@ const SPEAR_CARRY := {"at": Vector3(-.34, -.70, .22), "elbow": Vector3(-1, -.1, 
 # The skill poses hold the staff like a sword, near its foot: pushed this far through the hand, clear of the body.
 const STAFF_CAST_SLIDE := .25
 const SHIELD_FOOT := Gear.SHIELD_GRIP.y * Gear.SHIELD_SCALE
+# The shield is strapped to the outside of the left forearm, in its own frame (+X the wearer's left, +Y up, +Z its face):
+# the middle of the fist on the handle at its back, from the grip point, and where the forearm points, from the elbow
+# near the outer rim, held off its curve, to the handle.
+const SHIELD_FIST := Vector3(0, .068, .008)
+const SHIELD_FORE := Vector3(-.92, .18, .30)
 const GROUND_GAP := .02
 # How much nearer to its pommel the planted greatsword is held than for a blow: 0, right by the guard.
 const GREATSWORD_SLIDE := 0.
@@ -893,6 +898,21 @@ func _lean_shield(pose: Dictionary) -> void:
 	var up := Vector3.UP * rise - out * sqrt(1. - rise * rise)
 	var face := held.z.slide(up).normalized()
 	pose.grip_L = Basis(up.cross(face), up, face)
+
+
+## The left arm behind the shield of pose: the forearm along its back, the back of the hand towards it. The shield keeps
+## its facing and, as far as the arm reaches, its place; it is raised where its foot would go into the ground.
+func _strap_shield(pose: Dictionary) -> Dictionary:
+	var out := pose.duplicate()
+	var held: Basis = pose.grip_L
+	var fore := (held * SHIELD_FORE).normalized()
+	var shoulder := _shoulder(pose, "L")
+	var fist: Vector3 = _arm_joints(pose, "L")[2] + held * SHIELD_FIST
+	fist.y = maxf(fist.y, GROUND_GAP + (held * (SHIELD_FIST + Vector3(0, SHIELD_FOOT, 0))).y)
+	out.fore_L = fore
+	out.upper_L = (fist - fore * _fore_to_grip() - shoulder).normalized()
+	_lay_hand(out, "L", fore, -held.z)
+	return out
 
 
 ## Each foot, and its knee, pointed outwards by turn's degrees.
@@ -1893,6 +1913,9 @@ func _apply(pose: Dictionary) -> void:
 	for side: String in ["R", "L"]:
 		var suffix := "_" + side.to_lower()
 		var axis := Vector3(_s(side), -1, 0).normalized()
+		var strapped := kind == "sword_shield" and side == "L"
+		# On a copy: the poses blend as they were made.
+		if strapped: pose = _strap_shield(pose)
 		var joints := _arm_joints(pose, side)
 		var upper := Basis(Quaternion(axis, pose["upper_" + side]))
 		var fore := Basis(Quaternion(upper * axis, pose["fore_" + side])) * upper
@@ -1958,6 +1981,7 @@ func _apply(pose: Dictionary) -> void:
 		if side == "R" and pose.has("whirl"): hold = _raised(Basis({"greatsword": Heavy, "katana": Katana, "spear": Spear}[kind].WHIRL_AXIS.normalized(), pose.whirl) * hold, joints[2]) if pose.whirl != 0. else hold
 		var slide: float = pose.get("slide_R", 0.) if side == "R" and kind in ["greatsword", "spear"] else 0.
 		(hands[side] as Node3D).transform = Transform3D(hold.scaled(Vector3.ONE * size), joints[2] - hold.x * pose.get("seat_" + side, 0.) + hold.y * slide)
+		if strapped: hands.L.position -= hold * SHIELD_FIST
 		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
 		var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
 		var knee_rest := _knee_local(side)

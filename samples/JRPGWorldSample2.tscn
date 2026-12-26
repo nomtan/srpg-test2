@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scripts/world_jrpg/lumiere_world.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/goblin.tscn" id="goblin"]
@@ -12,6 +12,7 @@
 [ext_resource type="PackedScene" path="res://assets/characters/tripo/assets/rock8/model.glb" id="rock8"]
 [ext_resource type="PackedScene" path="res://assets/characters/tripo/assets/rock9/model.glb" id="rock9"]
 [ext_resource type="PackedScene" path="res://assets/characters/tripo/assets/rock10/rock10.glb" id="rock10"]
+[ext_resource type="Script" path="res://scripts/character_edit/saved_lineup.gd" id="saved_lineup"]
 
 [node name="JRPGWorldSample2" type="Node3D"]
 script = ExtResource("1")
@@ -21,3 +22,9 @@ field_enemies = Array[PackedScene]([ExtResource("goblin")])
 place_sparring_partner = false
 rock_models = Array[PackedScene]([ExtResource("rock1"), ExtResource("rock2"), ExtResource("rock3"), ExtResource("rock4"), ExtResource("rock5"), ExtResource("rock6"), ExtResource("rock7"), ExtResource("rock8"), ExtResource("rock9"), ExtResource("rock10")])
 include_saved_characters = true
+
+[node name="SavedLineup" type="Node3D" parent="."]
+position = Vector3(157.4, 0, 290.7)
+script = ExtResource("saved_lineup")
+spacing = 1.3
+face_toward = Vector2(150, 300)

@@ -302,7 +302,7 @@ const STANDARD := {
 		"turn": {"R": 46., "L": 12.},
 		"hands": {
 			"R": POINT_HAND,
-			"L": {"at": Vector3(.56, -.40, .52), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(.40, 0, 1)},
+			"L": {"at": Vector3(.90, -.40, .46), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(.75, 0, .85)},
 		},
 	},
 	# A half crouch, the sword held on the shoulder by the very hand of greatsword_shoulder: the shoulders face ahead as
@@ -388,7 +388,7 @@ const LEFT := {
 		"turn": LEFT_TURN,
 		"hands": {
 			"R": LEFT_POINT_HAND,
-			"L": {"at": Vector3(.20, -.42, .72), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(-.20, 0, 1)},
+			"L": {"at": Vector3(.62, -.42, .66), "elbow": Vector3(1, -.6, -.2), "shield": Vector3(.25, 0, 1)},
 		},
 	},
 	"greatsword": {

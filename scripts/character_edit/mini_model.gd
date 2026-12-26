@@ -118,6 +118,12 @@ const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 1
 	"eye_type": 10, "brow_type": 11, "mouth_shape": 11, "gradient_on": 2,
 	"two_tone": 2, "scar": 4, "outfit": 14, "cloak": 2, "ears": 2}
 
+## The outfit with a hood and an inner garment of their own colours, and those colours as painted.
+const SCHOLAR_ROBE := 11
+const SCHOLAR_HOOD := "3b4a5a"
+const SCHOLAR_INNER := "3b4b57"
+const SUIT_CLOTH := "91895c"
+
 var sheathed := false
 var weapon := 0
 ## The horse under the character while mounted; it may stand anywhere in the tree and is carried along.

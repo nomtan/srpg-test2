@@ -28,6 +28,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 - 装備パネル：武器の変更、納刀、ミニキャラの構えと体の向き（左半身・正面・右半身。全武器共通で、キャラを切り替えると保存時の向きに戻る。保存データは変わらない）、エディット画面と同じ攻撃ボタン。J・K・L と G（防御）も使える
 - 座る：C（あぐら）/ X（長座）。座ったまま C か X を押すと次の座り方、移動キーで立つ。ミニキャラは表情パネル下の「座る」で10種類から選べ、武器は座っている間しまい、立つと戻る。通常頭身は武器なしか納刀中だけ座れる（C：両膝立て、X：片足を伸ばす）
 - 武器なしと納刀中は攻撃できない
+- 開始地点のそばに、保存したキャラクター全員が横一列に並ぶ（`SavedLineup` ノード、`scripts/character_edit/saved_lineup.gd`）。位置・間隔（`Spacing`）・向く先（`Face Toward`）はインスペクターで変えられる。当たり判定はない
 - 保存データはマップの開始時に読むため、エディット後はマップを起動し直す
 
 ## エディット画面と共通の動き
@@ -54,6 +55,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | ミニキャラの目の形（9番目の「ツリ目三白眼」以降の8種類） | 輪郭は `tools/bake_mini_drawn_eyes.py`（実行すると `mini_drawn_eyes.png` を書き出す）、瞳の位置・大きさは `mini.gdshader` の `DRAWN_IRIS`、瞳の絵は不気味目と共通の `eerie_iris` |
 | ミニキャラのしわと目の傷（「顔」の「しわ」「目の傷」。右目・左目はキャラから見た向き。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `face_wrinkles`・`eye_scar` |
 | ミニキャラの目と眉毛の位置（「顔」の「目の間隔」「目の高さ」「眉毛の間隔」「眉毛の高さ」。100% が元の位置。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `eye_shift`・`brow_shift`、スライダーの範囲は `mini_editor.gd`。確認：`godot --headless --path . --script res://test/mini_face_position_test.gd` |
+| 「研究者のローブ」のフードと内側の服の色（「衣装」の「フード」「ローブの内側」。このローブを選んだときだけ表示し、共通の「布」は隠す。キャラと一緒に保存） | 塗り分けの範囲は `scripts/character_edit/mini.gdshader` の `scholar_cloth`、服装ごとの色欄の表示は `mini_editor.gd` の `outfit_rows`。確認：`godot --headless --path . --script res://test/mini_robe_color_test.gd` |
 | ミニキャラのエルフの耳（「顔」の「耳の種類」「耳の長さ」。キャラと一緒に保存） | `scripts/character_edit/mini_ears.gd`（素体の耳を先端へ伸ばす。向きと長さは `REACH`、反りは `LIFT`、細さは `TAPER`、スライダーの範囲は `LENGTHS`）。確認：`godot --headless --path . --script res://test/mini_ears_test.gd` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 

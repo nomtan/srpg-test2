@@ -9,6 +9,7 @@ var panel := PanelContainer.new()
 var details := PanelContainer.new()
 var height_label: Label
 var ear_length_row: Control
+var outfit_rows := {} # colour -> whether an outfit shows its row
 var categories := VBoxContainer.new()
 var category_group := ButtonGroup.new()
 var pages := TabContainer.new()
@@ -72,6 +73,7 @@ func _change(key: String, value: Variant) -> void:
 	if key != "weapon":
 		super._change(key, value)
 		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1
+		if key == "outfit": _show_outfit_rows(value)
 		if key in ["arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
 		return
 	for button in actions.get_children():
@@ -130,6 +132,11 @@ func _label(parent: Control, caption: String, size := 16, color := Color.WHITE) 
 	label.add_theme_color_override("font_color",color)
 	parent.add_child(label)
 	return label
+
+## Shows the colours of the outfit's own parts in place of the shared cloth colour.
+func _show_outfit_rows(outfit: int) -> void:
+	for key: String in outfit_rows:
+		fields[key].get_parent().visible = outfit_rows[key].call(outfit)
 
 func _row(title: String, field: Control) -> void:
 	var row := HBoxContainer.new()
@@ -303,7 +310,12 @@ func _ui() -> void:
 	_color("鎧・ベース","armor_base","f8e9dc")
 	_color("鎧・装飾","armor_trim","efb171")
 	_color("鎧・革","armor_leather","82482f")
-	_color("布（0002・ローブ・騎士団・教会騎士・戦士・王国騎士）","suit_cloth","91895c")
+	_color("布（0002・ローブ・騎士団・教会騎士・戦士・王国騎士）","suit_cloth",SUIT_CLOTH)
+	_color("フード","robe_hood",SCHOLAR_HOOD)
+	_color("ローブの内側","robe_inner",SCHOLAR_INNER)
+	outfit_rows = {"suit_cloth": func(outfit): return outfit != SCHOLAR_ROBE,
+		"robe_hood": func(outfit): return outfit == SCHOLAR_ROBE, "robe_inner": func(outfit): return outfit == SCHOLAR_ROBE}
+	_show_outfit_rows(fields.outfit.selected)
 	_pick("マント","cloak",["なし","マント 0001"])
 	_color("マントの色","cloak_color","315db0")
 	_color_reset()
