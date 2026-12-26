@@ -90,7 +90,7 @@ const RETURN := [
 	{"t": .84, "ease": .3, "yaw": -50., "pitch": -12., "hip_yaw": -30., "look": .9, "hip": Vector3(.03,-.08,.66), "stance": .16, "step": Vector3(-.06,0,.74), "back": Vector3(.06,0,.98), "turn": {"R": 36., "L": 4.},
 		"grip": Vector3(-.5,.52,.34), "blade": Vector3(-.64,.76,-.26)},
 ]
-# The blood flicked off to the right, then home. From a hold's end.
+# The blood flicked off to the right, then home, after the skill poses; the cuts take only the way home. From a hold's end.
 const FLICK := [
 	{"t": .11, "ease": -1.6, "yaw": -6., "pitch": 8., "look": .9, "hip": Vector3(0,-.24,.2), "stance": .2, "step": Vector3(-.04,.04,.4), "back": Vector3(0,.04,-.1), "turn": {"R": 10., "L": 40.},
 		"grip": Vector3(-.4,.1,.7), "blade": Vector3(-.2,.8,.6), "elbow": Vector3(-1,-.4,-.2), "one_hand": true},
@@ -104,7 +104,8 @@ const FLICK := [
 		"grip": Vector3(-.14,-.48,.86), "blade": Vector3(.5,-.3,-1), "elbow": Vector3(-1,-.2,.6), "one_hand": true, "saya": true, "pull": 1.},
 ]
 const FLICK_TIME := .62
-# The swallow's return ends high: straight home past the front of the body, without the flick. It gets there at this time.
+# The two-handed cuts go straight home without the flick. The swallow's return ends high and passes the front of the body,
+# there at this time; the slanting cut ends low, by the scabbard.
 const HOME_FRONT := .20
 const SETTLE := .14
 # Drawn into a half crouch behind the blade, slanted across the body from the right hip to the left of the face.
@@ -118,8 +119,8 @@ const GUARD_KEYS := [
 
 ## The clips: times worked out here, so that the parts can be tuned on their own.
 static func clips() -> Dictionary:
-	return {Gear.KT_IAI: _iai(false), IAI_DRAWN: _iai(true), Gear.KT_KESA: _two_handed(KESA + [KESA_HOLD]),
-		TSUBAME: _two_handed(KESA + RETURN, false), Gear.KT_GUARD: GUARD_KEYS,
+	return {Gear.KT_IAI: _iai(false), IAI_DRAWN: _iai(true), Gear.KT_KESA: _two_handed(KESA + [KESA_HOLD], []),
+		TSUBAME: _two_handed(KESA + RETURN, [FLICK[0].merged({"t": HOME_FRONT}, true)]), Gear.KT_GUARD: GUARD_KEYS,
 		ROAR: _cast(Sword.CAST_ROAR), RAISE_UP: _cast(Sword.CAST_RAISE)}
 
 
@@ -168,10 +169,10 @@ static func _cast(clip: String) -> Array:
 	return keys
 
 
-static func _two_handed(cut: Array, flick := true) -> Array:
+static func _two_handed(cut: Array, front: Array) -> Array:
 	var keys := RAISE + cut
 	var from := _end(keys)
-	_append(keys, FLICK if flick else [FLICK[0].merged({"t": HOME_FRONT}, true), FLICK[3], FLICK[4]], {})
+	_append(keys, front + [FLICK[3], FLICK[4]], {})
 	keys.append(CROUCH.merged({"t": from + FLICK_TIME, "ease": .5, "hilt": true, "saya": true}))
 	keys.append({"t": _end(keys) + SETTLE, "kamae": true, "ease": .6})
 	return keys
