@@ -1,6 +1,7 @@
 extends Node3D
 
 const MODEL := "res://assets/characters/tripo/horse/0001/model.glb"
+const Gait := preload("res://scripts/character_edit/horse_gait.gd")
 const HAIR_MASK := "res://assets/characters/tripo/horse/0001/hair_mask.png"
 # The painted colour of the mane and tail.
 const HAIR_COLOR := "3d3f41"
@@ -13,8 +14,11 @@ const CENTER_X := 0.044
 # y = 0.647 just behind its centre, and the mini's seat sits a little below its hip joints.
 const SEAT := 0.67
 var material := ShaderMaterial.new()
+var gait := Gait.new()
 var phase := 0.0
 var bounce := 0.0
+var last_place := Vector3.INF
+var speed := 0.0
 var straps: Array[MeshInstance3D] = []
 
 
@@ -33,6 +37,13 @@ func _ready() -> void:
 	horse.scale = Vector3.ONE * SIZE
 	material.shader = preload("res://scripts/character_edit/horse.gdshader")
 	material.set_shader_parameter("hair_mask", load(HAIR_MASK))
+	material.set_shader_parameter("hinges", gait.hinges)
+	material.set_shader_parameter("fetlocks", gait.fetlocks)
+	material.set_shader_parameter("saddle", Gait.SADDLE)
+	material.set_shader_parameter("withers", Gait.WITHERS)
+	_show_gait()
+	var hair: Image = (load(HAIR_MASK) as Texture2D).get_image()
+	if hair.is_compressed(): hair.decompress()
 	for mesh: MeshInstance3D in horse.find_children("*", "MeshInstance3D", true, false):
 		material.set_shader_parameter("coat", mesh.get_active_material(0).albedo_texture)
 		# The source joins the hooves with thin triangles across the midline.
@@ -45,6 +56,11 @@ func _ready() -> void:
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 		var kept := PackedInt32Array()
+		# White on the tail, which touches the right hock but must not follow the leg.
+		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var marks := PackedColorArray()
+		marks.resize(vertices.size())
+		marks.fill(Color.BLACK)
 		for i in range(0, indices.size(), 3):
 			var a := vertices[indices[i]]
 			var b := vertices[indices[i+1]]
@@ -55,7 +71,13 @@ func _ready() -> void:
 			if top < 0.017 or (top < 0.18 and bridge):
 				continue
 			kept.append_array(indices.slice(i,i+3))
+			if maxf(a.z, maxf(b.z, c.z)) < -0.2:
+				var uv := (uvs[indices[i]] + uvs[indices[i+1]] + uvs[indices[i+2]]) / 3.0
+				var texel := Vector2i(uv * Vector2(hair.get_size())).clamp(Vector2i.ZERO, hair.get_size() - Vector2i.ONE)
+				if hair.get_pixelv(texel).r > 0.5:
+					for corner in 3: marks[indices[i+corner]] = Color.WHITE
 		arrays[Mesh.ARRAY_INDEX] = kept
+		arrays[Mesh.ARRAY_COLOR] = marks
 		var copy := ArrayMesh.new()
 		copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh.mesh = copy
@@ -73,15 +95,34 @@ func _ready() -> void:
 		straps.append(segment)
 
 
+## pace: 0 stands, 1 walks, 2 trots, 3 gallops. The stride keeps up with the ground the horse covers.
 func advance(pace: int, delta: float) -> void:
-	var run := pace >= 2
-	var moving := pace > 0
-	phase = fmod(phase + delta * (13.0 if pace == 3 else 10.0 if run else 6.0 if moving else 1.8), TAU)
-	bounce = 0.022 * cos(phase) if run else 0.008 * sin(phase*2) if moving else 0.002 * sin(phase)
-	material.set_shader_parameter("phase", phase)
+	phase = fmod(phase + delta * (13.0 if pace == 3 else 10.0 if pace == 2 else 6.0 if pace == 1 else 1.8), TAU)
+	gait.advance(pace, _ground_speed(delta) if pace > 0 else 0.0, delta)
+	bounce = gait.bounce + 0.002 * sin(phase) * gait.weights[0]
+	_show_gait()
+
+
+## Mesh lengths covered per second, evened out over a few frames; -1 for a horse shown on the spot.
+func _ground_speed(delta: float) -> float:
+	var place := global_position
+	var moved := Vector2(place.x - last_place.x, place.z - last_place.z).length() if last_place.is_finite() else 0.0
+	last_place = place
+	if delta > 0.0:
+		var now := minf(moved / (delta * SIZE * global_basis.get_scale().x), 20.0)
+		speed = lerpf(speed, now, 1.0 - exp(-12.0 * delta))
+	return speed if speed > 0.05 else -1.0
+
+
+func _show_gait() -> void:
+	material.set_shader_parameter("angles", gait.angles)
+	material.set_shader_parameter("stretches", gait.stretches)
 	material.set_shader_parameter("bounce", bounce)
-	material.set_shader_parameter("stride", 0.55 if run else 0.28 if moving else 0.0)
-	material.set_shader_parameter("gallop", 1.0 if run else 0.0)
+	material.set_shader_parameter("pitch", gait.pitch)
+	material.set_shader_parameter("nod", gait.nod)
+	var w := gait.weights
+	material.set_shader_parameter("sway", 0.022 * w[0] * sin(phase) + (0.035 * w[1] + 0.030 * w[2] + 0.02 * w[3]) * sin(TAU * gait.cycle))
+	material.set_shader_parameter("stream", 0.10 * w[1] + 0.45 * w[2] + 1.0 * w[3] - (0.06 * w[2] + 0.12 * w[3]) * cos(TAU * gait.cycle))
 
 
 ## Pitch in radians of the ground under a field-sized horse at `at` heading `ahead`; ground is height(x, z).
@@ -102,11 +143,11 @@ func dye(settings: Dictionary) -> void:
 ## Lays the reins over the front of the saddle while nobody holds them.
 func drape() -> void:
 	for side: float in [-1.0, 1.0]:
-		rein(side, Vector3(side * 0.035, 0.735 + bounce, 0.13) * SIZE)
+		rein(side, (gait.trunk(Vector3(side * 0.035, 0.735, 0.13)) + Vector3.UP * (bounce - gait.bounce)) * SIZE)
 
 
 func rein(side: float, grip: Vector3) -> void:
-	var bit := Vector3(side*0.065, 0.731 + bounce, 0.441) * SIZE
+	var bit := (gait.head(Vector3(side*0.065, 0.731, 0.441)) + Vector3.UP * (bounce - gait.bounce)) * SIZE
 	var previous := grip
 	for i in 12:
 		var t := (i+1)/12.0

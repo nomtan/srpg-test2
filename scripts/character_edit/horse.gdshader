@@ -6,31 +6,72 @@ uniform vec3 tint : source_color = vec3(1.0);
 uniform sampler2D hair_mask : filter_linear_mipmap, hint_default_black;
 uniform vec3 mane_tint : source_color = vec3(0.239, 0.247, 0.255);
 uniform vec3 tail_tint : source_color = vec3(0.239, 0.247, 0.255);
-uniform float phase;
-uniform float stride;
-uniform float gallop;
+// The pose of horse_gait.gd. Points of the side view are (z, y); the legs are left hind, left fore,
+// right hind and right fore.
+uniform vec4 hinges[4]; // hip or shoulder, then hock or knee
+uniform vec4 fetlocks[4];
+uniform vec4 angles[4]; // about the hinge, the knee and the fetlock
+uniform vec4 stretches[4];
+uniform vec2 saddle = vec2(0.0, 0.67);
+uniform vec2 withers = vec2(0.20, 0.58);
 uniform float bounce;
+uniform float pitch;
+uniform float nod;
+uniform float sway; // tail, sideways
+uniform float stream; // tail, lifted behind
 
 varying vec3 bind_position;
 
+vec2 turned(vec2 v, float angle) {
+	float c = cos(angle);
+	float s = sin(angle);
+	return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+// Bends one leg from the hoof up. Returns the point and the angle it was turned by.
+vec3 bent(int leg, vec2 p) {
+	bool fore = (leg & 1) == 1;
+	vec4 hinge = hinges[leg];
+	vec2 fetlock = fetlocks[leg].xy;
+	float hoof = angles[leg].z * (1.0 - smoothstep(0.065, 0.115, p.y));
+	float knee = angles[leg].y * (1.0 - smoothstep(hinge.w - 0.035, hinge.w + 0.035, p.y));
+	// The leg grows into the shoulder or haunch; the belly between them stays out of it.
+	float root = fore ? (1.0 - smoothstep(0.30, 0.47, p.y)) * smoothstep(0.07, 0.15, p.x)
+			: (1.0 - smoothstep(0.30, 0.54, p.y)) * (1.0 - smoothstep(-0.13, -0.05, p.x));
+	float hip = angles[leg].x * root;
+	vec2 q = fetlock + turned(p - fetlock, hoof);
+	q = hinge.zw + turned(q - hinge.zw, knee);
+	q = hinge.xy + turned(q - hinge.xy, hip);
+	q += stretches[leg].xy * root * (1.0 - smoothstep(fetlock.y, 0.45, p.y));
+	return vec3(q, hoof + knee + hip);
+}
+
 void vertex() {
-	// Horse 0001 faces +Z. Blend each leg into the shoulder or haunch.
 	vec3 p = VERTEX;
 	bind_position = p;
-	float front = step(0.0, p.z);
-	float side = mix(step(0.0, p.x), smoothstep(-0.07, 0.07, p.x), smoothstep(0.15, 0.25, p.y));
-	float beat = phase + mix(PI * (side + front * 0.5), side * 0.85 + front * 3.1, gallop);
-	float swing = sin(beat);
-	float lift = max(0.0, cos(beat));
-	float tail = 1.0 - smoothstep(-0.385, -0.32, p.z);
-	float leg = (1.0 - tail) * (1.0 - smoothstep(0.26, 0.46, p.y));
-	float lower = 1.0 - smoothstep(0.0, 0.21, p.y);
-	float travel = stride * leg;
-	VERTEX.y = max(0.0, p.y - 0.017);
-	VERTEX.z += travel * (swing * max(0.0, 0.44 - p.y) - lower * lift * mix(0.05, 0.17, front));
-	VERTEX.y += travel * (lift * (0.10 + lower * 0.11) + swing * swing * lower * 0.06);
-	VERTEX.y += bounce * smoothstep(0.0, 0.33, p.y);
-	VERTEX.x += tail * (0.55 - p.y) * sin(phase) * (0.025 + stride * 0.15);
+	p.y = max(0.0, p.y - 0.017) + 0.017;
+	vec2 side = p.zy; // (z, y)
+	float turn = 0.0;
+	// preview_horse.gd marks the tail; the chest hair hangs just before the knees.
+	float tail = COLOR.r;
+	float hair = step(0.272, p.z) * step(0.10, p.y);
+	if (tail < 0.5 && hair < 0.5 && p.y < 0.55) {
+		int fore = p.z > 0.0 ? 1 : 0;
+		float left = mix(step(0.0, p.x), smoothstep(-0.07, 0.07, p.x), smoothstep(0.24, 0.36, p.y));
+		vec3 bend = mix(bent(2 + fore, side), bent(fore, side), left);
+		side = bend.xy;
+		turn = bend.z;
+	}
+	float loose = tail * (1.0 - smoothstep(0.10, 0.60, p.y));
+	p.x += loose * sway;
+	side += loose * stream * vec2(-0.16, 0.10);
+	float neck = smoothstep(0.10, 0.34, dot(p.zy - vec2(0.10, 0.45), vec2(0.6, 0.8))) * smoothstep(0.14, 0.24, p.z) * smoothstep(0.50, 0.62, p.y);
+	side = withers + turned(side - withers, nod * neck);
+	side = saddle + turned(side - saddle, pitch);
+	turn += nod * neck + pitch;
+	// The mesh stands with its hooves 0.017 up.
+	VERTEX = vec3(p.x, side.y - 0.017 + bounce, side.x);
+	NORMAL.zy = turned(NORMAL.zy, turn);
 }
 
 void fragment() {

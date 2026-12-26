@@ -87,7 +87,7 @@ func run() -> void:
 	await tap(KEY_G)
 	check(not player.attacking and not player.guarding, "No attack or guard in the saddle")
 
-	for step: Array in [["walk", KEY_D, false, 1], ["gallop", KEY_D, true, 3], ["back", KEY_A, true, 3]]:
+	for step: Array in [["trot", KEY_D, false, 2], ["gallop", KEY_D, true, 3], ["back", KEY_A, true, 3]]:
 		var start: Vector3 = player.position
 		key(step[1], true)
 		if step[2]: key(KEY_SHIFT, true)
