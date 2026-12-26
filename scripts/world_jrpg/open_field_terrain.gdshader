@@ -7,6 +7,7 @@ render_mode specular_schlick_ggx;
 // Biome tint and wetness come from biome_map; grass, slope dirt/rock (by slope/altitude),
 // snow and lake/river/sea beds are resolved per pixel. UV.x is the water depth over the
 // vertex (negative above water).
+uniform bool lumiere = false;
 uniform float wetness = 0.0;
 uniform float snow_cover = 0.0;
 // Aerial perspective color for distant terrain (set per time of day / weather).
@@ -75,7 +76,35 @@ void fragment() {
     vec2 edge = abs(fract(cell) - 0.5);
     float grout = smoothstep(0.42, 0.48, max(edge.x, edge.y));
     vec3 cobble = mix(vec3(0.76, 0.73, 0.66), vec3(0.62, 0.60, 0.56), of_hash(floor(cell)));
-    color = mix(color, mix(cobble, vec3(0.45, 0.47, 0.40), grout), COLOR.b);
+    if (lumiere && COLOR.b > 0.001) {
+        // Approximate mortar width from the two closest stone centres.
+        float patch_noise = of_noise(p*.73);
+        vec2 q = p * vec2(1.19, 1.55) + 0.13 * vec2(patch_noise, fine) + 0.055 * of_noise(p * 5.5);
+        vec2 id = floor(q);
+        vec2 f = fract(q);
+        float first = 9.0;
+        float second = 9.0;
+        float tint = 0.0;
+        for (int j=-1; j<=1; j++) {
+            for (int i=-1; i<=1; i++) {
+                vec2 offset = vec2(float(i), float(j));
+                vec2 key = id + offset;
+                vec2 jitter = vec2(of_hash(key), of_hash(key+17.2));
+                vec2 delta = offset + 0.5 + (jitter-0.5)*0.66 - f;
+                float dist = dot(delta,delta);
+                second = min(second,max(first,dist));
+                if (dist < first) { first = dist; tint = jitter.x; }
+            }
+        }
+        float gap = second-first;
+        float moss = smoothstep(0.47,0.76,patch_noise*0.6+fine*0.4);
+        grout = 1.0-smoothstep(0.014,0.10+moss*0.13,gap);
+        cobble = mix(vec3(.65,.57,.51),vec3(.80,.73,.63),tint);
+        cobble *= 0.82+fine*0.16+0.11*smoothstep(.05,.18,gap);
+        vec3 soil = mix(vec3(.51,.44,.38),vec3(.43,.49,.26),moss);
+        vec3 paving = mix(cobble,soil,grout);
+        color = mix(color,paving,smoothstep(.22,.87,COLOR.b+(fine-.5)*.42));
+    } else color = mix(color, mix(cobble, vec3(0.45, 0.47, 0.40), grout), COLOR.b);
     // Crop fields: furrowed soil under rows of green or ripening crops.
     float rows = smoothstep(0.05, 0.45, sin(p.x * 3.2) * 0.5 + 0.5);
     vec3 crop = mix(vec3(0.50, 0.66, 0.28), vec3(0.80, 0.74, 0.40), smoothstep(0.35, 0.65, of_noise(p * 0.03)));
@@ -153,6 +182,10 @@ void fragment() {
     // Distant ridges cool and lift toward the haze so the ranges layer into depth.
     float aerial = smoothstep(140.0, 900.0, length(VERTEX)) * (1.0 - biome_debug);
     color = mix(color, haze_color, aerial * 0.55);
+    if (lumiere) {
+        float ridge = smoothstep(185.,550.,length(VERTEX)) * smoothstep(32.,96.,world_position.y);
+        color = mix(color, vec3(.20,.37,.49) + color*.12, ridge*.98);
+    }
     ALBEDO = of_to_linear(color);
     EMISSION = of_to_linear(haze_color) * aerial * 0.18 + of_to_linear(grid_glow) + ember;
     ROUGHNESS = mix(0.95, 0.45, max(wetness, damp * 0.6));

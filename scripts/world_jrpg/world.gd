@@ -99,6 +99,10 @@ var face_panel: PanelContainer
 var expression_panel: PanelContainer
 var expression_grid: GridContainer
 var expression_buttons: Dictionary = {}
+## Sitting poses of a mini edit character (ExplorerActor.sit_list) under its expressions, each item's metadata its id.
+var sit_row: HBoxContainer
+var sit_menu: OptionButton
+var _shown_posture := ""
 ## Guardians (the stand-like spirit the explorer equips, one at a time): [id, button label, scene].
 ## Each is made on its first summon and kept.
 const GUARDIANS := [
@@ -647,7 +651,7 @@ func _setup_hud() -> void:
 	location_text = Label.new()
 	info.add_child(location_text)
 	var help := Label.new()
-	help.text = "WASD / 矢印 : 歩く   Shift : 走る   E : 会話   C / Start : 座る（座ったまま押すと座り方を切替）　X : 片足を伸ばして座る（武器なし）\nJ / X・□ : 横薙ぎ　K / Y・△ : 強攻撃　L : 奥義（片手剣）　U / O : 魔法を選ぶ　I : 唱える（杖・弓）　G / A 長押し : 盾で防御\n右ドラッグ : 視点   ホイール : 距離   M / LB : 全景\nT : ガーディアン出現／返還
+	help.text = "WASD / 矢印 : 歩く   Shift : 走る   E : 会話   C / Start : 座る（もう一度押すと座り方を切替）　X : 足を伸ばして座る（ミニ以外は武器なし）\nJ / X・□ : 横薙ぎ　K / Y・△ : 強攻撃　L : 奥義（片手剣）　U / O : 魔法を選ぶ　I : 唱える（杖・弓）　G / A 長押し : 盾で防御\n右ドラッグ : 視点   ホイール : 距離   M / LB : 全景\nT : ガーディアン出現／返還
 1–4 : 景観   R : キャラクターに戻る   H : UI\nパッド：左 移動 + RB 走る　右 視点 / 押込 戻す\nA 会話（長押しで防御）　B・○ 切替（会話中は閉じる）　LT/RT 距離\n十字 景観（杖・弓の装備中は ←→ 魔法を選ぶ・↑ 唱える）　Back UI　B / V / 左押込：2D・3D切替"
 	if not character_roster.is_empty():
 		help.text = help.text.replace("2D・3D切替", "操作キャラ切替")
@@ -924,6 +928,18 @@ func _setup_expression_panel(beside: PanelContainer) -> void:
 	expression_grid.add_theme_constant_override("h_separation", 3)
 	expression_grid.add_theme_constant_override("v_separation", 3)
 	box.add_child(expression_grid)
+	sit_row = HBoxContainer.new()
+	box.add_child(sit_row)
+	var sit_label := Label.new()
+	sit_label.text = "座る"
+	sit_label.modulate = Color("ead4a8")
+	sit_row.add_child(sit_label)
+	sit_menu = OptionButton.new()
+	sit_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sit_menu.add_theme_font_size_override("font_size", 13)
+	sit_menu.focus_mode = Control.FOCUS_NONE
+	sit_menu.item_selected.connect(_on_sit_selected)
+	sit_row.add_child(sit_menu)
 	expression_panel.hide()
 
 ## Brings the camera round to the front of the explorer, as near as it goes.
@@ -938,6 +954,23 @@ func _view_face() -> void:
 func _on_expression_selected(id: String) -> void:
 	if mode == "explore" and player: player.set_expression(id)
 	_sync_expression_panel()
+
+func _on_sit_selected(index: int) -> void:
+	if mode == "explore" and player: player.sit_in(sit_menu.get_item_metadata(index))
+	_sync_weapon_buttons()
+
+## Shows the sitting pose taken, "立つ" on the feet.
+func _sync_sit_menu() -> void:
+	if sit_menu == null or not player.has_method("sit_list"): return
+	var labels: Dictionary = player.sit_list()
+	sit_row.visible = not labels.is_empty()
+	if sit_menu.item_count == 0 and not labels.is_empty():
+		labels = {"": "立つ"}.merged(labels)
+		for id: String in labels:
+			sit_menu.add_item(labels[id].trim_prefix("座る："))
+			sit_menu.set_item_metadata(sit_menu.item_count - 1, id)
+	for index in sit_menu.item_count:
+		if sit_menu.get_item_metadata(index) == player.current_sit(): sit_menu.select(index)
 
 ## Lights the expression being made, or hides the panel for a character without any.
 func _sync_expression_panel() -> void:
@@ -1198,6 +1231,7 @@ func _sync_weapon_buttons() -> void:
 		for id: String in facing_buttons:
 			facing_buttons[id].set_pressed_no_signal(id == player.current_facing())
 	_sync_expression_panel()
+	_sync_sit_menu()
 	_sync_spell_panel()
 	if sheathe_row and player.has_method("can_sheathe"):
 		sheathe_row.visible = player.can_sheathe()
@@ -1280,6 +1314,10 @@ func _process(delta: float) -> void:
 	# A also talks and closes dialogue, so a press that ended a dialogue must be released before it guards.
 	var pad_guard := GamepadInput.held(JOY_BUTTON_A)
 	if not pad_guard: guard_after_release = false
+	# Sitting down puts a mini character's weapon away, standing up brings it back.
+	if player.posture + player.mini_sit != _shown_posture:
+		_shown_posture = player.posture + player.mini_sit
+		_sync_weapon_buttons()
 	player.set_guard(mode == "explore" and (Input.is_physical_key_pressed(KEY_G) or (pad_guard and not guard_after_release)))
 	if mode != "explore": return
 	player.walking = false

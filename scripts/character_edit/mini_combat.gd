@@ -26,6 +26,7 @@ const Prop := preload("res://scripts/character_edit/fantasy_prop.gd")
 const StaffClips := preload("res://scripts/character_edit/attack_clips.gd")
 const StaffFx := preload("res://scripts/character_edit/preview_attack_fx.gd")
 const StandPoses := preload("res://scripts/character_edit/mini_stand_poses.gd")
+const SitPoses := preload("res://scripts/character_edit/mini_sit_poses.gd")
 const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
 const BURIED := preload("res://scripts/character_edit/buried_blade.gdshader")
 
@@ -645,7 +646,7 @@ func _uniform(key: String, value: Variant) -> void:
 # A pose: "hips" and "chest" (Transform3D), "head" (world Basis), per side "upper_"/"fore_" (arm directions), "grip_"
 # (the hand's weapon frame), "roll_" and "bend_"
 # (optional: roll of the forearm in radians, where the fingers point), "foot_" (ankle target), "turn_" (foot turn, radians), "knee_" (knee direction),
-# "shrug_" (optional: the shoulder carried along with the arm), and "legs" (1 posed feet, 0 the walk's stride).
+# "sole_" (optional: the whole turn of the foot, in place of turn_), "shrug_" (optional: the shoulder carried along with the arm), and "legs" (1 posed feet, 0 the walk's stride).
 
 func _s(side: String) -> float:
 	return -1. if side == "R" else 1.
@@ -1368,6 +1369,9 @@ func animate_gesture(id: String, time: float) -> void:
 	if StandPoses.POSES.has(id):
 		_animate_stand(StandPoses.POSES[id], id, time)
 		return
+	if SitPoses.POSES.has(id):
+		_animate_sit(SitPoses.POSES[id], time)
+		return
 	var breath := sin(time * 2.7)
 	var beat := sin(time * 16.) * (.65 + .35 * cos(time * 3.))
 	var wave := sin(time * 4.)
@@ -1437,6 +1441,130 @@ func _animate_stand(spec: Dictionary, id: String, time: float) -> void:
 		_uniform("grip_right" if side == "R" else "grip_left", side in spec.get("fists", []))
 	output = _mix(rest, pose, smoothstep(0., .36, time))
 	_apply(output)
+
+
+## How far the chest may lean over, degrees, for a hand to reach the ground.
+const SIT_LEAN := 32.
+## Height of a knee on the ground.
+const SIT_KNEE := .05
+## rig_floor of the poses that have nothing to lay on the ground.
+const NO_FLOOR := -1000.
+## And how far a wrist may bend.
+const SIT_WRIST := deg_to_rad(50.)
+
+
+## Seconds to sit down, to stand up again or to change from one sitting pose to another.
+const SIT_TIME := .76
+## The pose a sitting pose or the way back up starts from; empty for standing.
+var sit_from := {}
+
+
+## Standing, with all that a sitting pose sets.
+func _sit_rest() -> Dictionary:
+	var rest := _body({})
+	for side: String in ["R", "L"]:
+		rest["roll_" + side] = 0.
+		rest["bend_" + side] = rest["fore_" + side]
+		rest["sole_" + side] = Basis.IDENTITY
+	return rest
+
+
+## Back on the feet from sit_from.
+func animate_rise(time: float) -> void:
+	var rest := _sit_rest()
+	rest.floor = 0.
+	output = _mix(rest if sit_from.is_empty() else sit_from, rest, smoothstep(0., SIT_TIME, time))
+	_apply(output)
+
+
+## A sitting pose (mini_sit_poses.gd), eased in from standing (or sit_from) and kept alive by the breath.
+func _animate_sit(spec: Dictionary, time: float) -> void:
+	# Leaning over brings the shoulders down to a hand on the ground: no further than its arm needs.
+	var way := 0.
+	for side: String in ["R", "L"]:
+		if spec.hands[side].on == "ground": way = spec.get("lean", -_s(side))
+	var least := 0.
+	var most := 0.
+	if way != 0. and _palm_gap(_sit_pose(spec, 0., 0.), spec) > 0.:
+		most = SIT_LEAN
+		for i in 8:
+			var lean := (least + most) * .5
+			if _palm_gap(_sit_pose(spec, 0., way * lean), spec) > 0.: least = lean
+			else: most = lean
+	var pose := _sit_pose(spec, sin(time * 2.7), way * most)
+	for side: String in ["R", "L"]:
+		var hand: Dictionary = spec.hands[side]
+		_reach(pose, side, _sit_palm(pose, spec, side), hand.elbow)
+		# Bent any further, the wrist would crumple.
+		var fore: Vector3 = pose["fore_" + side]
+		var fingers: Vector3 = (hand.fingers as Vector3).normalized()
+		fingers = fore.slerp(fingers, minf(1., SIT_WRIST / maxf(fore.angle_to(fingers), .001)))
+		_lay_hand(pose, side, fingers, hand.palm)
+	output = _mix(_sit_rest() if sit_from.is_empty() else sit_from, pose, smoothstep(0., SIT_TIME, time))
+	_apply(output)
+
+
+## Pelvis, chest, head and legs of a sitting pose, the chest leaning over by lean degrees more.
+func _sit_pose(spec: Dictionary, breath: float, lean: float) -> Dictionary:
+	var ground := Vector3(legs, 1, legs)
+	var key: Dictionary = spec.body.duplicate()
+	key.pitch = key.get("pitch", 0.) + .8 * breath
+	key.nod = key.get("nod", 0.) + .6 * breath
+	if spec.has("lean"):
+		# The face keeps looking where it did.
+		key.pitch += lean
+		key.nod -= lean
+	else: key.roll = key.get("roll", 0.) + lean
+	key.hip = ((spec.seat as Vector3) * ground - _pelvis()) / _leg_length()
+	var pose := _body(key)
+	pose.floor = 0.
+	if spec.has("shrug"):
+		for side: String in ["R", "L"]: pose["shrug_" + side] = Vector3.UP * spec.shrug
+	pose.hips = _about(Basis(Vector3.RIGHT, -deg_to_rad(spec.recline)), _pelvis(), key.hip * _leg_length())
+	for side: String in ["R", "L"]:
+		var leg: Array = spec.legs[side]
+		pose["foot_" + side] = (leg[0] as Vector3) * ground
+		pose["knee_" + side] = (leg[1] as Vector3).normalized()
+		if leg.size() > 4:
+			# Kneeling: the knee on the ground out from the hip, the shin lying along it from there.
+			var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
+			var thigh := _knee_local(side).length()
+			var shin := (_ankle_local(side) - _knee_local(side)).length()
+			var out := (leg[1] as Vector3).slide(Vector3.UP).normalized()
+			var knee := hip + out * sqrt(maxf(thigh * thigh - pow(hip.y - SIT_KNEE, 2.), 0.))
+			knee.y = SIT_KNEE
+			var drop: float = SIT_KNEE - leg[0].y
+			var foot := knee + (leg[4] as Vector3).normalized() * sqrt(shin * shin - drop * drop)
+			foot.y = leg[0].y
+			pose["foot_" + side] = foot
+			pose["knee_" + side] = (knee - (hip + foot) * .5).normalized()
+		var toes := (leg[2] as Vector3).normalized()
+		var instep := (leg[3] as Vector3).slide(toes).normalized()
+		pose["sole_" + side] = Basis(instep.cross(toes), instep, toes)
+	return pose
+
+
+## Where the palm of a sitting pose goes.
+func _sit_palm(pose: Dictionary, spec: Dictionary, side: String) -> Vector3:
+	var hand: Dictionary = spec.hands[side]
+	if hand.on == "ground":
+		var shoulder := _shoulder(pose, side)
+		return Vector3(shoulder.x, 0, shoulder.z) + hand.at
+	if hand.on == "lap": return (pose.hips as Transform3D) * _pelvis() + hand.at
+	var leg: String = hand.get("leg", side)
+	var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(leg)
+	var knee_rest := _knee_local(leg)
+	var knee: Vector3 = _two_bone(hip, pose["foot_" + leg], knee_rest.length(), (_ankle_local(leg) - knee_rest).length(), pose["knee_" + leg])[0]
+	return hip.lerp(knee, hand.along) + hand.at
+
+
+## How much the arms are too short for the hands on the ground.
+func _palm_gap(pose: Dictionary, spec: Dictionary) -> float:
+	var gap := -INF
+	for side: String in ["R", "L"]:
+		if spec.hands[side].on != "ground": continue
+		gap = maxf(gap, _shoulder(pose, side).distance_to(_sit_palm(pose, spec, side)) - _arm_length() * .997)
+	return gap
 
 
 func _idle_pose() -> Dictionary:
@@ -1756,7 +1884,7 @@ func _apply(pose: Dictionary) -> void:
 		_uniform("grip_right", pose.get("open_R", 0.) < .5)
 		_uniform("grip_left", pose.get("open_L", 0.) < .5)
 	var values := {"rig_hips": pose.hips, "rig_chest": pose.chest, "rig_head": pose.head, "rig_legs": pose.legs,
-		"rig_round": pose.get("round", 0.)}
+		"rig_round": pose.get("round", 0.), "rig_floor": pose.get("floor", NO_FLOOR), "rig_cloaked": cloaked}
 	var chosen := not _stance().is_empty()
 	if kind in Stances.WEAPONS:
 		# A stance may bend a wrist the next pose leaves straight.
@@ -1843,7 +1971,7 @@ func _apply(pose: Dictionary) -> void:
 		var foot := Basis(Vector3.UP, pose["turn_" + side])
 		var tilt: float = pose.get("tilt_" + side, 0.)
 		if tilt > 0.: foot = foot.slerp((values["rig_shin" + suffix] * Basis(Vector3.RIGHT, deg_to_rad(pose.get("point_" + side, 0.)))).orthonormalized(), tilt)
-		values["rig_foot" + suffix] = foot
+		values["rig_foot" + suffix] = pose.get("sole_" + side, foot)
 	if buried != null:
 		# Also on the way in and out of the stance, while the blade is still being drawn.
 		blade_mesh.material_override = buried if pose.has("slide_R") else null

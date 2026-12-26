@@ -21,7 +21,8 @@ var weapon_index := 0
 var stance_menu := OptionButton.new()
 var stances := {} # the stance picked for each weapon while editing
 static var GESTURES := {"laugh":"笑う", "cross":"腕を組む", "kneel":"ひざまずく", "pray":"祈る", "down":"うつむく", "talk":"話す（手振り）"}.merged(
-	preload("res://scripts/character_edit/mini_stand_poses.gd").labels())
+	preload("res://scripts/character_edit/mini_stand_poses.gd").labels()).merged(
+	preload("res://scripts/character_edit/mini_sit_poses.gd").labels())
 var gesture_menu := OptionButton.new()
 var actions := GridContainer.new()
 const EXPRESSION_SECONDS := 1.4

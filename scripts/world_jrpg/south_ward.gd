@@ -35,20 +35,27 @@ func build(field, parent: Node3D) -> void:
 	# Keep the 205 meridian open from the fork to the south gate.
 	for lot in LOTS:
 		var at := Vector2(lot[0], lot[1])
-		var key := "house%d" % lot[3]
-		var scale_factor: float = world._town_fit(key, Vector2(lot[4], lot[4]))
-		world._town_building(root, key, at, lot[2] * PI / 2.0, scale_factor)
+		world.build_cottage(root, at, lot[2] * PI / 2.0, lot[4], lot[3])
 	for stall in [[201,211,1,"b84338"], [209,215,-1,"127f89"], [201,221,1,"d89328"], [209,224,-1,"39629c"]]:
 		_market(Vector2(stall[0], stall[1]), stall[2], Color(stall[3]))
 	_flush(150)
 	_orchard()
-	_flush(310)
 	_palace()
 	_flush(380)
+	# A flattened octahedron gives the petals a lit upper and lower face.
+	var petal := SurfaceTool.new()
+	petal.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 4:
+		var a := Vector3.RIGHT.rotated(Vector3.UP,i*PI/2)*0.5
+		var b := Vector3.RIGHT.rotated(Vector3.UP,(i+1)*PI/2)*0.5
+		for v: Vector3 in [Vector3.UP*0.5,b,a,Vector3.DOWN*0.5,a,b]:
+			petal.set_normal(v.normalized())
+			petal.add_vertex(v)
+	shapes["round"] = petal.commit()
 	# Patches of colour framing the view from the player and the fork.
 	for patch in [Vector2(146,309), Vector2(156,302), Vector2(150,300), Vector2(161,287), Vector2(175,273), Vector2(187,259), Vector2(198,243)]:
 		_meadow(patch)
-		_flush(85)
+		_flush(56)
 
 func _piece(kind: String, pose: Transform3D, offset: Vector3, size: Vector3, tint: Color, tilt := Vector3.ZERO) -> void:
 	if not batches.has(kind): batches[kind] = []
@@ -142,7 +149,10 @@ func _occupied(p: Vector2) -> bool:
 
 
 # Trees in loose shelter belts leave the line from the hill to the keep open.
+const Trees = preload("res://scripts/world_jrpg/open_field_vegetation.gd")
+
 func _orchard() -> void:
+	var groves := {"card_round": [], "card_lean": [], "card_blossom": []}
 	for at in [Vector2(171,192),Vector2(173,183),Vector2(166,187),Vector2(177,165),Vector2(175,151),Vector2(173,158),Vector2(235,152),Vector2(236,166),Vector2(244,185),Vector2(237,194),Vector2(134,294),Vector2(144,290),Vector2(167,295),Vector2(178,288),
 			Vector2(143,275),Vector2(151,278),Vector2(185,273),Vector2(194,265),
 			Vector2(209,266),Vector2(160,252),Vector2(155,244),Vector2(172,253),
@@ -152,17 +162,13 @@ func _orchard() -> void:
 		var h := rng.randf_range(4.6, 8.3)
 		var pose := Transform3D(Basis.IDENTITY,Vector3(at.x,world._height(at.x,at.y),at.y))
 		world._block(at, Vector2(0.38,0.38))
-		_piece("drum",pose,Vector3.UP*h*0.24,Vector3(0.57,h*0.32,0.57),Color("62432d"))
-		var hue := rng.randf_range(0.205,0.278)
-		for j in 17:
-			var angle := j * 2.4
-			var spread := sqrt(j/17.0)
-			var pos := Vector3(cos(angle)*spread*0.34,0.96-spread*0.44,sin(angle)*spread*0.34)
-			var leaf := Color.from_hsv(hue+rng.randf_range(-0.02,0.02),0.72,0.76-spread*0.36)
-			_piece("round",pose,pos*h,Vector3(0.47,0.21,0.42)*h,leaf,Vector3(0,angle,0.22))
-		for j in 8:
-			var pos := Vector3(cos(j*2.4),0,sin(j*2.4))*rng.randf_range(0.3,1.35)
-			_piece("round",pose,pos,Vector3(1.3,0.8,1.2),Color("658931"))
+		var species: String = groves.keys()[rng.randi_range(0,2)]
+		var scale_factor := h / Trees.lod_meshes(species)[0].get_aabb().size.y
+		pose.basis = Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*scale_factor)
+		pose.origin.y -= 0.12
+		groves[species].append(pose)
+	for species in groves:
+		Trees.add_tree_chunk(root,species,groves[species])
 
 # A tall copper lantern and two unequal wings above the existing curtain wall.
 func _palace() -> void:

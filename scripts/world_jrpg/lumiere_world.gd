@@ -36,8 +36,33 @@ func _plaza_weight(p: Vector2) -> float:
 	var edge := maxf(absf(p.x - 205) - 6.2, absf(p.y - 214) - 17.0)
 	return maxf(original, 1.0 - smoothstep(-0.8, 2.0, edge))
 
+var enabled_fxaa := false
+
+func _exit_tree() -> void:
+	if enabled_fxaa and get_viewport().screen_space_aa == Viewport.SCREEN_SPACE_AA_FXAA:
+		get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	super._exit_tree()
+
+func _sync_conditions() -> void:
+	var previous := conditions_key
+	super._sync_conditions()
+	if previous != conditions_key:
+		cottage_style.material.set_shader_parameter("after_dark",field_weather.time_index == 3)
+
 func _ready() -> void:
 	super._ready()
+	var custom_time := false
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--time="): custom_time = true
+	if not custom_time:
+		field_weather.apply_conditions(1,field_weather.weather_index)
+	terrain_material.set_shader_parameter("lumiere", true)
+	field_weather.sky_material.set_shader_parameter("lumiere", true)
+	world_environment.tonemap_exposure = 0.91
+	var viewport := get_viewport()
+	if viewport.msaa_3d == Viewport.MSAA_DISABLED and viewport.screen_space_aa == Viewport.SCREEN_SPACE_AA_DISABLED:
+		enabled_fxaa = true
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--view=") or arg.begins_with("--spawn="): return
 	# Leave sky above the keep and lead the eye up the diagonal road.
@@ -68,3 +93,17 @@ func _pasture(p: Vector2, old: float) -> float:
 	var hill := 5.8 * exp(-pow((p.x - 146) / 20, 2) - pow((p.y - 242) / 22, 2))
 	hill += 5.0 * exp(-pow((p.x - 214) / 23, 2) - pow((p.y - 283) / 18, 2))
 	return lerpf(old, 13.5 + rise + hill + 0.85 * sin(p.x * 0.12 + p.y * 0.09), blend)
+
+const Cottage = preload("res://scripts/world_jrpg/lumiere_cottage.gd")
+var cottage_style := Cottage.new()
+
+func build_cottage(parent: Node3D, at: Vector2, angle: float, width: float, style: int) -> void:
+	var half := Vector2(width * 0.47, width * (0.38 + 0.02 * style))
+	var pad := _plinth(parent, at, angle, half)
+	cottage_style.build(pad, half, style, int(at.x * 311 + at.y), absf(at.x - 205) < 14 and at.y < 240)
+
+func _house(parent: Node3D, at: Vector2, yaw_angle: float, key: String, w: float, d: float) -> void:
+	if at.x > 270:
+		super._house(parent, at, yaw_angle, key, w, d)
+		return
+	build_cottage(parent, at, yaw_angle, clampf(w * 2.5, 8, 11), 1 + int(at.x + at.y) % 4)

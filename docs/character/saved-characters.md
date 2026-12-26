@@ -26,6 +26,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 
 - B / V / 左スティック押込：保存したキャラクターを切り替える。個人用と制作用に同じ内容で保存したキャラは 1 人にまとめる
 - 装備パネル：武器の変更、納刀、ミニキャラの構えと体の向き（左半身・正面・右半身。全武器共通で、キャラを切り替えると保存時の向きに戻る。保存データは変わらない）、エディット画面と同じ攻撃ボタン。J・K・L と G（防御）も使える
+- 座る：C（あぐら）/ X（長座）。座ったまま C か X を押すと次の座り方、移動キーで立つ。ミニキャラは表情パネル下の「座る」で10種類から選べ、武器は座っている間しまい、立つと戻る。通常頭身は武器なしか納刀中だけ座れる（C：両膝立て、X：片足を伸ばす）
 - 武器なしと納刀中は攻撃できない
 - 保存データはマップの開始時に読むため、エディット後はマップを起動し直す
 
@@ -45,6 +46,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 片手剣・短剣・杖・刀・弓の「スキル発動１」「スキル発動２」（ダメージなし。短剣・杖・刀は片手剣と同じ動き、弓は左右反転） | 動きは `mini_sword.gd` の `ROAR_KEYS`・`RAISE_KEYS`（弓の反転と傾きは `mini_bow.gd`）、発動の瞬間は `CASTS`、光のエフェクトは `mini_cast_fx.gd`（いずれも `scripts/character_edit/`） |
 | 両手剣の「スキル発動１」〜「スキル発動３」（ダメージなし） | １・２の動きは片手剣と共通。３の動きは `scripts/character_edit/mini_greatsword.gd` の `PLANT_KEYS`、回す速さと回数は `WHIRL_TIME`・`WHIRL_TURNS`、発動の瞬間は `CASTS`。終わった後は歩く・攻撃する・構えを選び直すまで「地面に立てる」の構えのまま（`SETTLES`、保存した構えは変わらない） |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
+| ミニキャラの座りポーズ（エディット画面の「しぐさ」とフィールドの「座る」。あぐら・正座・しゃがみ・横座り・片膝立て・長座・ぺたん座り・絶望・座禅・跪坐） | `scripts/character_edit/mini_sit_poses.gd`。確認：`godot --headless --path . --script scripts/character_edit/check_mini_sit_poses.gd` |
 | ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣・杖・槍・格闘の「標準」は `STANDARD`） |
 | ミニキャラの構えの向き（「武器・攻撃プレビュー」の「体の向き」：左半身・正面・右半身。どの構えとも組み合わせられ、キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd` の `FACINGS`（角度は `TURN`）。「左半身」の体勢（下半身は「右半身」の左右反転で右足が前、上半身は武器を正面に向ける）は `LEFT`・`LEFT_BOW`（槍と格闘は `mirrors`：全身が左右反転）、目線を正面に戻す量は `mini_combat.gd` の `FACING_GAZE`。歩行・攻撃・納刀中は正面を向く |
 | ミニキャラの納刀（武器の位置と、納刀中の待機・歩行の腕） | `scripts/character_edit/mini_combat.gd`。腰の武器は片手剣 `HIP_SWORD_*`、短剣 `HIP_DAGGER_*`（左右の腰に1本ずつ）、武器をよける腕の開きは `ARM_PAST_WEAPON`、刀の柄に添える左手は `REST_ON_HILT`。背中の両手剣の高さは `BACK_SWORD_RISE`。背負う武器（`BACK_WORN`：両手剣・杖・弓・槍）は武器なしと同じ待機・歩行 |

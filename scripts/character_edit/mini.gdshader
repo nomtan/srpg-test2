@@ -57,6 +57,8 @@ uniform mat3 rig_upper_l;
 uniform mat3 rig_fore_l;
 uniform vec4 rig_joint_r = vec4(0.,0.,0.,1.); // the upper arm's turn from the chest
 uniform vec4 rig_joint_l = vec4(0.,0.,0.,1.);
+uniform float rig_floor = -1000.; // sitting: cloth hanging below this height is laid out on it
+uniform bool rig_cloaked = false; // and a cloak hangs behind it
 uniform float rig_round = 0.; // how far the shoulder seams turn with the arms instead of being blended straight
 uniform vec3 rig_hip_r;
 uniform vec3 rig_knee_r;
@@ -199,6 +201,20 @@ vec3 posed_angles(mat3 thigh, mat3 shin, float side) {
 	return vec3(atan(t.z,-t.y),atan(s.z,-s.y),atan(t.x*side,-t.y));
 }
 
+// The rotation part of the way from one to another, about their common axis (less than half a turn apart).
+mat3 part_turn(mat3 from, mat3 to, float way) {
+	mat3 r = to*transpose(from);
+	vec3 axis = vec3(r[1][2]-r[2][1],r[2][0]-r[0][2],r[0][1]-r[1][0]);
+	float len = length(axis);
+	if (len < .001) return from;
+	axis /= len;
+	float angle = atan(len,r[0][0]+r[1][1]+r[2][2]-1.)*way;
+	float c = cos(angle);
+	vec3 s = axis*sin(angle);
+	mat3 skew = mat3(vec3(0.,s.z,-s.y),vec3(-s.z,0.,s.x),vec3(s.y,-s.x,0.));
+	return (mat3(1.)*c+skew+outerProduct(axis,axis)*(1.-c))*from;
+}
+
 // Outfits 7 and 8 are robes 0006 and 0007, 9 is armour 0004, 10 armour 0008, 11 robe 0009, 12 armour 0010. Made on the base body, they need no fitting, and the body no tucking.
 // Their arm and cape weights come with the mesh (mini_robe.gd).
 bool is_robe() {
@@ -222,6 +238,12 @@ vec3 skirt_pose(vec3 p, float y, vec3 flap, float cape, inout vec3 n) {
 	vec2 back = mix(min(right.xy,vec2(0.)),min(left.xy,vec2(0.)),across);
 	vec3 own = p.x < 0. ? right : left;
 	vec2 bend = flap.x*front+flap.y*back*vec2(1.,.6)+flap.z*own.xy*(is_robe() ? vec2(.8,.6) : vec2(.6,.45));
+	float spread = flap.z*max(own.z,0.);
+	if (rig_floor > -999. && !is_robe()) {
+		// Sitting: the thighs leave the side and back cloths behind. Low on the ground these trail backwards, less so under a cloak.
+		bend = flap.x*front-(rig_cloaked ? .25*flap.z-.25*flap.y : .6*flap.y+flap.z)*vec2(.95*(1.-smoothstep(.10,.18,rig_hip_r.y)));
+		spread = flap.z*.15;
+	}
 	bend *= 1.-.15*cape;
 	float side = sign(p.x);
 	// Hinge at the hip, then once more at the knee.
@@ -231,7 +253,6 @@ vec3 skirt_pose(vec3 p, float y, vec3 flap, float cape, inout vec3 n) {
 	vec2 b = turn(-bend.x)*knee+lower*(vec2((y-.33)*legs,p.z-.02)-knee);
 	n.yz = lower*n.yz;
 	vec3 posed = vec3(p.x,.33*legs+b.x,.02+b.y);
-	float spread = flap.z*max(own.z,0.);
 	posed.x += side*sin(spread)*max(.33*legs-posed.y,0.);
 	return posed;
 }
@@ -664,8 +685,21 @@ void vertex() {
 				sh = rig_shin_r;
 				ft = rig_foot_r;
 			}
-			vec3 posed = mix(mix(h+th*l,k+sh*(l-kl),shin_w),a+ft*(l-al),foot_w);
-			vec3 posed_n = mix(mix(th*n,sh*n,shin_w),ft*n,foot_w);
+			vec3 bent = mix(h+th*l,k+sh*(l-kl),shin_w);
+			vec3 bent_n = mix(th*n,sh*n,shin_w);
+			if (rig_floor > -999.) {
+				// Sitting folds the knee so far that a straight blend flattens it: turn about the joint instead.
+				float w = 1.-smoothstep(kl.y-.035,kl.y+.035,l.y);
+				if (part == 8 && outfit == 6) {
+					// The knee plate stays in one piece on the point of the knee: the bend goes to the cloth above and the greave below.
+					float stiff = 1.-.65*smoothstep(.095,.145,y)-.35*smoothstep(.222,.285,y);
+					w = mix(w,stiff,smoothstep(-.01,.05,rest.z));
+				}
+				bent = k+part_turn(th,sh,w)*(l-kl);
+				bent_n = part_turn(th,sh,w)*n;
+			}
+			vec3 posed = mix(bent,a+ft*(l-al),foot_w);
+			vec3 posed_n = mix(bent_n,ft*n,foot_w);
 			// The stride, hung from the moving pelvis, for walking with the weapon held.
 			vec3 sn = n;
 			vec3 walked = (rig_hips*vec4(stride_leg(p,y,side,sn),1.)).xyz;
@@ -678,6 +712,7 @@ void vertex() {
 			r = mix(r,(rig_hips*vec4(mix(q,draped,hang),1.)).xyz,skirt);
 			rn = mix(rn,mat3(rig_hips)*mix(n,sn,hang),skirt);
 		}
+		if (r.y < rig_floor) r.y = rig_floor+(r.y-rig_floor)*.02;
 		VERTEX = r;
 		NORMAL = normalize(rn);
 	} else {

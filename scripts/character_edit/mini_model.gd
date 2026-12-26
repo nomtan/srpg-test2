@@ -535,7 +535,10 @@ func _process(delta: float) -> void:
 	if pace:
 		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace],TAU)
 		_change("phase",phase)
-	if gesture != "":
+	if gesture == RISE:
+		gesture_time += delta
+		combat.animate_rise(gesture_time)
+	elif gesture != "":
 		gesture_time += delta
 		combat.animate_gesture(gesture, gesture_time)
 		if expression != "":
@@ -548,11 +551,49 @@ func _process(delta: float) -> void:
 		elif combat.StandPoses.POSES.has(gesture):
 			var face: Dictionary = combat.StandPoses.POSES[gesture].face
 			for key: String in face: combat._uniform(key, face[key])
+		elif combat.SitPoses.POSES.has(gesture):
+			var face: Dictionary = combat.SitPoses.POSES[gesture].get("face", {})
+			for key: String in face: combat._uniform(key, face[key])
 	elif combat.kind != "":
 		combat.animate(delta,phase,pace)
 	if mounted: _ride(delta)
 	elif hop_time < HOP_SECONDS:
 		pivot.position = _hop(Vector3.ZERO, delta)
+
+
+## The gesture of standing up from a sitting pose.
+const RISE := "rise"
+
+
+## Sits down in a pose of mini_sit_poses.gd, the weapon put away, or changes to it when seated; "" stands up again.
+## Takes combat.SIT_TIME (see sit_settled); once up, stand() gives the weapon back.
+func sit(id: String) -> void:
+	if gesture == "":
+		if id == "": return
+		combat.equip("")
+		combat._uniform("rigged", true)
+		pace = 0
+		visual_pace = 0.
+		_change("pace", 0.)
+		combat.sit_from = {}
+	else:
+		combat.sit_from = combat.output
+		set_expression(expression) # the last pose may have held a face of its own
+	gesture = RISE if id == "" else id
+	gesture_time = 0.
+
+
+func sit_settled() -> bool:
+	return gesture_time >= combat.SIT_TIME
+
+
+## On the feet at once, with the weapon it had.
+func stand() -> void:
+	if gesture == "": return
+	gesture = ""
+	combat.sit_from = {}
+	set_expression(expression)
+	_change("weapon", weapon)
 
 
 ## Sits on the horse with both hands on the reins, the weapon put away.

@@ -64,6 +64,9 @@ var can_sit := false
 var posture := ""
 # Which GroundSit pose ("knees" or "stretch") the current sit uses.
 var sit_pose := "knees"
+# The mini body has sitting poses of its own (MiniSitPoses ids), these for the two keys.
+const MINI_SITS := {"knees": "sit_cross", "stretch": "sit_long"}
+var mini_sit := ""
 const Horse := preload("res://scripts/character_edit/preview_horse.gd")
 ## Speeds from which the horse trots and gallops.
 const TROT_SPEED := 7.0
@@ -167,7 +170,8 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 		run_clip = GaitCycle.RUN
 	else:
 		_add_run_cycle()
-	can_sit = not in_hand and GroundSit.install(animation_player, skeleton)
+	# The mini body puts its weapon away to sit.
+	can_sit = mini != null or (not in_hand and GroundSit.install(animation_player, skeleton))
 	if animation_player:
 		animation_player.animation_finished.connect(_on_animation_finished)
 	set_3d_enabled(use_3d)
@@ -217,14 +221,20 @@ func dismount(to: Vector3) -> void:
 	_update_model()
 	rider.hop(from)
 
-func _take_saddle() -> void:
+## Remembers the weapon while it is put away. Without one in hand attacks, guard and spells all stay off.
+func _put_weapon_away() -> void:
 	_carried = "none"
 	_carried_sheathed = false
 	if sword_combat:
 		_carried = sword_combat.loadout
 		_carried_sheathed = sword_combat.stowed
-	# No weapon in hand: attacks, guard and spells all stay off.
 	sword_combat = null
+
+func _weapon_put_away() -> bool:
+	return horse != null or (mini != null and posture != "")
+
+func _take_saddle() -> void:
+	_put_weapon_away()
 	model.model.mount(horse)
 	model.rotation = Vector3(0, -atan2(world_facing.z, world_facing.x), _slope())
 
@@ -310,7 +320,7 @@ func attack_list() -> Array:
 
 ## True while the weapon is worn sheathed on the back.
 func is_sheathed() -> bool:
-	if horse: return _carried_sheathed
+	if _weapon_put_away(): return _carried_sheathed
 	return sword_combat != null and sword_combat.stowed
 
 ## Rebuilds the current character on another Body (a CharacterDefinition body_id).
@@ -335,7 +345,7 @@ func current_face() -> String:
 
 ## The equipment the current model carries ("none" when unarmed).
 func current_weapon() -> String:
-	if horse: return _carried
+	if _weapon_put_away(): return _carried
 	return sword_combat.loadout if sword_combat else "none"
 
 func _add_run_cycle() -> void:
@@ -356,7 +366,7 @@ func set_3d_enabled(enabled: bool) -> void:
 	if not enabled:
 		cancel_attack()
 		guarding = false
-		posture = ""
+		stand_now()
 	use_3d = enabled
 	if not model: return
 	model.visible = enabled
@@ -368,6 +378,9 @@ func set_3d_enabled(enabled: bool) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	if mini and posture in ["down", "up"] and model.model.sit_settled():
+		if posture == "down": posture = "seated"
+		else: stand_now()
 	if use_3d: _update_model()
 	_check_impact()
 
@@ -552,6 +565,7 @@ func set_guard(enabled: bool) -> void:
 func toggle_sit(pose := "knees") -> bool:
 	if horse or not can_sit or not use_3d or attacking or guarding: return false
 	var sitting := posture in ["", "up"]
+	if mini: return sit_in((MINI_SITS[pose] if posture == "" else mini_sit) if sitting else "")
 	# Reversing a stand-up keeps the pose it is rising from.
 	if posture == "": sit_pose = pose
 	var resume := 0.0
@@ -566,9 +580,34 @@ func toggle_sit(pose := "knees") -> bool:
 	if resume > 0.0: animation_player.seek(resume, true)
 	return true
 
-## While seated, eases straight into the next GroundSit pose without standing up.
+## The sitting poses to pick from as id -> label; empty for any but a mini edit character.
+func sit_list() -> Dictionary:
+	return mini.SitPoses.labels() if mini and not horse else {}
+
+## The pose of sit_list taken now, "" on the feet (or on the way there).
+func current_sit() -> String:
+	return mini_sit if mini and posture in ["down", "seated"] else ""
+
+## Sits down in a pose of sit_list, or changes to it when already down; "" stands up. False when nothing changes.
+func sit_in(id: String) -> bool:
+	if not use_3d or attacking or guarding or id == current_sit(): return false
+	if id != "" and not sit_list().has(id): return false
+	if posture == "": _put_weapon_away()
+	walking = false
+	running = false
+	if id == "": posture = "up"
+	else:
+		mini_sit = id
+		if posture != "seated": posture = "down"
+	model.model.sit(id)
+	return true
+
+## While seated, eases straight into the next GroundSit pose (or the next of sit_list) without standing up.
 func switch_sit_pose() -> bool:
 	if posture != "seated": return false
+	if mini:
+		var ids := sit_list().keys()
+		return sit_in(ids[(ids.find(mini_sit) + 1) % ids.size()])
 	var poses: Array = GroundSit.POSES.keys()
 	sit_pose = poses[(poses.find(sit_pose) + 1) % poses.size()]
 	animation_player.play(GroundSit.POSES[sit_pose][1], SIT_SWITCH_BLEND)
@@ -578,6 +617,9 @@ func switch_sit_pose() -> bool:
 func stand_now() -> void:
 	if posture == "": return
 	posture = ""
+	if mini:
+		model.model.stand()
+		sword_combat = model.equipment
 	_update_model()
 
 func cancel_attack() -> void:

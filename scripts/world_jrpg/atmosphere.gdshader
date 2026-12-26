@@ -1,4 +1,5 @@
 shader_type sky;
+uniform bool lumiere = false;
 uniform vec3 zenith : source_color = vec3(0.20, 0.40, 0.65);
 uniform vec3 horizon : source_color = vec3(0.75, 0.82, 0.86);
 uniform vec3 cloud_lit : source_color = vec3(1.0);
@@ -21,6 +22,9 @@ float fbm(vec2 p) {
 void sky() {
     vec3 dir = normalize(EYEDIR);
     COLOR = mix(horizon, zenith, pow(max(dir.y, 0.0), 0.45));
+    float summer = lumiere ? (1.-night)*(1.-smoothstep(.42,.79,coverage))*smoothstep(.40,.70,sun_direction.y) : 0.;
+    vec3 blue = mix(vec3(.21,.72,.96),vec3(.005,.42,.89),smoothstep(.0,.56,dir.y));
+    COLOR = mix(COLOR,blue,summer*.91);
     float sun = max(dot(dir, normalize(sun_direction)), 0.0);
     COLOR += cloud_lit * (pow(sun, 700.0) * 1.3 + pow(sun, 18.0) * 0.12) * (1.0 - coverage * 0.8);
     if (dir.y > 0.015) {
@@ -30,6 +34,8 @@ void sky() {
         float cloud = smoothstep(threshold - 0.04, threshold + 0.16, density);
         float light_edge = clamp((density - fbm(p + sun_direction.xz * 0.15)) * 8.0 + 0.55, 0.0, 1.0);
         vec3 cloud_color = mix(cloud_shade, cloud_lit, light_edge);
+        cloud_color = mix(cloud_color,mix(vec3(.39,.65,.86),vec3(1.16,1.13,1.04),light_edge),summer);
+        cloud = mix(cloud,smoothstep(threshold+.008,threshold+.072,density),summer);
         cloud *= smoothstep(0.015, 0.10, dir.y);
         COLOR = mix(COLOR, cloud_color, cloud);
         vec2 stars = floor(dir.xz / (dir.y + 0.15) * 700.0);
