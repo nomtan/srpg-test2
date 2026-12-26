@@ -26,7 +26,7 @@ func _check(ok: bool, message: String) -> void:
 
 func _pick(id: String) -> void:
 	var weapon: String = editor.Stances.STANCES[id].weapon
-	editor.fields.weapon.select(editor.Reference.WARDROBE.weapon.keys().find(weapon))
+	editor.fields.weapon.select(editor.Reference.MINI_WEAPONS.keys().find(weapon))
 	editor._change("weapon", editor.fields.weapon.selected)
 	editor.stance_menu.select(editor.stance_menu.get_item_index(editor.Stances.ids().find(id)))
 	editor.stance_menu.item_selected.emit(editor.stance_menu.selected)
@@ -60,7 +60,7 @@ func _run() -> void:
 				if frame < 30: continue
 				var at := "%s %s" % [id, limits]
 				for weapon: Array in _weapons():
-					if planted and rig.kind != "staff":
+					if planted and not rig.kind in ["staff", "spear"]:
 						_check((weapon[1] as Vector3).y < -.05, at + ": tip not in the ground")
 						_check((weapon[0] as Transform3D).basis.get_scale().is_equal_approx(Vector3.ONE), at + ": sword resized")
 					else:
@@ -75,8 +75,10 @@ func _run() -> void:
 					var local: Vector3 = rig.staff.transform.affine_inverse() * rig.hands.R.position
 					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")
 				if planted:
-					var foot: Vector3 = _weapons()[0][1] if rig.kind != "staff" else rig.staff.transform * Vector3(0, -rig.STAFF_FOOT, 0)
-					if rig.kind == "staff": _check(absf(foot.y) < .001, at + ": planted weapon off the ground")
+					var foot: Vector3 = _weapons()[0][1]
+					if rig.kind == "staff": foot = rig.staff.transform * Vector3(0, -rig.STAFF_FOOT, 0)
+					if rig.kind == "spear": foot = rig.hands.R.transform * Vector3(0, -rig.Spear.Prop.FOOT, 0)
+					if rig.kind in ["staff", "spear"]: _check(absf(foot.y) < .001, at + ": planted weapon off the ground")
 					feet.append(foot)
 			if planted: _check(feet.all(func(foot: Vector3) -> bool: return foot.distance_to(feet[0]) < .001), id + ": planted weapon slides")
 	for key: String in ["arms", "legs", "build"]: editor._change(key, 1.)

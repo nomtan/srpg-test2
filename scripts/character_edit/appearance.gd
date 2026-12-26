@@ -18,6 +18,8 @@ const WARDROBE := {
 	"cape": {"":"なし","mantle":"騎士のマント"},
 	"cape_color": {"#344979":"紺青","#9d3042":"深紅","#22604f":"深緑","#393649":"黒紫"}
 }
+## The weapons of the mini body, the last ones only its own.
+static var MINI_WEAPONS: Dictionary = WARDROBE.weapon.merged({"spear": "槍", "fists": "格闘"})
 const START_SET := {"weapon":"", "outfit": "ranger", "gear": "sentinel", "dye": "#226471", "cape":"", "cape_color":"#344979"}
 
 static func apply_appearance(character: Node3D, data: Dictionary) -> void:

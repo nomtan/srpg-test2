@@ -90,7 +90,7 @@ func _fight(world: Node) -> void:
 	var goblin: Node3D = world.enemies[0]
 	player.position = goblin.position - Vector3(0, 0, 1.2)
 	player.world_facing = Vector3(0, 0, 1)
-	for loadout: String in Store.Appearance.WARDROBE.weapon:
+	for loadout: String in (Store.Appearance.MINI_WEAPONS if mini else Store.Appearance.WARDROBE.weapon):
 		if loadout == "": continue
 		world._on_weapon_selected(loadout)
 		assert(player.current_weapon() == loadout and not player.is_sheathed())

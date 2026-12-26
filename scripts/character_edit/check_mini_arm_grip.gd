@@ -25,7 +25,7 @@ func _run() -> void:
 	editor.set_process(false)
 	var rig := editor.combat
 	for kind: String in ["sword_only", "dual_daggers", "greatsword"]:
-		var weapon: int = editor.Reference.WARDROBE.weapon.keys().find(kind)
+		var weapon: int = editor.Reference.MINI_WEAPONS.keys().find(kind)
 		_check(weapon >= 0, "Missing editor weapon: "+kind)
 		if weapon < 0: continue
 		editor._change("weapon", weapon)
@@ -97,7 +97,7 @@ void fragment() {
 	ALBEDO = vec3(1.);
 }
 """
-	editor._change("weapon", editor.Reference.WARDROBE.weapon.keys().find("sword_only"))
+	editor._change("weapon", editor.Reference.MINI_WEAPONS.keys().find("sword_only"))
 	for outfit: int in [0, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
 		editor._change("outfit", outfit)
 		var source: MeshInstance3D = {0: editor.models, 4: editor.suit, 5: editor.fur_armor, 6: editor.dark_armor, 7: editor.cecily_robe, 8: editor.priest_robe, 9: editor.order_armor,

@@ -14,10 +14,13 @@ extends RefCounted
 ## handle instead of at: the left hand on the handle below the right one. The katana is out of its scabbard while a
 ## stance is chosen; edge: the way its cutting edge looks.
 ## shrug: the shoulder carried along with a raised arm, in arm lengths; at is then from where it ends up.
-## planted: the staff stands on the ground, however long the arms and legs are; the swords are stuck into it.
+## planted: the staff or the spear stands on the ground, however long the arms and legs are; the swords are stuck into it.
 ## round: the shoulders turned with the arms (mini.gdshader, rig_round), for an arm drawn far across the chest. Only for
 ##   poses that keep the upper arms well under half a turn from where they rest.
-## slide: how far the staff is pushed through the hand toward its head.
+## slide: how far the staff or the spear is pushed through the hand toward its head.
+## shaft: the left hand on the spear, this far ahead of the right one.
+## faces: where the palm of an empty hand looks, its fingers along the forearm or as "fingers" says; open: not a fist.
+## mirrors: turned to the left, the stance is its own mirror image, the right hand and foot leading (instead of LEFT).
 ## breath: seconds per breath.
 ##
 ## Every stance also comes with the body turned aside (FACINGS), saved with the character: the whole of it is turned by
@@ -29,7 +32,7 @@ const FACINGS := {
 	"front": {"label": "正面", "turn": 0.},
 	"right": {"label": "右半身", "turn": -TURN},
 }
-const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana"]
+const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana", "spear", "fists"]
 # Stances of before that are the loadout's own now; recipes may still name them (CharacterStore.read).
 const RETIRED := ["sword_point", "sword_shield_point", "staff_point"]
 # The greatsword's, the one-handed sword's and the katana's alike: on the shoulder, and stuck into the ground.
@@ -49,6 +52,8 @@ const LEFT_POINT_BODY := {"hip": Vector3(0, -.17, 0), "stance": .30, "yaw": -8.,
 const LEFT_POINT_HAND := {"at": Vector3(-.42, -.58, .26), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(-.40, .36, .92)}
 const LEFT_TURN := {"R": 12., "L": 46.}
 const LEFT_FREE_HAND := {"at": Vector3(.44, -.60, .44), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.2, -.1, 1)}
+# How far the spear is pushed through the rear hand in its own stance and the thrusts out of it (mini_spear.gd).
+const SPEAR_SLIDE := .22
 const STANCES := {
 	"sword_shoulder": {
 		"label": "肩に担ぐ",
@@ -225,6 +230,56 @@ const STANCES := {
 			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
 		},
 	},
+	"spear_low": {
+		"label": "下段の構え",
+		"weapon": "spear",
+		"breath": 3.,
+		"mirrors": true,
+		"body": {"hip": Vector3(0, -.34, 0), "stance": .44, "yaw": -18., "hip_yaw": -12., "pitch": 14., "look": .9, "nod": -4.,
+			"step": Vector3(0, 0, -.28), "back": Vector3(0, 0, .28)},
+		"turn": {"R": 48., "L": 16.},
+		"hands": {
+			"R": {"at": Vector3(-.40, -.34, .22), "elbow": Vector3(-1, .3, -.5), "blade": Vector3(.36, -.40, .84)},
+			"L": {"shaft": .27, "elbow": Vector3(1, -.4, -.2)},
+		},
+	},
+	# staff_shoulder's and staff_planted's postures.
+	"spear_shoulder": {
+		"label": "肩に担ぐ",
+		"weapon": "spear",
+		"breath": 4.,
+		"body": CARRY_BODY,
+		"turn": {"R": 16., "L": 14.},
+		"hands": {
+			"R": {"at": CARRY_HAND.at, "elbow": CARRY_HAND.elbow, "blade": CARRY_HAND.blade, "slide": .20},
+			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
+		},
+	},
+	"spear_planted": {
+		"label": "地面に立てる",
+		"weapon": "spear",
+		"breath": 4.,
+		"planted": true,
+		"body": {"hip": Vector3(.03, -.01, 0), "stance": .05},
+		"turn": {"R": 12., "L": 16.},
+		"hands": {
+			"R": {"at": Vector3(-.62, -.30, .36), "elbow": Vector3(-.5, -1, -.3), "blade": Vector3(0, 1, 0)},
+			"L": {"hip": true},
+		},
+	},
+	"fists_karate": {
+		"label": "拳法の構え",
+		"weapon": "fists",
+		"breath": 3.2,
+		"mirrors": true,
+		"body": {"hip": Vector3(0, -.28, 0), "stance": .44, "yaw": -24., "hip_yaw": -14., "pitch": 4., "look": .9,
+			"step": Vector3(0, 0, -.30), "back": Vector3(0, 0, .32)},
+		"turn": {"R": 52., "L": 12.},
+		"hands": {
+			"R": {"at": Vector3(-.34, -.62, .16), "elbow": Vector3(-.5, -.1, -1), "faces": Vector3(.2, 1, 0)},
+			"L": {"at": Vector3(.34, -.04, .86), "elbow": Vector3(.8, -1, 0), "fingers": Vector3(.05, 1, .30), "faces": Vector3(-.1, -.2, 1), "open": true},
+		},
+	},
 }
 
 ## The loadout's own stance (標準, id "") where it is written as the ones above; its attacks start and end in it too.
@@ -284,6 +339,32 @@ const STANDARD := {
 		"hands": {
 			"R": {"at": Vector3(-.34, -.62, .28), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.08, .42, 1)},
 			"L": {"at": Vector3(.40, -.54, .56), "elbow": Vector3(1, -.6, -.2), "roll": 40., "bend": Vector3(.35, -.1, 1)},
+		},
+	},
+	# 中段の構え: the rear hand at the hip near the foot of the shaft, so that the other is well clear of the head, the shaft slanting up across the body to the foe's chest.
+	"spear": {
+		"weapon": "spear",
+		"breath": 3.2,
+		"mirrors": true,
+		"body": {"hip": Vector3(0, -.17, 0), "stance": .32, "yaw": -20., "hip_yaw": -12., "pitch": 6., "look": .9,
+			"step": Vector3(0, 0, -.26), "back": Vector3(0, 0, .26)},
+		"turn": {"R": 46., "L": 12.},
+		"hands": {
+			"R": {"at": Vector3(-.22, -.68, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.44, .36, .84), "slide": SPEAR_SLIDE},
+			"L": {"shaft": .27, "elbow": Vector3(1, -.8, -.1)},
+		},
+	},
+	# A boxer's: both fists before the chin.
+	"fists": {
+		"weapon": "fists",
+		"breath": 2.2,
+		"mirrors": true,
+		"body": {"hip": Vector3(0, -.14, 0), "stance": .18, "yaw": -14., "hip_yaw": -14., "pitch": 7., "look": .9, "nod": 3.,
+			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .22)},
+		"turn": {"R": 44., "L": 10.},
+		"hands": {
+			"R": {"at": Vector3(.10, .20, .74), "elbow": Vector3(-.7, -1, 0), "faces": Vector3(1, 0, -.2)},
+			"L": {"at": Vector3(-.10, .20, .80), "elbow": Vector3(.7, -1, 0), "faces": Vector3(-1, 0, -.2)},
 		},
 	},
 }

@@ -37,14 +37,17 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | --- | --- |
 | 攻撃の一覧と名前 | `scripts/character_edit/character_motion.gd`（`ATTACKS`、ミニ専用は `MINI_ATTACKS`） |
 | 通常頭身の戦闘モーション・エフェクト・命中時刻 | `scripts/world_jrpg/sword_combat.gd` |
-| ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、両手剣の攻撃・防御とエフェクトは `mini_greatsword.gd`、片手剣（盾あり・なし）の攻撃・防御とエフェクトは `mini_sword.gd`、短剣（二刀）の四段突き・回転斬り・防御とエフェクトは `mini_daggers.gd`、刀の「標準」・攻撃・防御とエフェクトは `mini_katana.gd` |
+| ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、両手剣の攻撃・防御とエフェクトは `mini_greatsword.gd`、片手剣（盾あり・なし）の攻撃・防御とエフェクトは `mini_sword.gd`、短剣（二刀）の四段突き・回転斬り・防御とエフェクトは `mini_daggers.gd`、刀の「標準」・攻撃・防御とエフェクトは `mini_katana.gd`、槍は `mini_spear.gd`（モデルは `mini_spear_prop.gd`、ジャンプの光と衝撃波は `mini_spear_fx.gd`）、格闘は `mini_fists.gd`。槍と格闘はミニキャラ専用（`appearance.gd` の `MINI_WEAPONS`） |
+| 槍の３段突き・６段突きの速さと狙い、ジャンプ | `mini_spear.gd` の `TRIPLE_HITS`・`SEXTUPLE_HITS`（突きごとの時刻と高さ）、`JUMP_KEYS`。姿が消える時間は `GONE`、着地は `LANDS`、前に出る距離は `AHEAD` |
+| 格闘の２段パンチ・コンボ・６連撃の速さ | `mini_fists.gd` の `PUNCH_HITS`・`COMBO_HITS`・`RUSH_HITS`（打撃ごとの時刻） |
+| 槍・格闘の「スキル発動」（ダメージなし） | １・２は片手剣と共通の動き。槍の３は `mini_spear.gd` の `PLANT_KEYS` |
 | 攻撃によるスタン（片手剣+盾の「シールドバッシュ」） | 秒数は `mini_sword.gd` の `FX` の `stun`、敵の状態は `scripts/character/enemy_character.gd` の `stun`、頭上の星は `scripts/world_jrpg/stun_fx.gd` |
 | 片手剣・短剣・杖・刀・弓の「スキル発動１」「スキル発動２」（ダメージなし。短剣・杖・刀は片手剣と同じ動き、弓は左右反転） | 動きは `mini_sword.gd` の `ROAR_KEYS`・`RAISE_KEYS`（弓の反転と傾きは `mini_bow.gd`）、発動の瞬間は `CASTS`、光のエフェクトは `mini_cast_fx.gd`（いずれも `scripts/character_edit/`） |
 | 両手剣の「スキル発動１」〜「スキル発動３」（ダメージなし） | １・２の動きは片手剣と共通。３の動きは `scripts/character_edit/mini_greatsword.gd` の `PLANT_KEYS`、回す速さと回数は `WHIRL_TIME`・`WHIRL_TURNS`、発動の瞬間は `CASTS`。終わった後は歩く・攻撃する・構えを選び直すまで「地面に立てる」の構えのまま（`SETTLES`、保存した構えは変わらない） |
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
-| ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣・杖の「標準」は `STANDARD`） |
-| ミニキャラの構えの向き（「武器・攻撃プレビュー」の「体の向き」：左半身・正面・右半身。どの構えとも組み合わせられ、キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd` の `FACINGS`（角度は `TURN`）。「左半身」の体勢（下半身は「右半身」の左右反転で右足が前、上半身は武器を正面に向ける）は `LEFT`・`LEFT_BOW`、目線を正面に戻す量は `mini_combat.gd` の `FACING_GAZE`。歩行・攻撃・納刀中は正面を向く |
-| ミニキャラの納刀（武器の位置と、納刀中の待機・歩行の腕） | `scripts/character_edit/mini_combat.gd`。腰の武器は片手剣 `HIP_SWORD_*`、短剣 `HIP_DAGGER_*`（左右の腰に1本ずつ）、武器をよける腕の開きは `ARM_PAST_WEAPON`、刀の柄に添える左手は `REST_ON_HILT`。背中の両手剣の高さは `BACK_SWORD_RISE`。背負う武器（`BACK_WORN`：両手剣・杖・弓）は武器なしと同じ待機・歩行 |
+| ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣・杖・槍・格闘の「標準」は `STANDARD`） |
+| ミニキャラの構えの向き（「武器・攻撃プレビュー」の「体の向き」：左半身・正面・右半身。どの構えとも組み合わせられ、キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd` の `FACINGS`（角度は `TURN`）。「左半身」の体勢（下半身は「右半身」の左右反転で右足が前、上半身は武器を正面に向ける）は `LEFT`・`LEFT_BOW`（槍と格闘は `mirrors`：全身が左右反転）、目線を正面に戻す量は `mini_combat.gd` の `FACING_GAZE`。歩行・攻撃・納刀中は正面を向く |
+| ミニキャラの納刀（武器の位置と、納刀中の待機・歩行の腕） | `scripts/character_edit/mini_combat.gd`。腰の武器は片手剣 `HIP_SWORD_*`、短剣 `HIP_DAGGER_*`（左右の腰に1本ずつ）、武器をよける腕の開きは `ARM_PAST_WEAPON`、刀の柄に添える左手は `REST_ON_HILT`。背中の両手剣の高さは `BACK_SWORD_RISE`。背負う武器（`BACK_WORN`：両手剣・杖・弓・槍）は武器なしと同じ待機・歩行 |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | ミニキャラの目の形（9番目の「ツリ目三白眼」以降の8種類） | 輪郭は `tools/bake_mini_drawn_eyes.py`（実行すると `mini_drawn_eyes.png` を書き出す）、瞳の位置・大きさは `mini.gdshader` の `DRAWN_IRIS`、瞳の絵は不気味目と共通の `eerie_iris` |
 | ミニキャラのしわと目の傷（「顔」の「しわ」「目の傷」。右目・左目はキャラから見た向き。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `face_wrinkles`・`eye_scar` |
@@ -53,6 +56,8 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 
 待機の構えの確認：`godot --headless --path . --script scripts/character_edit/check_mini_stances.gd`
+
+槍と格闘の確認：`godot --headless --path . --script scripts/character_edit/check_mini_spear_fists.gd`
 
 構えの向きの確認：`godot --headless --path . --script scripts/character_edit/check_mini_facings.gd`（末尾に `-- left` などを付けるとその向きだけ）
 

@@ -50,7 +50,7 @@ func mini_recipe(weapon: String) -> Dictionary:
 	root.add_child(editor)
 	var data: Dictionary = editor.recipe()
 	editor.free()
-	data.settings.weapon = Mini.Reference.WARDROBE.weapon.keys().find(weapon)
+	data.settings.weapon = Mini.Reference.MINI_WEAPONS.keys().find(weapon)
 	data.settings.horse_color = "c08050"
 	return {"version": 1, "name": "騎手", "kind": "mini", "recipe": data}
 

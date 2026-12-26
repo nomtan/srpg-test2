@@ -15,6 +15,9 @@ const CastFx := preload("res://scripts/character_edit/mini_cast_fx.gd")
 const Daggers := preload("res://scripts/character_edit/mini_daggers.gd")
 const Katana := preload("res://scripts/character_edit/mini_katana.gd")
 const Bow := preload("res://scripts/character_edit/mini_bow.gd")
+const Spear := preload("res://scripts/character_edit/mini_spear.gd")
+const SpearFx := preload("res://scripts/character_edit/mini_spear_fx.gd")
+const Fists := preload("res://scripts/character_edit/mini_fists.gd")
 const Gait := preload("res://scripts/world_jrpg/sword_gait.gd")
 const Cycle := preload("res://scripts/world_jrpg/gait_cycle.gd")
 const SlashPlayer := preload("res://scripts/world_jrpg/sword_slash_player.gd")
@@ -61,7 +64,11 @@ const REST_ON_HILT := {"palm": Vector3(.006, .03, .012), "elbow": Vector3(.7, 0,
 # How much higher than the bow and the staff the greatsword hangs on the back, its guard behind the shoulder.
 const BACK_SWORD_RISE := .12
 # Weapons put away on the back leave the arms free: the body stands and walks as it does without a weapon (mini.gdshader).
-const BACK_WORN := ["stowed_greatsword", "stowed_bow", "stowed_staff"]
+const BACK_WORN := ["stowed_greatsword", "stowed_bow", "stowed_staff", "stowed_spear"]
+# Nothing to put away: they stay as they are.
+const NOT_WORN := ["", "none", "fists"]
+# How far down its length the spear hangs on the back.
+const BACK_SPEAR_DROP := .04
 # Weapons put away on the hips, and the sides they hang on.
 const HIP_WORN := {"stowed_sword_only": ["L"], "stowed_sword_shield": ["L"], "stowed_katana": ["L"], "stowed_dual_daggers": ["R", "L"]}
 # How far the upper arm and the forearm hang out from the side (degrees): an empty arm as mini.gdshader's, and one
@@ -88,12 +95,14 @@ const STANCE_OUT := .30
 const TIPS := {"sword_only": Gear.GRIP.y * Gear.SWORD_SCALE, "sword_shield": Gear.GRIP.y * Gear.SWORD_SCALE,
 	"greatsword": Gear.GS_GRIP.y * Gear.GS_SCALE,
 	"dual_daggers": Daggers.GRIP.y * Gear.DG_SCALE, "staff": .42, "bow": .53,
-	"katana": Gear.KT_GRIP.y * Gear.KT_SCALE}
+	"katana": Gear.KT_GRIP.y * Gear.KT_SCALE, "spear": Spear.Prop.TIP, "fists": .05}
 # From the bow's grip to the end of its lower limb.
 const BOW_FOOT := Gear.BOW_GRIP.y * Gear.BOW_SCALE
 # The bow set back in a stance's fist, so that the stud on its grip stays inside the hand.
 const BOW_SEAT := .014
 const STAFF_FOOT := .45
+# The spear on the walk.
+const SPEAR_CARRY := {"at": Vector3(-.34, -.70, .22), "elbow": Vector3(-1, -.1, -.8), "blade": Vector3(.06, .42, .90)}
 # The skill poses hold the staff like a sword, near its foot: pushed this far through the hand, clear of the body.
 const STAFF_CAST_SLIDE := .25
 const SHIELD_FOOT := Gear.SHIELD_GRIP.y * Gear.SHIELD_SCALE
@@ -110,7 +119,13 @@ const DRAW_LEAVE := .22
 # How far the shoulder of an arm drawn straight across the chest comes forward, in arm lengths (MiniCombat._clear_chest).
 const CHEST_CLEARANCE := Vector3(0, 0, .24)
 # Pose values only the weapon stances have, and what the other poses mean without them.
-const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0., "round": 0., "whirl": 0., "free_L": 0., "facing": 0.}
+const STANCE_VALUES := {"size_L": 1., "seat_L": 0., "roll_R": 0., "slide_R": 0., "wrist_R": 0., "roll_L": 0., "round": 0., "whirl": 0., "free_L": 0., "facing": 0.,
+	"along_L": Spear.ALONG, "flip": 0., "lift": 0., "leap": 0., "gone": 0., "open_R": 0., "open_L": 0.,
+	"tilt_R": 0., "tilt_L": 0., "point_R": 0., "point_L": 0.}
+# What a spear's or a bare-handed key sets of its pose as it is.
+const KEY_VALUES := ["flip", "lift", "leap", "open_R", "open_L", "tilt_R", "tilt_L", "point_R", "point_L"]
+# The body out of sight in the spear's leap: this far up.
+const OUT_OF_SIGHT := 1000.
 # The most a wrist bends to the katana's handle; past it the handle lies aslant in the fist.
 const HANDLE_BEND := deg_to_rad(50.)
 # How far the eyes go back to the front in a stance with the body turned aside (FACINGS), in half-widths of the eye: the
@@ -136,6 +151,10 @@ const CLIPS := {
 		"cast_1_clip": Sword.CAST_ROAR, "cast_2_clip": Sword.CAST_RAISE},
 	"staff": {"slash_clip": Gear.ST_CAST, "overhead_clip": Gear.ST_RIPPLE,
 		"cast_1_clip": Sword.CAST_ROAR, "cast_2_clip": Sword.CAST_RAISE},
+	"spear": {"slash_clip": Spear.THRUST, "overhead_clip": Spear.TRIPLE, "skill_clip": Spear.SEXTUPLE, "jump_clip": Spear.JUMP,
+		"cast_1_clip": Spear.ROAR, "cast_2_clip": Spear.RAISE, "cast_3_clip": Spear.PLANT, "guard_clip": Spear.GUARD},
+	"fists": {"slash_clip": Fists.PUNCHES, "overhead_clip": Fists.COMBO, "skill_clip": Fists.RUSH,
+		"cast_1_clip": Fists.ROAR, "cast_2_clip": Fists.RAISE, "guard_clip": Fists.GUARD},
 }
 
 var kind := ""
@@ -249,6 +268,7 @@ func _ready() -> void:
 func equip(id: String) -> void:
 	kind = id
 	_turn_body(0.)
+	_carry_body({})
 	action = ""
 	guard_hold = 0.
 	state = ""
@@ -336,6 +356,16 @@ func equip(id: String) -> void:
 			_fx(shot)
 		"staff":
 			_equip_staff()
+		"spear", "stowed_spear":
+			hands.R.add_child(Spear.Prop.new())
+			if id == "spear":
+				keys = Spear.clips()
+				_slashes(Spear.slashes(), Spear.impacts())
+				_cast_fx(Spear.CASTS, Spear.RAISE, SpearFx.new()).plant_clip = Spear.PLANT
+		"fists":
+			keys = Fists.clips()
+			_slashes(Fists.slashes(), Fists.impacts())
+			_cast_fx(Fists.CASTS, Fists.RAISE)
 	_describe()
 	var library := {}
 	for clip: String in keys:
@@ -352,7 +382,7 @@ func equip(id: String) -> void:
 	_uniform("grip_left", _left_fist())
 	_uniform("sword_wrist", Vector4(0, 0, 0, 1))
 	_uniform("left_wrist", Vector4(0, 0, 0, 1))
-	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_bow", "stowed_staff"])
+	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_bow", "stowed_staff", "stowed_spear"])
 
 
 ## The weapon is put away on the back: the unarmed idle and walk.
@@ -403,6 +433,12 @@ func _turn_body(angle: float) -> void:
 	_look_ahead()
 
 
+## The whole body off its place: into the air, ahead and out of sight (the spear's leap).
+func _carry_body(pose: Dictionary) -> void:
+	if turner == null: return
+	turner.position = Vector3(0, OUT_OF_SIGHT if pose.get("gone", 0.) > .5 else pose.get("lift", 0.), pose.get("leap", 0.))
+
+
 func _look_ahead() -> void:
 	_uniform("ex_gaze", gaze - FACING_GAZE * turned / deg_to_rad(Stances.TURN))
 
@@ -416,7 +452,7 @@ func _describe() -> void:
 	for field: String in ["slash_clip", "alt_slash_clip", "overhead_clip", "skill_clip", "guard_clip"]:
 		gear.set(field, clips.get(field, ""))
 	gear.more_clips = {}
-	for field: String in ["thrust_clip", "bash_clip", "cast_1_clip", "cast_2_clip", "cast_3_clip"]:
+	for field: String in ["thrust_clip", "bash_clip", "jump_clip", "cast_1_clip", "cast_2_clip", "cast_3_clip"]:
 		if clips.has(field): gear.more_clips[field] = clips[field]
 	if kind == "katana": gear.more_clips["iai_drawn_clip"] = Katana.IAI_DRAWN
 
@@ -520,6 +556,7 @@ func animate(delta: float, walk_phase: float, walk_pace: int) -> void:
 	if not blend_from.is_empty() and blend_time < blend_length:
 		var weight := smoothstep(0., 1., blend_time / blend_length)
 		pose = _mix(blend_from, pose, weight)
+	if kind == "spear": _on_shaft(pose)
 	if kind == "bow" and Sword.CASTS.has(action): _lay_bow(pose)
 	output = pose
 	_apply(pose)
@@ -584,8 +621,7 @@ func _fx_frame() -> Node3D:
 
 
 ## The light of the sword's skill poses.
-func _cast_fx(bursts: Dictionary, pillar_clip: String) -> CastFx:
-	var cast := CastFx.new()
+func _cast_fx(bursts: Dictionary, pillar_clip: String, cast := CastFx.new()) -> CastFx:
 	cast.player = player
 	cast.sword = hands.R
 	cast.reach = TIPS[kind]
@@ -727,7 +763,7 @@ func _key_pose(key: Dictionary) -> Dictionary:
 	if Stances.STANDARD.has(kind) and not (key.has("blade") or key.has("blade_l")):
 		# The stance the attack leaves and comes back to; not with the blade in the ground.
 		var spec := _stance()
-		return _weapon_stance(_own_stance() if spec.get("planted", false) and kind != "staff" else spec)
+		return _weapon_stance(_own_stance() if spec.get("planted", false) and not kind in ["staff", "spear"] else spec)
 	if kind == "bow" and key.size() <= 2 and not key.has("ready") and not _stance().is_empty():
 		# The skill poses leave the chosen stance and come back to it.
 		return _weapon_stance(_stance())
@@ -755,6 +791,10 @@ func _key_pose(key: Dictionary) -> Dictionary:
 		_hold(pose, "R", point, blade, key.get("elbow", Vector3.ZERO), key.get("edge", Vector3.ZERO))
 		if key.has("grip_l"):
 			_hold(pose, "L", _shoulders(pose) + key.grip_l * _arm_length(), key.blade_l, key.get("elbow_l", Vector3.ZERO), key.get("edge_l", Vector3.ZERO))
+		elif kind == "spear":
+			if not key.get("one_hand", false):
+				pose.along_L = key.along
+				_hold(pose, "L", _arm_joints(pose, "R")[2] + blade * key.along, blade, key.elbow_l)
 		elif not key.get("one_hand", false):
 			_hold(pose, "L", point - blade * Gear.GS_HAND_SPACING, blade)
 		var bend := deg_to_rad(key.get("off_bend", 0.))
@@ -784,6 +824,16 @@ func _key_pose(key: Dictionary) -> Dictionary:
 	if key.get("free", false): pose.free_L = 1.
 	if key.has("spin"): _spin(pose, key.spin)
 	if key.has("palm"): _reverse_grip(pose, key.palm)
+	if kind == "spear":
+		pose.free_L = 1. if key.get("one_hand", false) else 0.
+		pose.slide_R = key.get("slide", 0.)
+		if key.get("butt", false): pose.slide_R = Spear.Prop.FOOT - _arm_joints(pose, "R")[2].y
+	if kind in ["spear", "fists"]:
+		for value: String in KEY_VALUES:
+			if key.has(value): pose[value] = key[value]
+		for side: String in ["R", "L"]:
+			if key.has("knee_" + side): pose["knee_" + side] = (key["knee_" + side] as Vector3).normalized()
+			if key.has("faces_" + side): _lay_hand(pose, side, pose["fore_" + side], key["faces_" + side])
 	return pose
 
 
@@ -1064,6 +1114,9 @@ func _clip_pose(time: float) -> Dictionary:
 		for side in ["R", "L"]:
 			pose["turn_" + side] = wrapf(pose["turn_" + side], -PI, PI)
 	if kind == "sword_shield": _lean_shield(pose)
+	if kind == "spear":
+		pose.whirl = Spear.whirl(action, time)
+		pose.gone = 1. if action == Spear.JUMP and time > Spear.GONE.x and time < Spear.GONE.y else 0.
 	if kind == "katana":
 		var pull := _key_weight(time, Katana.pull)
 		var saya := _key_weight(time, func(key: Dictionary) -> float: return 1. if key.get("saya", false) else 0.)
@@ -1122,6 +1175,70 @@ func _keep_reach(pose: Dictionary, two: float, clear: float) -> void:
 		if over.length() < .0002: break
 	if point.distance_to(palm) < .0005: return
 	_reach(pose, "R", palm.lerp(point, two), pose.upper_R)
+
+
+## The spear kept off the ground at both ends, and the left palm on its shaft, both hands moved to where the left one reaches
+## it (by how much it holds it at all).
+func _on_shaft(pose: Dictionary) -> void:
+	var palm: Vector3 = _arm_joints(pose, "R")[2]
+	var hold: Basis = (pose.grip_R as Basis).orthonormalized()
+	pose.grip_R = hold
+	var slide: float = pose.get("slide_R", 0.)
+	var height: float = palm.y + pose.get("lift", 0.)
+	var steep := clampf(hold.y.y, (GROUND_GAP - height) / (TIPS.spear + slide), INF)
+	if Spear.Prop.FOOT - slide > .01: steep = minf(steep, (height + .001) / (Spear.Prop.FOOT - slide))
+	steep = clampf(steep, -1., 1.)
+	if absf(steep - hold.y.y) > .0005:
+		var level := Vector3(hold.y.x, 0, hold.y.z)
+		level = level.normalized() if level.length_squared() > 1e-6 else Vector3.BACK
+		pose.grip_R = Basis(Quaternion(hold.y.normalized(), level * sqrt(1. - steep * steep) + Vector3.UP * steep)) * hold
+		pose.grip_R = (pose.grip_R as Basis).orthonormalized()
+	# Upright, it is pushed up through the hand instead.
+	if steep > .9 and height < (Spear.Prop.FOOT - slide) * steep: pose.slide_R = Spear.Prop.FOOT - height / steep
+	var two: float = 1. - pose.get("free_L", 0.)
+	if two <= 0.: return
+	var blade: Vector3 = (pose.grip_R as Basis).y.normalized()
+	var ahead: Vector3 = blade * pose.get("along_L", Spear.ALONG)
+	var length := _arm_length() * .985
+	var point := palm
+	for i in 24:
+		var over := (point + ahead - _shoulder(pose, "L")).limit_length(length) + _shoulder(pose, "L") - point - ahead
+		point += over
+		point = _shoulder(pose, "R") + (point - _shoulder(pose, "R")).limit_length(length)
+		if over.length() < .0002: break
+	if point.distance_to(palm) > .0005:
+		_reach(pose, "R", palm.lerp(point, two), pose.upper_R)
+		# Drawn down by that, the hand takes the shaft lower, so that its foot stays on the ground.
+		var under: float = (Spear.Prop.FOOT - pose.get("slide_R", 0.)) * blade.y - _arm_joints(pose, "R")[2].y - pose.get("lift", 0.)
+		if blade.y > .1 and under > 0.: pose.slide_R = pose.get("slide_R", 0.) + under / blade.y
+	var held := pose.duplicate()
+	_hold(held, "L", _arm_joints(pose, "R")[2] + ahead, blade, pose.upper_L + Vector3.DOWN * .05)
+	_blend_arm(pose, held, "L", two)
+
+
+## A pose seen in a mirror. The spear's hands change places on the shaft.
+func _mirrored(pose: Dictionary) -> Dictionary:
+	var glass := Basis(Vector3.LEFT, Vector3.UP, Vector3.BACK)
+	var out := {}
+	for key: String in pose:
+		var to := key
+		if key.ends_with("_R"): to = key.trim_suffix("_R") + "_L"
+		elif key.ends_with("_L"): to = key.trim_suffix("_L") + "_R"
+		var value: Variant = pose[key]
+		match typeof(value):
+			TYPE_TRANSFORM3D: value = Transform3D(glass * value.basis * glass, glass * value.origin)
+			TYPE_BASIS: value = glass * value * glass
+			TYPE_VECTOR3: value = glass * value
+			_: if key.begins_with("turn_") or key.begins_with("roll_"): value = -value
+		out[to] = value
+	if pose.has("along_L"):
+		out.erase("along_R")
+		out.erase("slide_L")
+		out.erase("free_R")
+		out.free_L = 0.
+		out.along_L = -pose.along_L
+		out.slide_R = pose.get("slide_R", 0.) - pose.along_L
+	return out
 
 
 ## The bow laid flatter where its lower limb would go into the ground.
@@ -1358,7 +1475,7 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 	key.hip = key.get("hip", Vector3.ZERO) + Vector3(.010 * sin(at * .5), .008 * breath, 0)
 	var pose := _body(key)
 	if spec.get("round", false): pose.round = 1.
-	if _katana_one_handed(): pose.free_L = 1.
+	if _katana_one_handed() or (kind == "spear" and not spec.hands.L.has("shaft")): pose.free_L = 1.
 	for side: String in ["R", "L"]:
 		if spec.hands[side].has("shrug"): pose["shrug_" + side] = spec.hands[side].shrug * _arm_length()
 	_turn_feet(pose, spec.turn)
@@ -1373,6 +1490,11 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			continue
 		var from := _shoulder(still if planted else pose, side)
 		var drift := Vector3.ZERO if planted else Vector3(0, .012 * sin(at - .9), 0)
+		if hand.has("shaft"):
+			pose.along_L = hand.shaft
+			var along: Vector3 = (pose.grip_R as Basis).y
+			_hold(pose, side, _arm_joints(pose, "R")[2] + along * hand.shaft, along, hand.elbow)
+			continue
 		if not hand.has("at"): continue
 		var target: Vector3 = from + (hand.at + drift) * _arm_length()
 		if spec.hands.L.has("handle"):
@@ -1380,11 +1502,13 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			continue
 		if hand.has("shield"): target.y = maxf(target.y, SHIELD_FOOT + GROUND_GAP)
 		# Long legs hold a planted sword lower, its point still in the ground.
-		elif planted and kind != "staff": target.y = minf(target.y, TIPS[kind] - PLANT_DEPTH)
+		elif planted and not kind in ["staff", "spear"]: target.y = minf(target.y, TIPS[kind] - PLANT_DEPTH)
 		_reach(pose, side, target, hand.elbow)
 		if hand.has("roll"): pose["roll_" + side] = deg_to_rad(hand.roll) * sign_x
 		if hand.has("slide"): pose["slide_" + side] = hand.slide
 		if hand.has("bend"): pose["bend_" + side] = (hand.bend as Vector3).normalized()
+		if hand.has("faces"): _lay_hand(pose, side, hand.get("fingers", pose["fore_" + side]), hand.faces)
+		if hand.get("open", false): pose["open_" + side] = 1.
 		if hand.has("shield"):
 			var face := (hand.shield as Vector3).normalized()
 			var up := Vector3.UP.slide(face).normalized()
@@ -1406,10 +1530,11 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		pose["grip_" + side] = _grip(pose["fore_" + side], _above_ground(palm, hand.blade) if not planted else hand.blade)
 	if planted:
 		var height: float = _arm_joints(pose, "R")[2].y
-		# The staff slides through the hand to the ground. The greatsword is longer than the arm can lift its hilt:
+		# The staff and the spear slide through the hand to the ground. The greatsword is longer than the arm can lift its hilt:
 		# the rest of its blade is in the ground.
-		pose.slide_R = STAFF_FOOT - height if kind == "staff" else GREATSWORD_SLIDE
+		pose.slide_R = {"staff": STAFF_FOOT - height, "spear": Spear.Prop.FOOT - height}.get(kind, GREATSWORD_SLIDE)
 	if kind == "staff": pose.wrist_R = 1.
+	if spec.get("mirrors", false) and facing == "left": pose = _mirrored(pose)
 	return _face(pose)
 
 
@@ -1490,6 +1615,11 @@ func _walk_pose() -> Dictionary:
 		"staff":
 			_staff_timing(0., -1)
 			_staff_arms(pose, -1, 0.)
+		"spear":
+			# Carried at the side in the right hand, the left arm swinging.
+			_reach(pose, "R", _shoulder(pose, "R") + SPEAR_CARRY.at * _arm_length() + Vector3(0, 0, .02 * swing.R), SPEAR_CARRY.elbow)
+			pose.grip_R = _grip(pose.fore_R, SPEAR_CARRY.blade)
+			pose.free_L = 1.
 	return pose
 
 
@@ -1620,6 +1750,11 @@ func _staff_light() -> void:
 
 func _apply(pose: Dictionary) -> void:
 	_turn_body(pose.get("facing", 0.))
+	_carry_body(pose)
+	if kind == "spear": _uniform("grip_left", pose.get("free_L", 0.) < .5)
+	elif kind == "fists":
+		_uniform("grip_right", pose.get("open_R", 0.) < .5)
+		_uniform("grip_left", pose.get("open_L", 0.) < .5)
 	var values := {"rig_hips": pose.hips, "rig_chest": pose.chest, "rig_head": pose.head, "rig_legs": pose.legs,
 		"rig_round": pose.get("round", 0.)}
 	var chosen := not _stance().is_empty()
@@ -1633,7 +1768,7 @@ func _apply(pose: Dictionary) -> void:
 		var joints := _arm_joints(pose, side)
 		var upper := Basis(Quaternion(axis, pose["upper_" + side]))
 		var fore := Basis(Quaternion(upper * axis, pose["fore_" + side])) * upper
-		var roll: float = _handle_roll(side, fore, pose) * _handled(pose, side) if kind == "katana" else pose.get("roll_" + side, 0.)
+		var roll: float = _handle_roll(side, fore, pose) * _handled(pose, side) if kind in ["katana", "spear"] else pose.get("roll_" + side, 0.)
 		if roll != 0.:
 			# Turn the palm about the arm, part of the way from the shoulder so that the elbow does not pinch.
 			upper = Basis(pose["upper_" + side] as Vector3, roll * .5) * upper
@@ -1649,8 +1784,8 @@ func _apply(pose: Dictionary) -> void:
 		if joint.w < 0.: joint = -joint
 		values["rig_joint" + suffix] = Vector4(joint.x, joint.y, joint.z, joint.w)
 		values["rig_fore" + suffix] = fore
-		if kind == "katana":
-			var bend := Quaternion.IDENTITY.slerp(_handle_bend(fore, (pose["grip_" + side] as Basis).y), _handled(pose, side))
+		if kind in ["katana", "spear"]:
+			var bend := Quaternion.IDENTITY.slerp(_handle_bend(fore, (pose["grip_" + side] as Basis).y * _thumb(pose)), _handled(pose, side))
 			values["sword_wrist" if side == "R" else "left_wrist"] = Vector4(bend.x, bend.y, bend.z, bend.w)
 		elif kind == "dual_daggers":
 			# Align the finger curl with the handle, choosing the nearer of its two directions.
@@ -1664,7 +1799,7 @@ func _apply(pose: Dictionary) -> void:
 			if blend_time < blend_length: rotation = (wrist_from[side] as Quaternion).slerp(rotation, smoothstep(0., 1., blend_time / blend_length))
 			wrists[side] = rotation
 			values["sword_wrist" if side == "R" else "left_wrist"] = Vector4(rotation.x, rotation.y, rotation.z, rotation.w)
-		elif side == "R" and ((chosen and state == "idle" and kind not in ["staff", "bow"]) or pose.get("wrist_R", 0.) > 0.):
+		elif side == "R" and ((chosen and state == "idle" and kind not in ["staff", "bow", "fists"]) or pose.get("wrist_R", 0.) > 0.):
 			# The staff's skill poses: one way round all along, as the sword's.
 			var turn := _wrist_turn(fore, pose.grip_R, axis, kind == "staff" and state == "attack")
 			if kind == "staff": turn = Quaternion.IDENTITY.slerp(turn, pose.wrist_R)
@@ -1692,8 +1827,8 @@ func _apply(pose: Dictionary) -> void:
 			values["left_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
 		var size: float = pose.get("size_" + side, 1.)
 		var hold: Basis = pose["grip_" + side]
-		if side == "R" and pose.has("whirl"): hold = _raised(Basis((Heavy if kind == "greatsword" else Katana).WHIRL_AXIS.normalized(), pose.whirl) * hold, joints[2]) if pose.whirl != 0. else hold
-		var slide: float = pose.get("slide_R", 0.) if side == "R" and kind == "greatsword" else 0.
+		if side == "R" and pose.has("whirl"): hold = _raised(Basis({"greatsword": Heavy, "katana": Katana, "spear": Spear}[kind].WHIRL_AXIS.normalized(), pose.whirl) * hold, joints[2]) if pose.whirl != 0. else hold
+		var slide: float = pose.get("slide_R", 0.) if side == "R" and kind in ["greatsword", "spear"] else 0.
 		(hands[side] as Node3D).transform = Transform3D(hold.scaled(Vector3.ONE * size), joints[2] - hold.x * pose.get("seat_" + side, 0.) + hold.y * slide)
 		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
 		var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
@@ -1705,7 +1840,10 @@ func _apply(pose: Dictionary) -> void:
 		values["rig_ankle" + suffix] = leg[1]
 		values["rig_thigh" + suffix] = _segment(knee_rest, leg[0] - hip, pose["knee_" + side])
 		values["rig_shin" + suffix] = _segment(ankle_rest - knee_rest, leg[1] - leg[0], pose["knee_" + side])
-		values["rig_foot" + suffix] = Basis(Vector3.UP, pose["turn_" + side])
+		var foot := Basis(Vector3.UP, pose["turn_" + side])
+		var tilt: float = pose.get("tilt_" + side, 0.)
+		if tilt > 0.: foot = foot.slerp((values["rig_shin" + suffix] * Basis(Vector3.RIGHT, deg_to_rad(pose.get("point_" + side, 0.)))).orthonormalized(), tilt)
+		values["rig_foot" + suffix] = foot
 	if buried != null:
 		# Also on the way in and out of the stance, while the blade is still being drawn.
 		blade_mesh.material_override = buried if pose.has("slide_R") else null
@@ -1723,6 +1861,7 @@ func _apply(pose: Dictionary) -> void:
 			back.y += BACK_SWORD_RISE
 		else:
 			tip = -tip
+			if kind == "stowed_spear": back -= tip * BACK_SPEAR_DROP
 		hands.R.transform = pose.chest * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), back)
 	elif kind == "stowed_dual_daggers":
 		for side: String in ["R", "L"]:
@@ -1772,11 +1911,16 @@ func _wrist_turn(fore: Basis, grip: Basis, axis: Vector3, forehand := false) -> 
 ## to the wrist (_handle_bend) only bends it. How the cutting edge looks is the blade's own, never wrung into the arm.
 func _handle_roll(side: String, fore: Basis, pose: Dictionary) -> float:
 	var along: Vector3 = pose["fore_" + side]
-	var handle := (pose["grip_" + side] as Basis).y.slide(along)
+	var handle := ((pose["grip_" + side] as Basis).y * _thumb(pose)).slide(along)
 	if handle.length() < .05: return handle_rolls[side]
 	var roll := (fore * Vector3.BACK).signed_angle_to(handle, along)
 	handle_rolls[side] = roll
 	return roll
+
+
+## Which way along the shaft the thumbs look: toward its foot with the spear turned over.
+func _thumb(pose: Dictionary) -> float:
+	return -1. if pose.get("flip", 0.) > .5 else 1.
 
 
 ## How much a hand is the katana's: a left one hanging free is left as the arm carries it.

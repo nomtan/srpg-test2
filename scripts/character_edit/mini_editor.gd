@@ -76,11 +76,11 @@ func _change(key: String, value: Variant) -> void:
 	for button in actions.get_children():
 		actions.remove_child(button)
 		button.queue_free()
-	var id: String = Reference.WARDROBE.weapon.keys()[value]
+	var id: String = Reference.MINI_WEAPONS.keys()[value]
 	combat.materials = materials
 	weapon_index = value
 	_fill_stances(id)
-	sheathe_button.visible = id != ""
+	sheathe_button.visible = id not in combat.NOT_WORN
 	if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
 	if sheathe_button.button_pressed:
 		id = "stowed_" + id
@@ -311,9 +311,9 @@ func _ui() -> void:
 	fields.stance = stance_menu
 	_row("待機の構え", stance_menu)
 	stance_menu.item_selected.connect(func(_index: int) -> void:
-		stances[Reference.WARDROBE.weapon.keys()[weapon_index]] = stance_menu.get_selected_id()
+		stances[Reference.MINI_WEAPONS.keys()[weapon_index]] = stance_menu.get_selected_id()
 		_change("stance", stance_menu.get_selected_id()))
-	_pick("武器","weapon",Reference.WARDROBE.weapon.values())
+	_pick("武器","weapon",Reference.MINI_WEAPONS.values())
 	column.move_child(stance_menu.get_parent(), -1)
 	_pick("体の向き","facing",Stances.FACINGS.values().map(func(way: Dictionary) -> String: return way.label),Stances.FACINGS.keys().find("front"))
 	sheathe_button.text = "納刀"
@@ -485,7 +485,7 @@ func apply_recipe(data: Dictionary) -> void:
 	gesture_menu.select(0)
 	_set_gesture("")
 	sheathe_button.set_pressed_no_signal(data.sheathed)
-	stances = {Reference.WARDROBE.weapon.keys()[int(data.settings.weapon)]: int(data.settings.get("stance", 0))}
+	stances = {Reference.MINI_WEAPONS.keys()[int(data.settings.weapon)]: int(data.settings.get("stance", 0))}
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
