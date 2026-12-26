@@ -2,6 +2,14 @@ extends RefCounted
 ## The south gate market and the flower meadows along the lake road.
 ## Local +Z points out of the shop front. Batch repeated details by neighbourhood.
 
+const LOTS := [[175,210,1,1,10], [231,211,-1,3,11], [194,221,1,4,8],
+			[215,223,-1,2,9], [193,232,1,2,7], [215,235,-1,1,8],
+			[184,245,1,3,8], [213,257,-1,4,9], [153,256,1,2,8],
+			[191,277,-1,1,10], [143,282,1,3,8], [173,301,-1,4,8],
+			[166,248,1,4,7], [228,260,-1,3,8], [205,272,-1,2,7],
+			[147,242,1,1,9], [250,212,-1,4,9], [148,222,1,3,8],
+			[132,276,1,1,9], [185,295,-1,2,8]]
+
 var world
 var root: Node3D
 var rng := RandomNumberGenerator.new()
@@ -25,21 +33,22 @@ func build(field, parent: Node3D) -> void:
 	drum.rings = 1
 	shapes = {"box": BoxMesh.new(), "round": berry, "drum": drum}
 	# Keep the 205 meridian open from the fork to the south gate.
-	for lot in [[194,211,1,1,10], [216,212,-1,3,11], [194,221,1,4,8],
-			[215,223,-1,2,9], [193,232,1,2,7], [215,235,-1,1,8],
-			[184,245,1,3,8], [213,257,-1,4,9], [153,256,1,2,8],
-			[191,277,-1,1,10], [143,282,1,3,8], [173,301,-1,4,8]]:
+	for lot in LOTS:
 		var at := Vector2(lot[0], lot[1])
 		var key := "house%d" % lot[3]
 		var scale_factor: float = world._town_fit(key, Vector2(lot[4], lot[4]))
 		world._town_building(root, key, at, lot[2] * PI / 2.0, scale_factor)
 	for stall in [[201,211,1,"b84338"], [209,215,-1,"127f89"], [201,221,1,"d89328"], [209,224,-1,"39629c"]]:
 		_market(Vector2(stall[0], stall[1]), stall[2], Color(stall[3]))
-	_flush(115)
+	_flush(150)
+	_orchard()
+	_flush(310)
+	_palace()
+	_flush(380)
 	# Patches of colour framing the view from the player and the fork.
-	for patch in [Vector2(150,300), Vector2(161,287), Vector2(175,273), Vector2(187,259), Vector2(198,243)]:
+	for patch in [Vector2(146,309), Vector2(156,302), Vector2(150,300), Vector2(161,287), Vector2(175,273), Vector2(187,259), Vector2(198,243)]:
 		_meadow(patch)
-		_flush(66)
+		_flush(85)
 
 func _piece(kind: String, pose: Transform3D, offset: Vector3, size: Vector3, tint: Color, tilt := Vector3.ZERO) -> void:
 	if not batches.has(kind): batches[kind] = []
@@ -104,10 +113,17 @@ func _market(at: Vector2, side: int, cloth: Color) -> void:
 		_piece("drum", pose, barrel+Vector3.UP*y, Vector3(0.85,0.036,0.85), Color("413b38"))
 
 func _meadow(center: Vector2) -> void:
-	for i in 26:
+	for i in 380:
+		var point := center + Vector2.from_angle(rng.randf()*TAU)*sqrt(rng.randf())*11
+		if world._path_distance(point.x,point.y) < 0.12 or _occupied(point): continue
+		var base := Transform3D(Basis(Vector3.UP,rng.randf()*TAU),Vector3(point.x,world._height(point.x,point.y),point.y))
+		for j in 3:
+			var tip := rng.randf_range(0.16,0.36)
+			_piece("box",base,Vector3((j-1)*0.09,tip*0.34,0),Vector3(0.038,tip,0.017),Color("9bbd39").darkened(rng.randf()*0.34),Vector3(0,0,(1-j)*0.58))
+	for i in 35:
 		var patch := center + Vector2.from_angle(rng.randf()*TAU)*rng.randf_range(3,9)
 		var dye := Color(["fffcdf","ffce36","86bcff","fbfaf6","f07c55"][i%5])
-		for j in 15:
+		for j in 12:
 			var p := patch + Vector2.from_angle(rng.randf()*TAU)*rng.randf_range(0,1.8)
 			if world._path_distance(p.x,p.y) < 0.55 or _occupied(p): continue
 			var h := rng.randf_range(0.29,0.64)
@@ -123,3 +139,55 @@ func _occupied(p: Vector2) -> bool:
 	for rect: Rect2 in world.obstacles:
 		if rect.has_point(p): return true
 	return false
+
+
+# Trees in loose shelter belts leave the line from the hill to the keep open.
+func _orchard() -> void:
+	for at in [Vector2(171,192),Vector2(173,183),Vector2(166,187),Vector2(177,165),Vector2(175,151),Vector2(173,158),Vector2(235,152),Vector2(236,166),Vector2(244,185),Vector2(237,194),Vector2(134,294),Vector2(144,290),Vector2(167,295),Vector2(178,288),
+			Vector2(143,275),Vector2(151,278),Vector2(185,273),Vector2(194,265),
+			Vector2(209,266),Vector2(160,252),Vector2(155,244),Vector2(172,253),
+			Vector2(222,241),Vector2(234,254),Vector2(237,228),Vector2(178,215),
+			Vector2(179,219),Vector2(225,218),Vector2(198,227),Vector2(212,230)]:
+		if _occupied(at) or world._path_distance(at.x,at.y) < 1.7: continue
+		var h := rng.randf_range(4.6, 8.3)
+		var pose := Transform3D(Basis.IDENTITY,Vector3(at.x,world._height(at.x,at.y),at.y))
+		world._block(at, Vector2(0.38,0.38))
+		_piece("drum",pose,Vector3.UP*h*0.24,Vector3(0.57,h*0.32,0.57),Color("62432d"))
+		var hue := rng.randf_range(0.205,0.278)
+		for j in 17:
+			var angle := j * 2.4
+			var spread := sqrt(j/17.0)
+			var pos := Vector3(cos(angle)*spread*0.34,0.96-spread*0.44,sin(angle)*spread*0.34)
+			var leaf := Color.from_hsv(hue+rng.randf_range(-0.02,0.02),0.72,0.76-spread*0.36)
+			_piece("round",pose,pos*h,Vector3(0.47,0.21,0.42)*h,leaf,Vector3(0,angle,0.22))
+		for j in 8:
+			var pos := Vector3(cos(j*2.4),0,sin(j*2.4))*rng.randf_range(0.3,1.35)
+			_piece("round",pose,pos,Vector3(1.3,0.8,1.2),Color("658931"))
+
+# A tall copper lantern and two unequal wings above the existing curtain wall.
+func _palace() -> void:
+	var pose := Transform3D(Basis.IDENTITY,Vector3(205,44,121))
+	var ivory := Color("f6e3be")
+	var roof := Color("bd4925")
+	var ink := Color("343951")
+	var brass := Color("f4b744")
+	for side in [-1,1]:
+		var x: float = 6.8*side
+		var y := 12.0 if side < 0 else 15.0
+		var pos := Vector3(x,0,-3)
+		_piece("box",pose,pos+Vector3.UP*(y+5)*0.5,Vector3(4.5,y-5,9),ivory)
+		for sign_x in [-1,1]:
+			_piece("box",pose,pos+Vector3(sign_x*1.3,y+1.55,0),Vector3(4.35,0.32,10),roof,Vector3(0,0,-sign_x*0.92))
+		for floor_y in [y-3.4,y-0.45]:
+			_piece("box",pose,pos+Vector3.UP*floor_y,Vector3(4.85,0.32,9.4),Color("d9b188"))
+		for i in 3:
+			_piece("box",pose,pos+Vector3((i-1)*1.2,y-1.9,4.5),Vector3(0.58,1.83,0.16),ink)
+		for j in 6:
+			_piece("box",pose,pos+Vector3(2.25*side,y-1.9,j*1.45-3.6),Vector3(0.16,1.83,0.59),ink)
+	for i in 8:
+		var angle := (i+0.5)*TAU/8
+		var pos := Vector3(cos(angle),0,sin(angle))*11
+		for y in [4.65,7.88]:
+			_piece("drum",pose,pos+Vector3.UP*y,Vector3(3.56,0.13,3.56),Color("d4b590"))
+		_piece("drum",pose,pos+Vector3.UP*12.9,Vector3(0.12,0.74,0.12),brass)
+		_piece("box",pose,pos+Vector3(0.73,13.28,0),Vector3(1.42,0.57,0.07),Color("a22732"))
