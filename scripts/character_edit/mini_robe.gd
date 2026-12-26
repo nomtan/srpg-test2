@@ -1,5 +1,5 @@
 extends RefCounted
-## Robes 0006, 0007 and 0009 and armours 0004, 0008 and 0010 for mini_model.gd. Each source is a whole bald character in one connected mesh, made on the
+## Robes 0006, 0007 and 0009 and armours 0004, 0008, 0010 and 0011 for mini_model.gd. Each source is a whole bald character in one connected mesh, made on the
 ## proportions of the base body: cut(…) takes the head off and marks how the rest moves, for the shader:
 ## UV2 = weight of the arm, weight of the cape; COLOR = zero in red, green or blue for the front, back or side of a skirt,
 ## and in alpha for the lining of a cape.
@@ -10,6 +10,7 @@ extends RefCounted
 ## "cloths": the front and the back of the skirt stay clear of the legs up to this height.
 ## Robe 0009 has free arms, but its skirt is closed around the legs: "boots" is the axis of the left one, seen below it.
 ## "train": the cape is a piece of its own up to the armpits, and reaches further to the side than this.
+## "loose": the knee plates are pieces of their own. Below the thighs, all that lies behind this depth is legs.
 ## "hands": how much further forward than those of the base body the source holds its hands.
 ## "sleeve": from which distance to the side and how far back the cape starts behind the sleeves, up to the armpits.
 const FITS := {
@@ -19,6 +20,7 @@ const FITS := {
 	"armor/0008": {"back": .004, "limbs": .525, "thighs": .30, "cloths": .365},
 	"armor/0009": {"back": .007, "limbs": .495, "boots": Vector2(.093,.004), "hands": .037},
 	"armor/0010": {"back": .028, "limbs": .505, "thighs": .295, "train": .22, "hands": .028},
+	"armor/0011": {"back": .004, "limbs": .515, "thighs": .285, "loose": .09},
 }
 const ARMPIT := .53
 const WAIST := .45
@@ -51,7 +53,7 @@ static func cut(folder: String, mesh: Mesh, texture: Texture2D) -> ArrayMesh:
 					points[i].z -= fit.hands*smoothstep(.13,.28,absf(points[i].x))
 			arrays[Mesh.ARRAY_VERTEX] = points
 		_mark_parts(arrays, cape, arms,
-			_legs(points, indices, weld, fit.thighs, fit.get("cloths", 0.)) if fit.has("thighs") else _boots(points, fit.boots))
+			_legs(points, indices, weld, fit.thighs, fit.get("cloths", 0.), fit.get("loose", -1.)) if fit.has("thighs") else _boots(points, fit.boots))
 	else:
 		arms.resize(points.size())
 		for i in points.size(): arms[i] = int(_on_arm(points[i]))
@@ -178,8 +180,9 @@ static func _cape(points: PackedVector3Array, indices: PackedInt32Array, weld: P
 # How far each vertex belongs to the legs rather than to the cloths around them. Known below the height;
 # above it, where the two are joined, it spreads from there over the edges of the mesh.
 static func _legs(points: PackedVector3Array, indices: PackedInt32Array, weld: PackedInt32Array, height: float,
-		cloths := 0.) -> PackedFloat32Array:
-	var marks := _connected(points, indices, weld, height, func(p: Vector3) -> bool: return p.y < .02)
+		cloths := 0., loose := -1.) -> PackedFloat32Array:
+	var marks := _connected(points, indices, weld, height,
+		func(p: Vector3) -> bool: return p.y < .02 or (p.y < .25 and p.z < loose))
 	var legs := PackedFloat32Array()
 	legs.resize(points.size())
 	for v in points.size(): legs[v] = float(marks[v]) if points[v].y <= height else .5
