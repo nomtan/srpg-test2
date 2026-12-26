@@ -38,6 +38,8 @@ func run() -> void:
 			if id != "": await shot("stance_" + id)
 		pick(1)
 	var chosen: String = Stances.of("katana")[0]
+	world._on_weapon_selected("katana")
+	await wait(0.45)
 	check(player.attack(), "Attacks out of a stance")
 	var deadline := Time.get_ticks_msec() + 5000
 	while player.attacking and Time.get_ticks_msec() < deadline: await process_frame

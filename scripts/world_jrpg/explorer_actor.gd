@@ -294,13 +294,13 @@ func set_sheathed(enabled: bool) -> void:
 
 ## True when the current weapon can be sheathed.
 func can_sheathe() -> bool:
-	# The mini body wears every weapon.
-	return current_weapon() != "none" if mini else current_weapon() in SwordCombat.SHEATHABLE
+	# The mini body wears every weapon but its bare fists.
+	return current_weapon() not in mini.NOT_WORN if mini else current_weapon() in SwordCombat.SHEATHABLE
 
 ## Whether the current model can carry the loadout: an edited character only what the edit screens
 ## offer, the others not the edit's sword without a shield.
 func can_equip(loadout: String) -> bool:
-	return SavedCharacter.has_loadout(loadout) if model is SavedCharacter else loadout != "sword_only"
+	return SavedCharacter.has_loadout(loadout, mini != null) if model is SavedCharacter else loadout not in ["sword_only", "spear", "fists"]
 
 ## An edited character's attacks as its edit screen lists them, [label, field] for play_attack (the guard is held
 ## with set_guard instead); empty for other models and while the weapon is not in hand.

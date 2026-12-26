@@ -110,7 +110,7 @@ static func asset_choices() -> Dictionary:
 	var cuts := []
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
-	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.WARDROBE.weapon.keys(),
+	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values()}
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
@@ -407,9 +407,9 @@ func _change(key: String, value: Variant) -> void:
 			brow = value
 		"weapon":
 			weapon = int(value)
-			var id: String = Reference.WARDROBE.weapon.keys()[weapon]
+			var id: String = Reference.MINI_WEAPONS.keys()[weapon]
 			combat.materials = materials
-			combat.equip("stowed_" + id if sheathed and id != "" else id)
+			combat.equip("stowed_" + id if sheathed and id not in combat.NOT_WORN else id)
 			return
 		"stance":
 			combat.stance = Stances.ids()[int(value)]

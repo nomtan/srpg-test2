@@ -9,7 +9,7 @@ const Actor := preload("res://scripts/character_edit/saved_character.gd")
 const Motion := preload("res://scripts/character_edit/character_motion.gd")
 const STEP := 1. / 60.
 # Stances with the weapon held out at the foe, by id or loadout.
-const POINTED := ["sword_only", "sword_shield", "dual_daggers", "staff", "bow", "katana_chudan"]
+const POINTED := ["sword_only", "sword_shield", "dual_daggers", "staff", "bow", "katana_chudan", "spear", "spear_low"]
 
 var failed := false
 var editor: Node3D
@@ -27,7 +27,7 @@ func _check(ok: bool, message: String) -> void:
 
 
 func _pick(weapon: String, id: String, facing: String) -> void:
-	editor._change("weapon", editor.Reference.WARDROBE.weapon.keys().find(weapon))
+	editor._change("weapon", editor.Reference.MINI_WEAPONS.keys().find(weapon))
 	editor._change("stance", editor.Stances.ids().find(id))
 	editor.fields.facing.select(editor.Stances.FACINGS.keys().find(facing))
 	editor.fields.facing.item_selected.emit(editor.fields.facing.selected)

@@ -61,7 +61,7 @@ var character_text: Label
 ## Weapon panel choices: SwordCombat loadout and label.
 const WEAPONS := [["none", "武器なし"], ["sword_shield", "片手剣+盾"], ["greatsword", "両手剣"], ["dual_daggers", "短剣"],
 	["staff", "杖"], ["bow", "弓"], ["katana", "刀"], ["greataxe", "両手斧"],
-	["sword_only", "片手剣"]]
+	["sword_only", "片手剣"], ["spear", "槍"], ["fists", "格闘"]]
 var weapon_buttons: Dictionary = {}
 ## Draw / sheathe buttons (true is sheathed), shown only for a weapon that can be sheathed.
 var sheathe_row: HBoxContainer

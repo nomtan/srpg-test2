@@ -48,7 +48,7 @@ func _ready() -> void:
 			data = data.duplicate(true)
 			data.sheathed = get_meta("sheathed", data.sheathed)
 			if has_meta("loadout"):
-				var choice: int = Store.Appearance.WARDROBE.weapon.keys().find(get_meta("loadout"))
+				var choice: int = Store.Appearance.MINI_WEAPONS.keys().find(get_meta("loadout"))
 				data.settings.weapon = maxi(0, choice)
 		model.build(data)
 		animation_player = model.combat.player
@@ -106,6 +106,6 @@ func play_animation(clip: String) -> bool:
 func mini() -> Node3D:
 	return model.combat if model is Mini else null
 
-## Whether the edit screens offer the loadout.
-static func has_loadout(loadout: String) -> bool:
-	return loadout == "none" or loadout in Store.Appearance.WARDROBE.weapon
+## Whether the edit screen of the body offers the loadout.
+static func has_loadout(loadout: String, on_mini: bool) -> bool:
+	return loadout == "none" or loadout in (Store.Appearance.MINI_WEAPONS if on_mini else Store.Appearance.WARDROBE.weapon)
