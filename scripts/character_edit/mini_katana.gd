@@ -104,6 +104,8 @@ const FLICK := [
 		"grip": Vector3(-.14,-.48,.86), "blade": Vector3(.5,-.3,-1), "elbow": Vector3(-1,-.2,.6), "one_hand": true, "saya": true, "pull": 1.},
 ]
 const FLICK_TIME := .62
+# The swallow's return ends high: straight home past the front of the body, without the flick. It gets there at this time.
+const HOME_FRONT := .20
 const SETTLE := .14
 # Drawn into a half crouch behind the blade, slanted across the body from the right hip to the left of the face.
 const GUARD_KEYS := [
@@ -117,7 +119,7 @@ const GUARD_KEYS := [
 ## The clips: times worked out here, so that the parts can be tuned on their own.
 static func clips() -> Dictionary:
 	return {Gear.KT_IAI: _iai(false), IAI_DRAWN: _iai(true), Gear.KT_KESA: _two_handed(KESA + [KESA_HOLD]),
-		TSUBAME: _two_handed(KESA + RETURN), Gear.KT_GUARD: GUARD_KEYS,
+		TSUBAME: _two_handed(KESA + RETURN, false), Gear.KT_GUARD: GUARD_KEYS,
 		ROAR: _cast(Sword.CAST_ROAR), RAISE_UP: _cast(Sword.CAST_RAISE)}
 
 
@@ -166,10 +168,10 @@ static func _cast(clip: String) -> Array:
 	return keys
 
 
-static func _two_handed(cut: Array) -> Array:
+static func _two_handed(cut: Array, flick := true) -> Array:
 	var keys := RAISE + cut
 	var from := _end(keys)
-	_append(keys, FLICK, {})
+	_append(keys, FLICK if flick else [FLICK[0].merged({"t": HOME_FRONT}, true), FLICK[3], FLICK[4]], {})
 	keys.append(CROUCH.merged({"t": from + FLICK_TIME, "ease": .5, "hilt": true, "saya": true}))
 	keys.append({"t": _end(keys) + SETTLE, "kamae": true, "ease": .6})
 	return keys

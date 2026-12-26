@@ -45,9 +45,30 @@ const ARM_OUT := 26.0
 const SHEATH_CLEARANCE := .18
 # The worn sword: its grip point from the pelvis (x from the middle of the hips in body widths, y in leg lengths, z as is),
 # close against the hip with the guard at belt height by the front of the body, the most its tip points down (sine) and the blade's length from there.
-const HIP_SWORD_GRIP := Vector3(.16, .56, .23)
+const HIP_SWORD_GRIP := Vector3(.128, .56, .23)
 const HIP_SWORD_DROP := .515
 const HIP_SWORD_LENGTH := .81
+# The worn daggers, one on each hip (left; the right mirrors), measured as the worn sword.
+const HIP_DAGGER_GRIP := Vector3(.124, .42, .15)
+const HIP_DAGGER_DROP := .70
+const HIP_DAGGER_LENGTH := .53
+# The hilts sit close at the waist, out of the way of the swinging hand, the blades turned out past the thigh (degrees).
+const HIP_SWORD_FLARE := 3.
+const HIP_DAGGER_FLARE := 9.
+# The left hand rests on the sheathed katana's handle, its guard too wide to swing past: the palm from the grip point,
+# and where the elbow, the fingers and the palm look.
+const REST_ON_HILT := {"palm": Vector3(.006, .03, .012), "elbow": Vector3(.7, 0, -1), "fingers": Vector3(-.35, -.45, 1), "faces": Vector3(-.35, -1, -.2)}
+# How much higher than the bow and the staff the greatsword hangs on the back, its guard behind the shoulder.
+const BACK_SWORD_RISE := .12
+# Weapons put away on the back leave the arms free: the body stands and walks as it does without a weapon (mini.gdshader).
+const BACK_WORN := ["stowed_greatsword", "stowed_bow", "stowed_staff"]
+# Weapons put away on the hips, and the sides they hang on.
+const HIP_WORN := {"stowed_sword_only": ["L"], "stowed_sword_shield": ["L"], "stowed_katana": ["L"], "stowed_dual_daggers": ["R", "L"]}
+# How far the upper arm and the forearm hang out from the side (degrees): an empty arm as mini.gdshader's, and one
+# passing outside a weapon on the hip, with this much of the swing.
+const ARM_FREE := Vector2(10., 10.)
+const ARM_PAST_WEAPON := Vector2(19., 14.)
+const SWING_PAST_WEAPON := .75
 # Over a cloak the shield on the back hangs this much further out, its foot swung away from the cloth (degrees).
 const CLOAK_SHIELD_OUT := .03
 const CLOAK_SHIELD_TILT := 4.
@@ -325,13 +346,18 @@ func equip(id: String) -> void:
 		(library[parts[0]] as AnimationLibrary).add_animation(parts[1], animation)
 	for library_name: String in library:
 		player.add_animation_library(library_name, library[library_name])
-	_uniform("rigged", id != "")
+	_uniform("rigged", id != "" and not on_back())
 	# The staff leaves the casting hand free. The bow's drawing hand closes on the string.
 	_uniform("grip_right", _right_fist())
 	_uniform("grip_left", _left_fist())
 	_uniform("sword_wrist", Vector4(0, 0, 0, 1))
 	_uniform("left_wrist", Vector4(0, 0, 0, 1))
-	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_dual_daggers", "stowed_bow", "stowed_staff"])
+	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_bow", "stowed_staff"])
+
+
+## The weapon is put away on the back: the unarmed idle and walk.
+func on_back() -> bool:
+	return kind in BACK_WORN
 
 
 ## The bow's stances and skill poses leave the drawing hand open.
@@ -909,6 +935,28 @@ func _free_arm(pose: Dictionary, side: String, style: Dictionary, swing: float, 
 	_rest_grip(pose, side)
 
 
+## An arm with the weapon put away, as mini.gdshader's unarmed one: at rest, or swung forward (+1) or back (-1) at a walk
+## (speed 0) or run (1). Beside a weapon on the hip it hangs just far enough out to pass it, or rests on the katana.
+func _stowed_arm(pose: Dictionary, side: String, chest: Basis, swing := 0., speed := -1.) -> void:
+	if kind == "stowed_katana" and side == "L":
+		_katana_frames()
+		_hold(pose, side, (pose.hips as Transform3D) * (sheath_rest.origin + REST_ON_HILT.palm), Vector3.FORWARD, REST_ON_HILT.elbow)
+		_lay_hand(pose, side, REST_ON_HILT.fingers, REST_ON_HILT.faces)
+		return
+	var beside: bool = side in HIP_WORN[kind]
+	var out := ARM_PAST_WEAPON if beside else ARM_FREE
+	if beside: swing *= SWING_PAST_WEAPON
+	var upper := -.075 - .025 * _s(side)
+	var elbow := .23
+	if speed >= 0.:
+		upper = swing * (.34 + .39 * speed) - .14 - .35 * speed
+		elbow = .28 + .91 * speed + .12 * swing
+	var spread := Vector2(deg_to_rad(out.x), deg_to_rad(out.y))
+	pose["upper_" + side] = (chest * Basis(Vector3.RIGHT, -upper) * Vector3(_s(side) * sin(spread.x), -cos(spread.x), 0)).normalized()
+	pose["fore_" + side] = (chest * Basis(Vector3.RIGHT, -upper - elbow) * Vector3(_s(side) * sin(spread.y), -cos(spread.y), 0)).normalized()
+	_rest_grip(pose, side)
+
+
 ## SwordCombat._bow_arms: the left palm on the grip, the right drawing, bracing the upper limb, or hanging.
 func _bow_arms(pose: Dictionary, key: Dictionary) -> void:
 	var shoulders := _shoulders(pose)
@@ -1292,7 +1340,10 @@ func _idle_pose() -> Dictionary:
 			_breathe(pose)
 			_katana(pose, 1., 1., "", 0.)
 			return pose
-	return _body({})
+	var pose := _body({})
+	if HIP_WORN.has(kind):
+		for side: String in ["R", "L"]: _stowed_arm(pose, side, (pose.chest as Transform3D).basis)
+	return pose
 
 
 ## A stance of mini_weapon_stances.gd, breathing. The arms are solved after the breath, so that a planted weapon stays put.
@@ -1421,7 +1472,9 @@ func _walk_pose() -> Dictionary:
 	# Each arm swings forward with the opposite leg (mini.gdshader's stride).
 	var swing := {"R": sin(phase), "L": -sin(phase)}
 	for side: String in ["R", "L"]:
-		if spec.is_empty():
+		if HIP_WORN.has(kind):
+			_stowed_arm(pose, side, chest, swing[side], speed)
+		elif spec.is_empty():
 			_free_arm(pose, side, arms, swing[side], chest)
 		else:
 			var frame := chest
@@ -1661,21 +1714,20 @@ func _apply(pose: Dictionary) -> void:
 		# Always in the hand, also where an arm falls short of the clips' frames (_staff_arms).
 		var held: Basis = pose.grip_R
 		staff.transform = Transform3D(held, hands.R.position + held.y * pose.get("slide_R", 0.))
-	if kind in ["stowed_greatsword", "stowed_bow", "stowed_staff"]:
+	if on_back():
 		var tip := Gear.GS_BACK_TIP.normalized()
 		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16)
 		if cloaked: back.z -= CLOAK_SHIELD_OUT
 		if kind == "stowed_greatsword":
 			back -= tip * .29
+			back.y += BACK_SWORD_RISE
 		else:
 			tip = -tip
 		hands.R.transform = pose.chest * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), back)
 	elif kind == "stowed_dual_daggers":
 		for side: String in ["R", "L"]:
-			var at: Vector3 = Gear.DG_BACK_GRIP[side] * _leg_length()
-			at.z = -(.14 + (CLOAK_SHIELD_OUT if cloaked else 0.)) - at.z
-			var tip: Vector3 = Gear.DG_BACK_TIP[side].normalized()
-			hands[side].transform = pose.hips * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), _pelvis() + at)
+			var at := _pelvis() + Vector3(_s(side) * HIP_DAGGER_GRIP.x, HIP_DAGGER_GRIP.y * _leg_length(), HIP_DAGGER_GRIP.z)
+			hands[side].transform = pose.hips * _on_hip(at, HIP_DAGGER_DROP, HIP_DAGGER_LENGTH, HIP_DAGGER_FLARE, _s(side))
 	elif kind == "stowed_katana":
 		_katana_frames()
 		hands.R.transform = pose.hips * sheath_rest
@@ -1683,10 +1735,7 @@ func _apply(pose: Dictionary) -> void:
 		var at := _pelvis() + HIP_SWORD_GRIP * _leg_length()
 		at.x = HIP_SWORD_GRIP.x
 		at.z = HIP_SWORD_GRIP.z
-		# Shorter legs level the sword, keeping its tip off the ground.
-		var drop := minf(HIP_SWORD_DROP, at.y / HIP_SWORD_LENGTH)
-		var tip := Vector3(0, -drop, -sqrt(1. - drop * drop))
-		hands.R.transform = pose.hips * Transform3D(Basis(tip.cross(Vector3.RIGHT), tip, Vector3.RIGHT), at)
+		hands.R.transform = pose.hips * _on_hip(at, HIP_SWORD_DROP, HIP_SWORD_LENGTH, HIP_SWORD_FLARE, 1.)
 		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, -.14)
 		back.x = 0.
 		var lean := Basis.IDENTITY
@@ -1699,6 +1748,15 @@ func _apply(pose: Dictionary) -> void:
 			material.set_shader_parameter(key, values[key])
 	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + neck_offset + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
 	rig.reset_bone_poses()
+
+
+## A blade worn flat against a hip (outward: +1 left, -1 right), its grip at a point, its tip back and down by drop (sine), turned out by flare.
+## Shorter legs level it, keeping its tip off the ground.
+func _on_hip(at: Vector3, drop: float, length: float, flare: float, outward: float) -> Transform3D:
+	drop = minf(drop, at.y / length)
+	var tip := Vector3(0, -drop, -sqrt(1. - drop * drop))
+	var out := Vector3(outward, 0, 0)
+	return Transform3D(Basis(Vector3.UP, -outward * deg_to_rad(flare)) * Basis(tip.cross(out), tip, out), at)
 
 
 ## The wrist's turn that closes the fingers around the handle, whichever way round is nearer: a reversed grip is as good,

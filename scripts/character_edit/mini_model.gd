@@ -522,7 +522,7 @@ func set_expression(id: String) -> bool:
 func _process(delta: float) -> void:
 	# The armed rig blends its own poses. Ease the unarmed stride into the idle.
 	var next_pace := float(pace)
-	if combat.kind == "" and gesture == "":
+	if (combat.kind == "" or combat.on_back()) and gesture == "":
 		next_pace = move_toward(visual_pace, next_pace, delta * 9.0)
 	if visual_pace != next_pace:
 		visual_pace = next_pace

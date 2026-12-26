@@ -71,6 +71,9 @@ var attack_grid: GridContainer
 ## Idle stances of a mini character's weapon in hand (ExplorerActor.stance_list), each item's metadata its id.
 var stance_row: HBoxContainer
 var stance_menu: OptionButton
+## The way the body is turned in its stance (id -> button), shown with stance_row.
+var facing_row: HBoxContainer
+var facing_buttons: Dictionary = {}
 ## What the staff or bow in hand can cast, along the bottom of the screen; spell_index is the chosen one of spell_list.
 var spell_panel: PanelContainer
 var spell_label: Label
@@ -866,6 +869,23 @@ func _setup_weapon_panel() -> void:
 	stance_menu.allow_reselect = true
 	stance_menu.item_selected.connect(_on_stance_selected)
 	stance_row.add_child(stance_menu)
+	facing_row = HBoxContainer.new()
+	facing_row.hide()
+	box.add_child(facing_row)
+	var facing_group := ButtonGroup.new()
+	var facings: Dictionary = preload("res://scripts/character_edit/mini_weapon_stances.gd").FACINGS
+	for id: String in facings:
+		var button := Button.new()
+		button.text = facings[id].label
+		button.toggle_mode = true
+		button.button_group = facing_group
+		button.custom_minimum_size.y = 34
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 13)
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(_on_facing_selected.bind(id))
+		facing_row.add_child(button)
+		facing_buttons[id] = button
 	attack_grid = GridContainer.new()
 	attack_grid.columns = 2
 	attack_grid.hide()
@@ -1132,6 +1152,10 @@ func _on_stance_selected(index: int) -> void:
 	if mode == "explore" and player: player.set_stance(stance_menu.get_item_metadata(index))
 	_sync_weapon_buttons()
 
+func _on_facing_selected(id: String) -> void:
+	if mode == "explore" and player and player.has_method("set_facing"): player.set_facing(id)
+	_sync_weapon_buttons()
+
 func _on_attack_selected(field: String) -> void:
 	if mode == "explore" and player: player.play_attack(field)
 
@@ -1169,6 +1193,10 @@ func _sync_weapon_buttons() -> void:
 			if entry[1] == player.current_stance(): stance_menu.select(stance_menu.item_count - 1)
 		stance_row.visible = stance_menu.item_count > 0
 		stance_menu.tooltip_text = stance_menu.text
+	if facing_row and player.has_method("can_face"):
+		facing_row.visible = player.can_face()
+		for id: String in facing_buttons:
+			facing_buttons[id].set_pressed_no_signal(id == player.current_facing())
 	_sync_expression_panel()
 	_sync_spell_panel()
 	if sheathe_row and player.has_method("can_sheathe"):

@@ -25,7 +25,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 `samples/JRPGWorldSample2.tscn` は、保存したキャラクターだけを操作キャラにします（`include_saved_characters`）。保存データがひとつもなければ通常頭身の素体で始まります。敵はゴブリン 1 体です。
 
 - B / V / 左スティック押込：保存したキャラクターを切り替える。個人用と制作用に同じ内容で保存したキャラは 1 人にまとめる
-- 装備パネル：武器の変更、納刀、エディット画面と同じ攻撃ボタン。J・K・L と G（防御）も使える
+- 装備パネル：武器の変更、納刀、ミニキャラの構えと体の向き（左半身・正面・右半身。全武器共通で、キャラを切り替えると保存時の向きに戻る。保存データは変わらない）、エディット画面と同じ攻撃ボタン。J・K・L と G（防御）も使える
 - 武器なしと納刀中は攻撃できない
 - 保存データはマップの開始時に読むため、エディット後はマップを起動し直す
 
@@ -44,6 +44,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | ミニキャラの立ちポーズ（エディット画面の「しぐさ」のみ） | `scripts/character_edit/mini_stand_poses.gd` |
 | ミニキャラの武器ごとの待機の構え（「武器・攻撃プレビュー」の「待機の構え」。キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd`（両手剣・片手剣・短剣・杖の「標準」は `STANDARD`） |
 | ミニキャラの構えの向き（「武器・攻撃プレビュー」の「体の向き」：左半身・正面・右半身。どの構えとも組み合わせられ、キャラと一緒に保存） | `scripts/character_edit/mini_weapon_stances.gd` の `FACINGS`（角度は `TURN`）。「左半身」の体勢（下半身は「右半身」の左右反転で右足が前、上半身は武器を正面に向ける）は `LEFT`・`LEFT_BOW`、目線を正面に戻す量は `mini_combat.gd` の `FACING_GAZE`。歩行・攻撃・納刀中は正面を向く |
+| ミニキャラの納刀（武器の位置と、納刀中の待機・歩行の腕） | `scripts/character_edit/mini_combat.gd`。腰の武器は片手剣 `HIP_SWORD_*`、短剣 `HIP_DAGGER_*`（左右の腰に1本ずつ）、武器をよける腕の開きは `ARM_PAST_WEAPON`、刀の柄に添える左手は `REST_ON_HILT`。背中の両手剣の高さは `BACK_SWORD_RISE`。背負う武器（`BACK_WORN`：両手剣・杖・弓）は武器なしと同じ待機・歩行 |
 | ミニキャラの表情 | `scripts/character_edit/mini_expressions.gd`、口の絵は `mini_expression_mouths.svg`、描画は `mini.gdshader` の `ex_*` |
 | ミニキャラの目の形（9番目の「ツリ目三白眼」以降の8種類） | 輪郭は `tools/bake_mini_drawn_eyes.py`（実行すると `mini_drawn_eyes.png` を書き出す）、瞳の位置・大きさは `mini.gdshader` の `DRAWN_IRIS`、瞳の絵は不気味目と共通の `eerie_iris` |
 | ミニキャラのしわと目の傷（「顔」の「しわ」「目の傷」。右目・左目はキャラから見た向き。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `face_wrinkles`・`eye_scar` |

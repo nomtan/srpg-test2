@@ -49,6 +49,8 @@ var casting := ""
 var weapon := ""
 # Weapon worn sheathed (SwordCombat.SHEATHABLE loadouts only: on the back or at the hip); the actor then moves as if bare-handed.
 var sheathed := false
+# The way the armed stances of a mini edit character face, picked in place of its recipe's ("" keeps that).
+var stance_facing := ""
 # Body part worn instead of the character's own (a CharacterDefinition body_id); "" keeps it.
 var body := ""
 # Face part worn instead of the character's own (a CharacterDefinition face_id); "" keeps it.
@@ -89,6 +91,7 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	if switching:
 		weapon = ""
 		stances = {}
+		stance_facing = ""
 		sheathed = false
 		body = ""
 		face = ""
@@ -171,6 +174,7 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 	if phase >= 0.0 and animation_player and animation_player.current_animation in [walk_clip, run_clip]:
 		animation_player.seek(phase * animation_player.current_animation_length, true)
 	if mini and stances.has(current_weapon()): mini.stance = stances[current_weapon()]
+	if mini and not stance_facing.is_empty(): mini.facing = stance_facing
 	if horse:
 		if can_ride(): _take_saddle()
 		else:
@@ -260,6 +264,19 @@ func set_stance(id: String) -> void:
 	if not stance_list().any(func(entry: Array) -> bool: return entry[1] == id): return
 	stances[current_weapon()] = id
 	mini.stance = id
+
+## Whether a stance is there to be turned aside: with a mini edit character's weapon in hand.
+func can_face() -> bool:
+	return mini != null and sword_combat != null and not sword_combat.stowed
+
+func current_facing() -> String:
+	return mini.facing if mini else "front"
+
+## Turns the stances of every weapon an id of mini_weapon_stances.gd's FACINGS; it stays until the character changes.
+func set_facing(id: String) -> void:
+	if not can_face() or not mini.Stances.FACINGS.has(id): return
+	stance_facing = id
+	mini.facing = id
 
 ## The expressions the model can make as id -> label, its own face ("") first; empty for any but a mini edit character.
 func expression_list() -> Dictionary:
