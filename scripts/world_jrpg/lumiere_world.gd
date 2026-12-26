@@ -42,5 +42,29 @@ func _ready() -> void:
 		if arg.begins_with("--view=") or arg.begins_with("--spawn="): return
 	# Leave sky above the keep and lead the eye up the diagonal road.
 	pitch = 0.20
+	camera.fov = 58
 	yaw = -0.39
 	_update_camera()
+
+# Keep the existing lake and ramp masks. Ease the road into a shallow valley
+# with raised pastures on both sides and level building pads.
+func _base(p: Vector2) -> float:
+	var old := super._base(p)
+	if p.y < 201 or p.y > 344 or p.x < 110 or p.x > 265: return old
+	var h := _pasture(p, old)
+	for lot in SouthWard.LOTS:
+		var delta := (p - Vector2(lot[0], lot[1])).abs()
+		var edge := maxf(delta.x, delta.y) - float(lot[4]) * 0.5
+		if edge >= 4.0: continue
+		var at := Vector2(lot[0], lot[1])
+		var pad := _pasture(at, super._base(at))
+		h = lerpf(pad, h, smoothstep(0.1, 4.0, edge))
+	return h
+
+func _pasture(p: Vector2, old: float) -> float:
+	var blend := smoothstep(208, 233, p.y) * (1.0 - smoothstep(313, 343, p.y))
+	blend *= smoothstep(110, 138, p.x) * (1.0 - smoothstep(232, 265, p.x))
+	var rise := 12.0 * smoothstep(250, 312, p.y)
+	var hill := 5.8 * exp(-pow((p.x - 146) / 20, 2) - pow((p.y - 242) / 22, 2))
+	hill += 5.0 * exp(-pow((p.x - 214) / 23, 2) - pow((p.y - 283) / 18, 2))
+	return lerpf(old, 13.5 + rise + hill + 0.85 * sin(p.x * 0.12 + p.y * 0.09), blend)
