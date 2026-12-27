@@ -6,6 +6,7 @@ extends "res://scripts/character_edit/check_mini_stances.gd"
 func _run() -> void:
 	editor = load("res://samples/JRPGCharacterEdit2.tscn").instantiate()
 	root.add_child(editor)
+	if "kingdom" in OS.get_cmdline_user_args(): editor._change("weapon_look", 1.)
 	editor.set_process(false)
 	rig = editor.combat
 	for limits: Vector3 in [Vector3(.8, 1.5, 1), Vector3(1.5, .8, 2.5), Vector3(1.5, 1.5, .8), Vector3(.8, .8, .8), Vector3.ONE]:

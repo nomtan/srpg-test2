@@ -39,9 +39,12 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | --- | --- |
 | 攻撃の一覧と名前 | `scripts/character_edit/character_motion.gd`（`ATTACKS`、ミニ専用は `MINI_ATTACKS`） |
 | 通常頭身の戦闘モーション・エフェクト・命中時刻 | `scripts/world_jrpg/sword_combat.gd` |
-| ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、両手剣の攻撃・防御とエフェクトは `mini_greatsword.gd`、片手剣（盾あり・なし）の攻撃・防御とエフェクトは `mini_sword.gd`、短剣（二刀）の四段突き・回転斬り・防御とエフェクトは `mini_daggers.gd`、刀の「標準」・攻撃・防御とエフェクトは `mini_katana.gd`、槍は `mini_spear.gd`（モデルは `mini_spear_prop.gd`、ジャンプの光と衝撃波は `mini_spear_fx.gd`）、格闘は `mini_fists.gd`。槍と格闘はミニキャラ専用（`appearance.gd` の `MINI_WEAPONS`） |
+| ミニキャラの戦闘モーション | `scripts/character_edit/mini_combat.gd`、両手剣の攻撃・防御とエフェクトは `mini_greatsword.gd`、片手剣（盾あり・なし）の攻撃・防御とエフェクトは `mini_sword.gd`、短剣（二刀）の四段突き・回転斬り・防御とエフェクトは `mini_daggers.gd`、刀の「標準」・攻撃・防御とエフェクトは `mini_katana.gd`、槍は `mini_spear.gd`（モデルは `mini_spear_prop.gd`、ジャンプの光と衝撃波は `mini_spear_fx.gd`）、格闘は `mini_fists.gd`。槍・格闘・斧はミニキャラ専用（`appearance.gd` の `MINI_WEAPONS`） |
 | 槍の３段突き・６段突きの速さと狙い、ジャンプ | `mini_spear.gd` の `TRIPLE_HITS`・`SEXTUPLE_HITS`（突きごとの時刻と高さ）、`JUMP_KEYS`。姿が消える時間は `GONE`、着地は `LANDS`、前に出る距離は `AHEAD` |
 | 格闘の２段パンチ・コンボ・６連撃の速さ | `mini_fists.gd` の `PUNCH_HITS`・`COMBO_HITS`・`RUSH_HITS`（打撃ごとの時刻） |
+| ミニキャラの武器の見た目（「武器・攻撃プレビュー」の「武器の見た目」：標準・王国。武器種とは別に選べ、キャラと一緒に保存。刀は標準だけ、斧は王国だけなので欄を隠す） | 一覧と対応する武器は `scripts/character_edit/mini_arsenal.gd`。モデルは `tools/asset_gen/character_pipeline/split_weapon_sheet.py` が `assets/characters/tripo/weapon/kingdom/model-1〜3.glb`（1つに3種類。変更しない）から1つずつ切り出し、同じフォルダーに書き出す（大きさと握る位置は `WEAPONS`。変えたら `mini_arsenal.gd` の `TIPS`・`STAFF_FOOT`・`SHIELD_FOOT` も合わせる。弓の弦は動く弦と重なるので除く）。確認：`godot --headless --path . --script res://test/mini_weapon_look_test.gd`。構えや攻撃のチェック `check_mini_stances.gd`・`sword`・`daggers`・`staff`・`facings` は、末尾に `-- kingdom` を付けると王国の見た目で調べる |
+| 格闘の小手（「武器の見た目」が王国のとき。しぐさ・騎乗中は外す） | 腕への合わせ方は `split_weapon_sheet.py` の `CUFF`・`WRIST_AT`・`HAND`・`MIDDLE`、腕と一緒に動かす処理と、中に入る手と袖口を隠す範囲は `mini.gdshader` の `gauntlets`・`in_gauntlet` |
+| ミニキャラの斧（ID は `greataxe`。構え・攻撃・防御は両手剣と共通） | `scripts/character_edit/mini_axe.gd`（斧だけの違い：刃の向き、エフェクトの半径、刃を上にして柄の先で地面に立てる構えと「スキル発動３」）。斧独自の攻撃を足すときは、このファイルの `clips()`・`impacts()`・`slashes()` に加え、`mini_combat.gd` の `CLIPS` と `character_motion.gd` の `MINI_ATTACKS` の `greataxe` に登録する。構えは `mini_weapon_stances.gd` の `greataxe*` |
 | 槍・格闘の「スキル発動」（ダメージなし） | １・２は片手剣と共通の動き。槍の３は `mini_spear.gd` の `PLANT_KEYS` |
 | 攻撃によるスタン（片手剣+盾の「シールドバッシュ」） | 秒数は `mini_sword.gd` の `FX` の `stun`、敵の状態は `scripts/character/enemy_character.gd` の `stun`、頭上の星は `scripts/world_jrpg/stun_fx.gd` |
 | 片手剣・短剣・杖・刀・弓の「スキル発動１」「スキル発動２」（ダメージなし。短剣・杖・刀は片手剣と同じ動き、弓は左右反転） | 動きは `mini_sword.gd` の `ROAR_KEYS`・`RAISE_KEYS`（弓の反転と傾きは `mini_bow.gd`）、発動の瞬間は `CASTS`、光のエフェクトは `mini_cast_fx.gd`（いずれも `scripts/character_edit/`） |
@@ -57,6 +60,7 @@ JRPG フィールドに置くときは `Field Look` をオンにすると、フ�
 | ミニキャラの目と眉毛の位置（「顔」の「目の間隔」「目の高さ」「眉毛の間隔」「眉毛の高さ」。100% が元の位置。キャラと一緒に保存） | `scripts/character_edit/mini.gdshader` の `eye_shift`・`brow_shift`、スライダーの範囲は `mini_editor.gd`。確認：`godot --headless --path . --script res://test/mini_face_position_test.gd` |
 | 「研究者のローブ」のフードと内側の服の色（「衣装」の「フード」「ローブの内側」。このローブを選んだときだけ表示し、共通の「布」は隠す。キャラと一緒に保存） | 塗り分けの範囲は `scripts/character_edit/mini.gdshader` の `scholar_cloth`、服装ごとの色欄の表示は `mini_editor.gd` の `outfit_rows`。確認：`godot --headless --path . --script res://test/mini_robe_color_test.gd` |
 | ミニキャラのエルフの耳（「顔」の「耳の種類」「耳の長さ」。キャラと一緒に保存） | `scripts/character_edit/mini_ears.gd`（素体の耳を先端へ伸ばす。向きと長さは `REACH`、反りは `LIFT`、細さは `TAPER`、スライダーの範囲は `LENGTHS`）。確認：`godot --headless --path . --script res://test/mini_ears_test.gd` |
+| ミニキャラの頭装備（「衣装」の「頭装備」「頭装備の色」「房・縁の色」。服装とは別に選べ、キャラと一緒に保存。着けている間は髪とエルフの耳を隠し、兜は顔と立体髭も隠す） | 一覧は `scripts/character_edit/mini_model.gd` の `HEADGEAR`（顔が出るものは `HOODS` にも書く）、色は `mini.gdshader` の `headgear_tint`。モデルは `tools/asset_gen/character_pipeline/extract_mini_headgear.py` が `assets/characters/tripo/armor-head/<番号>/model.glb`（体と一体。変更しない）から頭装備だけを切り出し、同じフォルダーの `head.glb` に書き出す（大きさと位置は `HEADS` の `fit`、首の切り口は `neck`、フードの首布の範囲は `CLOTH`）。襟やケープのある服装・マントでフードの首布が埋まるときは、`mini_model.gd` の `COLLAR_ROOM`／`CLOAK_ROOM` で外へ逃がす。確認：`godot --headless --path . --script res://test/mini_headgear_test.gd` |
 | 通常頭身の走り | `scripts/character_edit/preview_run.gd` |
 
 待機の構えの確認：`godot --headless --path . --script scripts/character_edit/check_mini_stances.gd`

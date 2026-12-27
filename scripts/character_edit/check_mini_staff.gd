@@ -7,6 +7,7 @@ extends "res://scripts/character_edit/check_mini_stances.gd"
 func _run() -> void:
 	editor = load("res://samples/JRPGCharacterEdit2.tscn").instantiate()
 	root.add_child(editor)
+	if "kingdom" in OS.get_cmdline_user_args(): editor._change("weapon_look", 1.)
 	editor.set_process(false)
 	rig = editor.combat
 	_check_staff()
@@ -39,8 +40,8 @@ func _check_staff() -> void:
 					var staff: Transform3D = rig.staff.transform
 					var hand: Vector3 = staff.affine_inverse() * rig.hands.R.position
 					_check(Vector2(hand.x, hand.z).length() < .001 and hand.y > -.45 and hand.y < .28, at + ": staff out of the hand")
-					low = minf(low, (staff * Vector3(0, rig.TIPS.staff, 0)).y)
-					foot = minf(foot, (staff * Vector3(0, -rig.STAFF_FOOT, 0)).y)
+					low = minf(low, (staff * Vector3(0, rig.tip(), 0)).y)
+					foot = minf(foot, (staff * Vector3(0, -rig.staff_foot(), 0)).y)
 					if i == 0 or rig.state == "idle":
 						jump = maxf(jump, staff.origin.distance_to(before.origin))
 						turn = maxf(turn, staff.basis.y.angle_to(before.basis.y))

@@ -6,7 +6,8 @@ global uniform vec3 night_tint;
 uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
 uniform sampler2D drawn_eyes : filter_linear_mipmap, repeat_disable; // outlines of shapes 8 and up, from tools/bake_mini_drawn_eyes.py
-uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak, one-piece suit
+uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak, one-piece suit, gauntlets
+uniform bool gauntlets = false; // they are worn: the hands, and the ends of the sleeves, are inside
 uniform vec3 cloak_color;
 uniform vec3 armor_base = vec3(.972549,.913725,.862745);
 uniform vec3 armor_trim = vec3(.937255,.694118,.443137);
@@ -23,6 +24,14 @@ uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable; // along
 uniform sampler2D cloak_crest : hint_default_transparent, filter_linear_mipmap, repeat_disable; // on the back, laid out like the pattern
 uniform sampler2D shoulder_cloth : filter_linear_mipmap, repeat_disable; // armour 0012, from tools/bake_mini_shoulder_cloth.py
 uniform bool female;
+uniform bool is_headgear; // part 1 as well: it moves with the head like the hair
+uniform float cloth_room = 0.; // how far that cloth makes way for a collar or a cape under it
+uniform bool is_hood; // headgear with a cloth around the neck, which stays on the shoulders
+const vec3 GEAR_BASE = vec3(0.764706,0.713725,0.666667); // steel and cloth of the headgear, as painted
+const vec3 GEAR_TRIM = vec3(0.235294,0.258824,0.470588); // its plume and hem, as painted
+uniform vec3 gear_base = vec3(0.764706,0.713725,0.666667);
+uniform vec3 gear_trim = vec3(0.235294,0.258824,0.470588);
+uniform int head_cover = 0; // on the body: 1 inside a closed helmet, 2 under a hood
 uniform vec4 hair_fit = vec4(1.,0.,0.,0.);
 uniform int body_type = 0;
 uniform float neck_offset = 0.;
@@ -157,6 +166,7 @@ uniform bool gradient_on;
 uniform int outfit;
 uniform vec3 lining; // dark inside the armour at the armpits
 varying vec3 rest;
+varying float in_gauntlet; // how far down the arm, below 0 off it
 varying float cape_inside; // towards the front: the lining of the cape of armour 0012
 varying float cloak_hood; // weight of the hood in cloak 0001, marked by mini_cloak.gd
 varying float cloak_side; // towards the back: the lining of the cloak has no embroidery
@@ -385,6 +395,7 @@ vec3 body_profile(vec3 p, float suit_arm, float tabard) {
 	if (part == 0) arm = smoothstep(.60,.67,x+y)*smoothstep(.105,.168,x);
 	if (part == 4) arm = smoothstep(.07,.145,x);
 	if (part == 8) arm = suit_arm;
+	if (part == 9) arm = 1.;
 	float leg = 1.-smoothstep(.26,.365,y);
 	float neck = 1.-smoothstep(.575,.652,y);
 	// The cloak hangs behind the widest point and stays clear of the legs.
@@ -446,7 +457,7 @@ vec3 scale_arm(vec3 offset, vec3 axis, float rest_along, inout vec3 normal) {
 
 void vertex() {
 	vec3 p = VERTEX;
-	bool has_arms = part == 0 || part == 4 || part == 8;
+	bool has_arms = part == 0 || part == 4 || part == 8 || part == 9;
 	float suit_arm = 0.;
 	// Fit the pieces before applying body proportions and pose.
 	if (part == 7) {
@@ -494,7 +505,7 @@ void vertex() {
 			// The capes of armour 0012 and outfit 0016 lie flat under a shield as well, with a trace of its folds.
 			p.z = mix(p.z,CAPE_PRESS+(p.z-CAPE_PRESS)*CLOAK_FOLDS,UV2.y);
 		}
-	} else if (part >= 3) {
+	} else if (part >= 3 && part != 9) {
 		p.y *= 1.055;
 		p.z = p.z*1.12+.008;
 		// The suit is one mesh: blend between the fits of the separate pieces.
@@ -551,6 +562,11 @@ void vertex() {
 		NORMAL.yz = pitch*NORMAL.yz;
 		rest = p;
 	}
+	if (is_hood && cloth_room > 0.) {
+		float over = (1.-smoothstep(.615,.665,p.y))*cloth_room;
+		p.xz += normalize(p.xz)*over;
+		p.y += over*.45;
+	}
 	// Keep rest coordinates intact so the painted features follow the face.
 	if ((part == 0 || is_beard) && face_style > 0) {
 		float amount = maturity();
@@ -594,6 +610,8 @@ void vertex() {
 	float leg = (1.-smoothstep(.275,.374,y))*smoothstep(.0,.006+.042*smoothstep(.225,.33,y),x);
 	if (part == 4) arm = smoothstep(.085,.15,x);
 	if (part == 8) arm = suit_arm;
+	if (part == 9) arm = 1.;
+	in_gauntlet = has_arms && part != 9 ? rest_along-(1.-arm) : -1.;
 	if (part == 7 || part == 3 || part == 4) leg = 0.;
 	if (has_arms) leg *= 1.-arm; // The lowest fingertips can share a thigh's height.
 	// The cloths of a skirt marked in the mesh. Unmarked meshes read white.
@@ -621,7 +639,7 @@ void vertex() {
 		plate = .38;
 	}
 	if (part == 7 && cloak_fitted) shoulder_weight = .35; // its whole length
-	if (part != 1) p.x += (build-1.)*shoulder_weight*side*min(x,.111);
+	if (part != 1 || is_hood) p.x += (build-1.)*shoulder_weight*side*min(x,.111);
 	vec3 n = NORMAL;
 	// Shape the torso and fitted clothing in rest space, fading into limb joints.
 	if (part != 1 && y > .27 && y < .63) {
@@ -666,11 +684,11 @@ void vertex() {
 	// Scale the fitted hair and face together before posing. Keep the
 	// collar fixed and sample the painted features in original rest space.
 	if (head_scale != 1. && (part == 0 || part == 1)) {
-		float weight = part == 1 ? 1. : smoothstep(.64,.674,y);
+		float weight = part == 1 && !is_hood ? 1. : smoothstep(.64,.674,y);
 		p += (p-vec3(0.,.655,0.)) * ((head_scale-1.)*weight);
 	}
 	if (part == 0 || part == 1) {
-		p.y += neck_offset*(part == 1 ? 1. : smoothstep(.605,.660,y));
+		p.y += neck_offset*(part == 1 && !is_hood ? 1. : smoothstep(.605,.660,y));
 	}
 	float extra = (legs-1.)*.33;
 	// Stretch between hip and shoulder in rest space. Arms and hair move as units.
@@ -693,7 +711,7 @@ void vertex() {
 			// Upper arm from the shoulder, forearm and hand from the elbow.
 			vec3 axis = arm_axis;
 			vec3 l = p-vec3(side*.111*build,.60,.012);
-			if (side < 0. ? grip_right : grip_left) {
+			if (part != 9 && (side < 0. ? grip_right : grip_left)) {
 				// Bend the four fingers around the palm centre, leaving the opposing thumb in place.
 				vec3 back = vec3(-axis.y*side,axis.x*side,0.);
 				float along = dot(l,axis);
@@ -710,7 +728,7 @@ void vertex() {
 			}
 			// Pose weights must not change with either slider, even with curled fingers.
 			float pose_along = dot(l,axis);
-			float fore_w = smoothstep(.115,.155,rest_along);
+			float fore_w = part == 9 ? 1. : smoothstep(.115,.155,rest_along); // the cuff is stiff
 			l = scale_arm(l,axis,rest_along,n);
 			vec3 s = rig_shoulder_l;
 			vec3 e = rig_elbow_l;
@@ -1237,6 +1255,17 @@ vec3 hair_tint(float y, float z) {
 	return mix(base,tips,t);
 }
 
+// The atlases of extract_mini_headgear.py: pale steel or cloth, blue plumes and hems, and gold and leather that keep
+// their colours. Skin left under a visor, marked in the mesh, is that of the wearer.
+vec3 headgear_tint(vec3 c, float bare) {
+	float shade = dot(c,vec3(.3,.55,.15));
+	float blue = smoothstep(.04,.12,c.b-c.r);
+	float gold = smoothstep(.20,.32,(c.r-c.b)/max(c.r,.05));
+	vec3 dyed = mix(c*gear_base/GEAR_BASE,c,gold);
+	dyed = mix(dyed,c+(gear_trim-GEAR_TRIM)*(shade/dot(GEAR_TRIM,vec3(.3,.55,.15))),blue);
+	return clamp(mix(dyed,c*skin/vec3(1.,.79,.66),bare),0.,1.);
+}
+
 // Work in the atlas's sRGB space. Scale the dye offset by the painted
 // brightness so the reference palette reproduces the original texture.
 vec3 armor_tint(vec3 c) {
@@ -1617,11 +1646,14 @@ float eye_cover(vec2 q, float opening) {
 }
 
 void fragment() {
+	if (gauntlets && in_gauntlet > .138) discard;
 	vec3 c = texture(atlas,UV).rgb;
 	float x = abs(rest.x);
 	float y = rest.y;
 	float z = rest.z;
-	if (part == 1) {
+	if (part == 1 && is_headgear) {
+		c = headgear_tint(c,1.-COLOR.r)*(FRONT_FACING ? 1. : is_hood ? .5 : .12);
+	} else if (part == 1) {
 		if (is_beard) {
 			// The beard is painted dark with thin bright streaks, which look glossy beside the hair.
 			// Bring its tones to the range of the hair atlases, then shade it like the hair.
@@ -1659,6 +1691,9 @@ void fragment() {
 	} else if (part >= 3 && part <= 6) {
 		c = armor_tint(c);
 	} else if (part == 0) {
+		// Under headgear only the throat, or the face in the opening of the hood, is left of the head: the rest would reach through.
+		if (head_cover == 1 && (y > .72 || (y > .668 && length(rest.xz) > .058))) discard;
+		if (head_cover == 2 && y > .70 && z < .045) discard;
 		if (outfit >= 3) {
 			// Trim the raised undershirt edges along the flare of the collar.
 			float half_width = .043+.016*(1.-smoothstep(.597,.642,y));

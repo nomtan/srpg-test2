@@ -6,6 +6,7 @@ extends "res://scripts/character_edit/check_mini_stances.gd"
 func _run() -> void:
 	editor = load("res://samples/JRPGCharacterEdit2.tscn").instantiate()
 	root.add_child(editor)
+	if "kingdom" in OS.get_cmdline_user_args(): editor._change("weapon_look", 1.)
 	editor.set_process(false)
 	rig = editor.combat
 	_check_sword()
@@ -38,7 +39,7 @@ func _check_sword() -> void:
 						rig.animate(STEP, 0., 0)
 						if i == 0: _check(rig.hands.R.position.distance_to(before) < .1, at + ": the hand jumps")
 						# The planted point is drawn out of the ground first and put back at the end.
-						if weapon == "sword_shield": shield = minf(shield, (rig.hands.L.transform * Vector3(0, -rig.SHIELD_FOOT, 0)).y)
+						if weapon == "sword_shield": shield = minf(shield, (rig.hands.L.transform * Vector3(0, -rig.shield_foot(), 0)).y)
 						if not planted or i * STEP > .12 and i * STEP < length: low = minf(low, _weapons()[0][1].y)
 					_check(low > 0., at + ": tip in the ground %.3f" % low)
 					_check(shield > -.03, at + ": shield in the ground %.3f" % shield)

@@ -10,6 +10,7 @@ var details := PanelContainer.new()
 var height_label: Label
 var ear_length_row: Control
 var crest_row: Control
+var gear_rows: Array[Control] = [] # the colours of the headgear
 var outfit_rows := {} # colour -> whether an outfit shows its row
 var categories := VBoxContainer.new()
 var category_group := ButtonGroup.new()
@@ -73,8 +74,11 @@ func _change(key: String, value: Variant) -> void:
 		return
 	if key != "weapon":
 		super._change(key, value)
+		if key == "weapon_look": _change("weapon", weapon_index)
 		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1
 		if key == "outfit": _show_outfit_rows(value)
+		if key == "headgear":
+			for row in gear_rows: row.visible = value > 0
 		if key == "cloak" and crest_row: crest_row.visible = value != SCARF_CLOAK
 		if key in ["arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
 		return
@@ -85,6 +89,7 @@ func _change(key: String, value: Variant) -> void:
 	combat.materials = materials
 	weapon_index = value
 	_fill_stances(id)
+	if fields.has("weapon_look"): fields.weapon_look.get_parent().visible = Arsenal.choice(id)
 	sheathe_button.visible = id not in combat.NOT_WORN
 	if not sheathe_button.visible: sheathe_button.set_pressed_no_signal(false)
 	if sheathe_button.button_pressed:
@@ -319,6 +324,11 @@ func _ui() -> void:
 	outfit_rows = {"suit_cloth": func(outfit): return outfit != SCHOLAR_ROBE,
 		"robe_hood": func(outfit): return outfit == SCHOLAR_ROBE, "robe_inner": func(outfit): return outfit == SCHOLAR_ROBE}
 	_show_outfit_rows(fields.outfit.selected)
+	_pick("頭装備","headgear",["なし"] + HEADGEAR.keys())
+	_color("頭装備の色","gear_base",GEAR_BASE)
+	_color("房・縁の色","gear_trim",GEAR_TRIM)
+	for key in ["gear_base","gear_trim"]: gear_rows.append(fields[key].get_parent())
+	for row in gear_rows: row.hide()
 	_pick("マント","cloak",["なし","マント 0001","マント 0002","スカーフ"])
 	_pick("マントの紋章","cloak_crest",["なし","王国軍","教会","帝国軍","商業ギルド"],KINGDOM_CREST)
 	crest_row = column.get_child(-1)
@@ -332,6 +342,7 @@ func _ui() -> void:
 		stances[Reference.MINI_WEAPONS.keys()[weapon_index]] = stance_menu.get_selected_id()
 		_change("stance", stance_menu.get_selected_id()))
 	_pick("武器","weapon",Reference.MINI_WEAPONS.values())
+	_pick("武器の見た目","weapon_look",Arsenal.LABELS.values())
 	column.move_child(stance_menu.get_parent(), -1)
 	_pick("体の向き","facing",Stances.FACINGS.values().map(func(way: Dictionary) -> String: return way.label),Stances.FACINGS.keys().find("front"))
 	sheathe_button.text = "納刀"
@@ -507,7 +518,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else GEAR_BASE if key == "gear_base" else GEAR_TRIM if key == "gear_trim" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

@@ -24,6 +24,8 @@ const MINI_ATTACKS := {
 	"bow": [["射撃","slash_clip"],["曲射","overhead_clip"],["スキル発動１","cast_1_clip"],["スキル発動２","cast_2_clip"],["防御","guard_clip"]],
 	"staff": [["星光弾","slash_clip"],["月の波紋","overhead_clip"],["スキル発動１","cast_1_clip"],["スキル発動２","cast_2_clip"]],
 	"spear": [["通常攻撃","slash_clip"],["３段突き","overhead_clip"],["６段突き","skill_clip"],["ジャンプ","jump_clip"],["スキル発動１","cast_1_clip"],["スキル発動２","cast_2_clip"],["スキル発動３","cast_3_clip"],["防御","guard_clip"]],
+	# The greatsword's for now (mini_axe.gd).
+	"greataxe": [["横薙ぎ","slash_clip"],["振り下ろし","overhead_clip"],["三段突き","thrust_clip"],["回転斬り","skill_clip"],["スキル発動１","cast_1_clip"],["スキル発動２","cast_2_clip"],["スキル発動３","cast_3_clip"],["防御","guard_clip"]],
 	"fists": [["通常攻撃","slash_clip"],["コンボ","overhead_clip"],["６連撃","skill_clip"],["スキル発動１","cast_1_clip"],["スキル発動２","cast_2_clip"],["防御","guard_clip"]],
 }
 

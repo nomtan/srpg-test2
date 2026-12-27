@@ -14,7 +14,7 @@ extends RefCounted
 ## handle instead of at: the left hand on the handle below the right one. The katana is out of its scabbard while a
 ## stance is chosen; edge: the way its cutting edge looks.
 ## shrug: the shoulder carried along with a raised arm, in arm lengths; at is then from where it ends up.
-## planted: the staff or the spear stands on the ground, however long the arms and legs are; the swords are stuck into it.
+## planted: the staff, the spear or the axe stands on the ground, however long the arms and legs are; the swords are stuck into it.
 ## round: the shoulders turned with the arms (mini.gdshader, rig_round), for an arm drawn far across the chest. Only for
 ##   poses that keep the upper arms well under half a turn from where they rest.
 ## slide: how far the staff or the spear is pushed through the hand toward its head.
@@ -32,7 +32,7 @@ const FACINGS := {
 	"front": {"label": "正面", "turn": 0.},
 	"right": {"label": "右半身", "turn": -TURN},
 }
-const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana", "spear", "fists"]
+const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana", "spear", "fists", "greataxe"]
 # Stances of before that are the loadout's own now; recipes may still name them (CharacterStore.read).
 const RETIRED := ["sword_point", "sword_shield_point", "staff_point"]
 # The greatsword's, the one-handed sword's and the katana's alike: on the shoulder, and stuck into the ground.
@@ -109,6 +109,31 @@ const STANCES := {
 		"turn": {"R": 14., "L": 18.},
 		"hands": {
 			"R": PLANT_HAND,
+			"L": {"hip": true},
+		},
+	},
+	# The axe is held as the greatsword.
+	"greataxe_shoulder": {
+		"label": "肩に担ぐ",
+		"weapon": "greataxe",
+		"breath": 4.,
+		"body": CARRY_BODY,
+		"turn": {"R": 16., "L": 14.},
+		"hands": {
+			"R": CARRY_HAND,
+			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
+		},
+	},
+	# staff_planted's posture: it stands on the end of its handle, head up.
+	"greataxe_planted": {
+		"label": "地面に立てる",
+		"weapon": "greataxe",
+		"breath": 4.,
+		"planted": true,
+		"body": {"hip": Vector3(.03, -.01, 0), "stance": .05},
+		"turn": {"R": 12., "L": 16.},
+		"hands": {
+			"R": {"at": Vector3(-.62, -.30, .36), "elbow": Vector3(-.5, -1, -.3), "blade": Vector3(0, 1, 0)},
 			"L": {"hip": true},
 		},
 	},
@@ -317,6 +342,16 @@ const STANDARD := {
 			"R": STANCES.greatsword_shoulder.hands.R,
 			"L": {"at": Vector3(.44, -.66, .46), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.3, -.35, 1)},
 		},
+	},	"greataxe": {
+		"weapon": "greataxe",
+		"breath": 3.4,
+		"body": {"hip": Vector3(0, -.24, 0), "stance": .34, "yaw": 14., "hip_yaw": -14., "pitch": 6.,
+			"step": Vector3(0, 0, -.24), "back": Vector3(0, 0, .26)},
+		"turn": {"R": 46., "L": 10.},
+		"hands": {
+			"R": STANCES.greataxe_shoulder.hands.R,
+			"L": {"at": Vector3(.44, -.66, .46), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.3, -.35, 1)},
+		},
 	},
 	# The greatsword's half crouch: the left dagger out at the foe, the right one drawn back by the cheek for the stab.
 	"dual_daggers": {
@@ -399,6 +434,16 @@ const LEFT := {
 		"turn": {"R": 10., "L": 46.},
 		"hands": {
 			"R": STANCES.greatsword_shoulder.hands.R,
+			"L": {"at": Vector3(.34, -.66, .54), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.1, -.35, 1)},
+		},
+	},	"greataxe": {
+		"weapon": "greataxe",
+		"breath": 3.4,
+		"body": {"hip": Vector3(0, -.24, 0), "stance": .34, "yaw": -14., "hip_yaw": 14., "pitch": 6.,
+			"step": Vector3(0, 0, .26), "back": Vector3(0, 0, -.24)},
+		"turn": {"R": 10., "L": 46.},
+		"hands": {
+			"R": STANCES.greataxe_shoulder.hands.R,
 			"L": {"at": Vector3(.34, -.66, .54), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.1, -.35, 1)},
 		},
 	},

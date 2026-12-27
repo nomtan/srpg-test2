@@ -45,7 +45,7 @@ func run() -> void:
 		var actor: Node = world.player.model
 		assert(actor is Saved)
 		assert(not world.body_panel.visible and not world.face_panel.visible)
-		assert(not world.weapon_buttons.greataxe.visible and world.weapon_buttons.sword_only.visible)
+		assert(world.weapon_buttons.greataxe.visible == (world.player.mini != null) and world.weapon_buttons.sword_only.visible)
 		if actor.get("recipe_path") not in paths: continue
 		assert(actor.model.scale.is_equal_approx(Vector3.ONE * 1.5))
 		assert(actor.display_name in world.character_text.text)

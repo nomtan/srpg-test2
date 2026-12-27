@@ -1,0 +1,74 @@
+extends RefCounted
+## The looks of the mini body's weapons (武器の見た目) other than the loadouts' own models: which weapons a series has, and
+## its models, cut out of their sheets by tools/asset_gen/character_pipeline/split_weapon_sheet.py. A model lies in the
+## frame of the hand that holds it, at its size, so that it is mounted as it is.
+const KINGDOM := "kingdom"
+const LABELS := {"": "標準", KINGDOM: "王国"}
+const FOLDERS := {KINGDOM: "res://assets/characters/tripo/weapon/kingdom/"}
+## The loadouts of each series. The others keep their own models.
+const HAS := {KINGDOM: ["sword_only", "sword_shield", "greatsword", "greataxe", "dual_daggers", "bow", "staff", "spear", "fists"]}
+## The loadouts that have no model but a series' (id -> the series they always take).
+const ONLY := {"greataxe": KINGDOM}
+const GAUNTLETS := "gauntlets"
+## From the palm to the tip of the weapons that are not as long as the loadouts' own (MiniCombat.TIPS), and to the foot of
+## the staff and the shield: the sizes split_weapon_sheet.py gives them.
+const TIPS := {KINGDOM: {"sword_only": .6075, "sword_shield": .6075, "greatsword": .9281, "dual_daggers": .4309, "staff": .525}}
+const STAFF_FOOT := {KINGDOM: .5625}
+const SHIELD_FOOT := {KINGDOM: .3167}
+## The flat back of the shield from the middle of the fist on its handle, and from its place on the wearer's back.
+const SHIELD_OUT := .052
+const SHIELD_WORN := -.055
+## The bow's string on its model, in bow units, and the gem of the staff.
+const STRING_TOP := Vector3(.130, .395, 0)
+const STRING_BOTTOM := Vector3(.130, -.395, 0)
+const ARROW_REST := Vector3(.006, .04, 0)
+const STAFF_GEM := Color("#5fd3f2")
+
+static var _meshes := {}
+
+
+## The ids as the recipes save them, "" (the loadouts' own models) first.
+static func ids() -> Array:
+	return LABELS.keys()
+
+
+## The series the loadout shows when this look is picked, "" for its own model.
+static func of(loadout: String, look: String) -> String:
+	if ONLY.has(loadout): return ONLY[loadout]
+	return look if loadout in HAS.get(look, []) else ""
+
+
+## Whether there is a look to pick for the loadout.
+static func choice(loadout: String) -> bool:
+	return not ONLY.has(loadout) and HAS.values().any(func(list: Array) -> bool: return loadout in list)
+
+
+## A model of the series, with a material of the GLB's: {mesh, texture}. {} when the file is missing.
+static func part(series: String, id: String) -> Dictionary:
+	var path: String = FOLDERS[series] + id + ".glb"
+	if not _meshes.has(path):
+		var scene: Node
+		if ResourceLoader.exists(path): scene = load(path).instantiate()
+		else:
+			# Not imported yet, as the parts of mini_model.gd.
+			var doc := GLTFDocument.new()
+			var state := GLTFState.new()
+			if doc.append_from_file(path, state) != OK:
+				push_error("Weapon model unavailable: " + path)
+				return {}
+			scene = doc.generate_scene(state)
+		var source := scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+		_meshes[path] = {"mesh": source.mesh, "texture": (source.get_active_material(0) as BaseMaterial3D).albedo_texture}
+		scene.free()
+	return _meshes[path]
+
+
+## The model as a node of its own, the mesh below it as in an instantiated scene.
+static func model(series: String, id: String) -> Node3D:
+	var root := Node3D.new()
+	var found := part(series, id)
+	if found.is_empty(): return root
+	var item := MeshInstance3D.new()
+	item.mesh = found.mesh
+	root.add_child(item)
+	return root

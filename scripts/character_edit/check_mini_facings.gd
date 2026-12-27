@@ -44,14 +44,15 @@ func _weapons() -> Array:
 	if rig.kind == "dual_daggers": frames.append(rig.hands.L)
 	for node: Node3D in frames:
 		var at: Transform3D = editor.turner.transform * node.transform
-		var foot: float = rig.BOW_FOOT if rig.kind == "bow" else rig.STAFF_FOOT if rig.kind == "staff" else 0.
-		out.append([at.origin, at.basis.y.normalized(), minf((at * Vector3(0, rig.TIPS[rig.kind], 0)).y, (at * Vector3(0, -foot, 0)).y)])
+		var foot: float = rig.BOW_FOOT if rig.kind == "bow" else rig.staff_foot() if rig.kind == "staff" else 0.
+		out.append([at.origin, at.basis.y.normalized(), minf((at * Vector3(0, rig.tip(), 0)).y, (at * Vector3(0, -foot, 0)).y)])
 	return out
 
 
 func _run() -> void:
 	editor = load("res://samples/JRPGCharacterEdit2.tscn").instantiate()
 	root.add_child(editor)
+	if "kingdom" in OS.get_cmdline_user_args(): editor._change("weapon_look", 1.)
 	editor.set_process(false)
 	rig = editor.combat
 	var ways: Array = editor.Stances.FACINGS.keys()

@@ -51,6 +51,18 @@ const FEMALE_EAR_REACHES := {"外ハネ": Vector3(.004,0,-.006), "姫カット":
 const BEARD_ROOT := "res://assets/characters/tripo/beard/"
 const PAINTED_BEARDS := ["なし","口髭","あご髭","フルビアード"]
 const BEARDS := {"立体髭 0001": "0001", "カイゼル髭": "0002", "フルベアード": "0003", "仙人ひげ２": "0004"}
+# Cut out of the knights in the same folders by tools/asset_gen/character_pipeline/extract_mini_headgear.py.
+const HEADGEAR_ROOT := "res://assets/characters/tripo/armor-head/"
+const HEADGEAR := {"騎士フード": "0001", "騎士 一般１": "0002", "騎士 一般２": "0003",
+	"騎士長 １０人長": "0004", "騎士 １００人長": "0005", "騎士 １０００人長": "0006"}
+## Headgear that leaves the face open; the others cover the whole head.
+const HOODS := ["0001"]
+## Room under the cloth of a hood for what the outfits and the cloaks, by their menu entries, have around the neck.
+const COLLAR_ROOM := {5: .024, 7: .026, 9: .030, 11: .024, 12: .020, 14: .034, 18: .024}
+const CLOAK_ROOM := {1: .040, 2: .022, 3: .026}
+## The colours of the headgear as painted: its steel or cloth, and its plume or hem.
+const GEAR_BASE := "c3b6aa"
+const GEAR_TRIM := "3c4278"
 const Ears := preload("res://scripts/character_edit/mini_ears.gd")
 const SHADER := preload("res://scripts/character_edit/mini.gdshader")
 const ACCENT := Color("f2cd99")
@@ -76,6 +88,13 @@ var base_meshes: Array[Mesh] = [] # of the male and the female body, with their 
 var ears := 0
 var hairstyles: Array[MeshInstance3D] = []
 var beards: Array[MeshInstance3D] = []
+var headgears: Array[MeshInstance3D] = []
+## The entries picked in the menus; 0 is no headgear.
+var headgear := 0
+var outfit_worn := 0
+var cloak_worn := 0
+var cut := 0
+var beard := 0
 var scarf := MeshInstance3D.new()
 var armor: Array[MeshInstance3D] = []
 var suit: Array[MeshInstance3D] = []
@@ -105,6 +124,7 @@ var visual_pace := 0.0
 var blink_time := -2.8
 const Reference := preload("res://scripts/character_edit/appearance.gd")
 const Stances := preload("res://scripts/character_edit/mini_weapon_stances.gd")
+const Arsenal := preload("res://scripts/character_edit/mini_arsenal.gd")
 var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
 const Expressions := preload("res://scripts/character_edit/mini_expressions.gd")
 ## Id in mini_expressions.gd, or "" for the face as it was made. Change it with set_expression().
@@ -122,8 +142,8 @@ static func asset_choices() -> Dictionary:
 	var cuts := []
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
-	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(),
-		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values()}
+	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
+		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values(), "headgear": [""] + HEADGEAR.values()}
 
 ## How far the hair reaches out over the nape, to the side and back, for the hood of cloak 0001 to go around it.
 ## Zero for hair that falls past the hood: it hangs over it.
@@ -220,6 +240,29 @@ func _build_model(settings := {}) -> void:
 			item.material_override.set_shader_parameter("hair_fit", fit[1])
 			item.material_override.set_shader_parameter("hair_shade", HAIR_SHADES.get(file, 1.))
 		scene.free()
+	for id: String in HEADGEAR.values():
+		var index := HEADGEAR.values().find(id) + 1
+		if not settings.is_empty() and index != int(settings.get("headgear", 0)): continue
+		var scene := _part_scene(HEADGEAR_ROOT + id + "/head.glb")
+		if not scene: return
+		var source := scene.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
+		var item := MeshInstance3D.new()
+		item.mesh = source.mesh
+		_attach(item,1,(source.get_active_material(0) as BaseMaterial3D).albedo_texture)
+		item.material_override.set_shader_parameter("is_headgear",true)
+		item.material_override.set_shader_parameter("is_hood",id in HOODS)
+		item.set_meta("index",index)
+		item.visible = false
+		headgears.append(item)
+		scene.free()
+	var look: String = Arsenal.KINGDOM if settings.is_empty() else Arsenal.ids()[int(settings.get("weapon_look", 0))]
+	if look != "" and (settings.is_empty() or Reference.MINI_WEAPONS.keys()[int(settings.weapon)] == "fists"):
+		var found := Arsenal.part(look, Arsenal.GAUNTLETS)
+		if not found.is_empty():
+			combat.gauntlets = MeshInstance3D.new()
+			combat.gauntlets.mesh = found.mesh
+			combat.gauntlets.visible = false
+			_attach(combat.gauntlets,9,found.texture)
 	var ring := TorusMesh.new()
 	ring.inner_radius = .044
 	ring.outer_radius = .115
@@ -480,6 +523,9 @@ func _change(key: String, value: Variant) -> void:
 			combat.materials = materials
 			combat.equip("stowed_" + id if sheathed and id not in combat.NOT_WORN else id)
 			return
+		"weapon_look":
+			combat.look = Arsenal.ids()[int(value)]
+			return
 		"stance":
 			combat.stance = Stances.ids()[int(value)]
 			return
@@ -498,6 +544,11 @@ func _change(key: String, value: Variant) -> void:
 			ears = int(value)
 			_fit_ears()
 			return
+		"headgear":
+			headgear = int(value)
+			_fit_headgear()
+			_fit_ears()
+			return
 		"head_scale":
 			head_scale = value
 		"neck_offset":
@@ -511,12 +562,8 @@ func _change(key: String, value: Variant) -> void:
 			leg_ratio = value
 			combat.legs = value
 		"cut":
-			for i in hairstyles.size():
-				hairstyles[i].visible = value == hairstyles[i].get_meta("index")
-			var reach := Vector2.ZERO
-			for item in hairstyles:
-				if item.visible: reach = _hair_reach(item, MINI_CUTS.values()[int(value)][1])
-			for piece in cloak: piece.material_override.set_shader_parameter("hair_reach", reach)
+			cut = int(value)
+			_fit_headgear()
 			var cut_name: String = (MINI_CUTS.keys() + [""])[int(value)]
 			for model in models:
 				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < MINI_CUTS.size())
@@ -526,6 +573,8 @@ func _change(key: String, value: Variant) -> void:
 			models[1].material_override.set_shader_parameter("ear_reach", FEMALE_EAR_REACHES.get(cut_name, EAR_REACHES.get(cut_name, Vector3.ZERO)))
 			return
 		"outfit":
+			outfit_worn = int(value)
+			_fit_headgear()
 			caped = value in [14, 18]
 			combat.cloaked = cloaked or caped
 			scarf.visible = value == 2
@@ -563,6 +612,8 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 18
 		"cloak":
 			cloaked = value > 0
+			cloak_worn = int(value)
+			_fit_headgear()
 			combat.cloaked = cloaked or caped
 			for piece in cloak:
 				piece.visible = value == 1
@@ -577,8 +628,8 @@ func _change(key: String, value: Variant) -> void:
 			for piece in cloak: piece.mesh = Cloak.marked if value == KINGDOM_CREST else Cloak.plain_back()
 			return
 		"beard":
-			for i in beards.size():
-				beards[i].visible = value == PAINTED_BEARDS.size() + int(beards[i].get_meta("index"))
+			beard = int(value)
+			_fit_headgear()
 			for mat in materials:
 				mat.set_shader_parameter("style", maxi(0, value - 1))
 			value = value > 0 and value < PAINTED_BEARDS.size()
@@ -589,12 +640,30 @@ func _change(key: String, value: Variant) -> void:
 	for mat in materials:
 		mat.set_shader_parameter(key,value)
 
-## Gives the body on show the chosen ears.
+## Shows the headgear, and puts away the hair and the beard that it covers.
+func _fit_headgear() -> void:
+	for item in headgears: item.visible = headgear == item.get_meta("index")
+	var cover := 0 if headgear == 0 else 2 if HEADGEAR.values()[headgear-1] in HOODS else 1
+	for i in 2: models[i].material_override.set_shader_parameter("head_cover", cover)
+	var room := maxf(COLLAR_ROOM.get(outfit_worn, 0.), CLOAK_ROOM.get(cloak_worn, 0.))
+	for item in headgears: item.material_override.set_shader_parameter("cloth_room", room)
+	for item in hairstyles: item.visible = cover == 0 and cut == item.get_meta("index")
+	for item in beards: item.visible = cover != 1 and beard == PAINTED_BEARDS.size() + int(item.get_meta("index"))
+	# The hood of cloak 0001 goes around whatever stands out over the nape.
+	var reach := Vector2.ZERO
+	for item in hairstyles:
+		if item.visible: reach = _hair_reach(item, MINI_CUTS.values()[cut][1])
+	for item in headgears:
+		if item.visible: reach = _hair_reach(item, Vector4(1,0,0,0))
+	for piece in cloak: piece.material_override.set_shader_parameter("hair_reach", reach)
+
+## Gives the body on show the chosen ears. Long ones have no room under headgear.
 func _fit_ears() -> void:
 	for i in base_meshes.size():
 		if not models[i].visible: continue
-		models[i].mesh = Ears.elf(base_meshes[i], i == 1) if ears == 1 else base_meshes[i]
-		models[i].material_override.set_shader_parameter("elf_ears", ears == 1)
+		var elf := ears == 1 and headgear == 0
+		models[i].mesh = Ears.elf(base_meshes[i], i == 1) if elf else base_meshes[i]
+		models[i].material_override.set_shader_parameter("elf_ears", elf)
 
 ## Metres from the soles to the crown standing upright, without hair or gear, at the edit screen's scale.
 ## Follows mini.gdshader: the base bodies are 1 m tall and the head grows about y = .655.
