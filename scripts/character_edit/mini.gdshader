@@ -15,8 +15,11 @@ uniform vec3 suit_cloth = vec3(.568627,.537255,.360784);
 // The hood of robe 0009 and the garment under its coat. The defaults are the painted blues (SCHOLAR_* in mini_model.gd).
 uniform vec3 robe_hood = vec3(.231373,.290196,.352941);
 uniform vec3 robe_inner = vec3(.231373,.294118,.341176);
+uniform bool cloak_fitted; // cloak 0002, made in place by mini_cloak.gd
+uniform vec2 hair_reach; // cloak 0001: how far the hair stands out over the nape, to the side and back
 uniform bool cloak_pressed; // a shield is worn over the cloak
 uniform sampler2D cloak_pattern : filter_linear_mipmap, repeat_disable;
+uniform sampler2D shoulder_cloth : filter_linear_mipmap, repeat_disable; // armour 0012, from tools/bake_mini_shoulder_cloth.py
 uniform bool female;
 uniform vec4 hair_fit = vec4(1.,0.,0.,0.);
 uniform int body_type = 0;
@@ -152,6 +155,9 @@ uniform bool gradient_on;
 uniform int outfit;
 uniform vec3 lining; // dark inside the armour at the armpits
 varying vec3 rest;
+varying float cape_inside; // towards the front: the lining of the cape of armour 0012
+varying float cloak_hood; // weight of the hood in cloak 0001, marked by mini_cloak.gd
+varying float cloak_side; // towards the back: the lining of the cloak has no embroidery
 
 mat2 turn(float a) {
 	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
@@ -218,7 +224,7 @@ mat3 part_turn(mat3 from, mat3 to, float way) {
 	return (mat3(1.)*c+skew+outerProduct(axis,axis)*(1.-c))*from;
 }
 
-// Outfits 7 and 8 are robes 0006 and 0007, 9 is armour 0004, 10 armour 0008, 11 robe 0009, 12 armour 0010, 13 armour 0011. Made on the base body, they need no fitting, and the body no tucking.
+// Outfits 7 and 8 are robes 0006 and 0007, 9 is armour 0004, 10 armour 0008, 11 robe 0009, 12 armour 0010, 13 armour 0011, 14 armour 0012 (the same with a cape). Made on the base body, they need no fitting, and the body no tucking.
 // Their arm and cape weights come with the mesh (mini_robe.gd).
 bool is_robe() {
 	return outfit >= 7;
@@ -265,6 +271,21 @@ const float CLOAK_BASE = .152;
 // Under a shield the cloak lies against the armour: past this depth only a trace of its folds is left.
 const float CLOAK_PRESS = -.145;
 const float CLOAK_FOLDS = .15;
+const float CAPE_PRESS = -.115;
+// How the hood of cloak 0001 narrows from the shoulders up to its rim: width and depth about the neck.
+const float COWL_FOOT = .600;
+const float COWL_TOP = .672;
+const vec2 COWL_AXIS = vec2(0.,-.005);
+const vec2 COWL_CLOSE = vec2(.78,.77);
+// Behind, it opens into a hood around the hair: half axes of the closed rim, those of the least and the widest hood.
+const vec2 HOOD_RIM = vec2(.092,.090);
+const vec2 HOOD_LEAST = vec2(.105,.115);
+const vec2 HOOD_MOST = vec2(.150,.200);
+// How much further than the closed rim the hood opens. Under a shield it stays closed.
+vec2 hood_opening() {
+	if (hair_reach.y <= 0. || cloak_pressed) return vec2(0.);
+	return clamp((hair_reach+.012)*head_scale,HOOD_LEAST,HOOD_MOST*max(head_scale,1.))-HOOD_RIM;
+}
 
 const float SUIT_DROP = .014;
 // The suits were modelled off the depth of the body: how far the trunk and the arms move back.
@@ -354,8 +375,14 @@ vec3 body_profile(vec3 p, float suit_arm, float tabard) {
 	// The cloak hangs behind the widest point and stays clear of the legs.
 	if (part == 7) {
 		float spread = max(1.,max(torso,thigh));
-		p.x *= 1.+.45*(spread-1.)*neck;
-		p.z -= .12*(spread-1.)*neck;
+		// The sheet hangs straight down from the shoulders: the whole length moves out of a broader back, not only the
+		// top, as far as an open hood does not clear it already. The front comes a little out of the chest.
+		float broad = body_type == 1 ? 1. : body_type == 3 || body_type == 5 ? .6 : 0.;
+		float off = max(.075*broad-hood_opening().y*.8*cloak_hood,0.);
+		if (cloak_pressed) off = 0.; // between the back and the shield
+		p.x *= cloak_fitted ? 1.+.16*broad : 1.+.45*(spread-1.)*neck;
+		p.z += .026*broad*smoothstep(.03,.09,p.z)*(1.-smoothstep(.61,.67,y))
+			-off*(1.-smoothstep(-.12,.01,p.z))*(1.-smoothstep(.58,.69,y));
 		return p;
 	}
 	vec3 trunk = vec3(p.x*torso,y,p.z*torso);
@@ -408,19 +435,46 @@ void vertex() {
 	float suit_arm = 0.;
 	// Fit the pieces before applying body proportions and pose.
 	if (part == 7) {
-		p.y += CLOAK_BASE;
-		p.x *= 1.16;
-		// Clear the raised back plate without moving the front of the collar.
-		p.z -= .052*smoothstep(.535,.60,p.y)*(1.-smoothstep(-.03,.06,p.z));
-		// Hang the sheet just off the back plate (about 1cm clearance) instead of
-		// a flat push that leaves it billowing behind the waist.
-		p.z -= min(mix(.117,.001,smoothstep(.49,.63,p.y)),.052+.03*smoothstep(.45,.52,p.y));
-		p.y += GEAR_LIFT;
-		if (cloak_pressed && p.z < CLOAK_PRESS) {
-			p.z = mix(CLOAK_PRESS+(p.z-CLOAK_PRESS)*CLOAK_FOLDS,p.z,smoothstep(.45,.55,p.y));
+		cloak_side = -NORMAL.z;
+		cloak_hood = 1.-COLOR.b;
+		if (!cloak_fitted) {
+			p.y += CLOAK_BASE;
+			p.x *= 1.16;
+			// Clear the raised back plate without moving the front of the collar.
+			p.z -= .052*smoothstep(.535,.60,p.y)*(1.-smoothstep(-.03,.06,p.z));
+			// Hang the sheet just off the back plate (about 1cm clearance) instead of
+			// a flat push that leaves it billowing behind the waist.
+			p.z -= min(mix(.117,.001,smoothstep(.49,.63,p.y)),.052+.03*smoothstep(.45,.52,p.y));
+			p.y += GEAR_LIFT;
+			// The hood is modelled wide open. Rest it on the shoulders and close it around the neck.
+			float close = smoothstep(COWL_FOOT,COWL_TOP,p.y);
+			p.xz = COWL_AXIS+(p.xz-COWL_AXIS)*mix(vec2(1.),COWL_CLOSE*(1.+.5*max(neck_width-1.,0.)),close);
+			// The sheet falls straight from the shoulders, without a hollow at the waist.
+			p.z -= .014*smoothstep(.36,.47,p.y)*(1.-smoothstep(.49,.57,p.y))*(1.-smoothstep(-.06,.0,p.z));
+			vec2 hood = hood_opening();
+			if (hood.y > 0.) {
+				// Only the hood opens, and its lower fold sinks over the sheet. The lining stays at the neck.
+				float back = (1.-smoothstep(-.065,.035,p.z))*cloak_hood;
+				float open = back*smoothstep(.045,.085,length(p.xz));
+				p.y += (.018*smoothstep(.63,.69,p.y)-.045*(1.-smoothstep(.595,.66,p.y)))*back*hood.y/.11;
+				p.x += clamp(p.x/HOOD_RIM.x,-1.,1.)*hood.x*open;
+				p.z -= hood.y*open;
+			}
+		} else if (outfit >= 3) {
+			// Over the inner rims of the pauldrons.
+			p += vec3(0.,.013,-.010)*smoothstep(.065,.095,abs(p.x))*(1.-smoothstep(-.045,.015,p.z))*smoothstep(.54,.63,p.y);
+		}
+		float press = cloak_fitted ? -.122 : CLOAK_PRESS;
+		if (cloak_pressed && p.z < press) {
+			p.z = mix(press+(p.z-press)*CLOAK_FOLDS,p.z,cloak_fitted ? smoothstep(.56,.64,p.y) : smoothstep(.45,.55,p.y));
 		}
 	} else if (part == 8 && is_robe()) {
 		suit_arm = UV2.x;
+		cape_inside = NORMAL.z;
+		if (outfit == 14 && cloak_pressed && p.z < CAPE_PRESS) {
+			// The cape of armour 0012 lies flat under a shield as well, with a trace of its folds.
+			p.z = mix(p.z,CAPE_PRESS+(p.z-CAPE_PRESS)*CLOAK_FOLDS,UV2.y);
+		}
 	} else if (part >= 3) {
 		p.y *= 1.055;
 		p.z = p.z*1.12+.008;
@@ -464,8 +518,8 @@ void vertex() {
 		// The collar of armour 0004 stands higher; the female chin leaves no room to follow it.
 		if (outfit == 9 && !female) throat = 1.-smoothstep(.654,.676,p.y);
 		p.z = mix(p.z,min(p.z,outfit == 9 ? .022 : .030),throat);
-		// The inner collar of armour 0011 lies close to the nape.
-		if (outfit == 13) p.z = mix(p.z,max(p.z,-.034),throat);
+		// The inner collar of armours 0011 and 0012 lies close to the nape.
+		if (outfit >= 13) p.z = mix(p.z,max(p.z,-.034),throat);
 		p.x *= 1.-(outfit == 9 ? .45 : outfit == 8 ? .32 : .12)*throat; // the collars of robe 0007 and armour 0004 are narrower
 		rest = p;
 	}
@@ -547,6 +601,7 @@ void vertex() {
 		// Limit the waist sliders on the belt pouches and skirt as well.
 		plate = .38;
 	}
+	if (part == 7 && cloak_fitted) shoulder_weight = .35; // its whole length
 	if (part != 1) p.x += (build-1.)*shoulder_weight*side*min(x,.111);
 	vec3 n = NORMAL;
 	// Shape the torso and fitted clothing in rest space, fading into limb joints.
@@ -558,6 +613,7 @@ void vertex() {
 		float belly = torso_round*(1.-smoothstep(.0,.16,abs(y-.435)));
 		float chest = torso_solid*smoothstep(.36,.53,y);
 		vec2 fit = vec2(1.)+trunk*vec2(waist+.36*belly+.26*chest,.46*belly+.38*chest);
+		if (part == 7 && cloak_fitted) fit = vec2(1.,mix(1.,fit.y,.5)); // no bulge in the hanging sheet
 		p.xz *= fit;
 		p.z += .028*belly*trunk;
 		n.xz /= fit;
@@ -565,6 +621,7 @@ void vertex() {
 		float hip_curve = waist_round*trunk*(1.-smoothstep(.0,.115,abs(y-.362)));
 		float core = waist_solid*trunk*(1.-smoothstep(.405,.49,y));
 		vec2 hip_fit = vec2(1.)+vec2(.21,.34)*hip_curve+vec2(.24,.18)*core;
+		if (part == 7 && cloak_fitted) hip_fit.x = 1.;
 		p.xz *= hip_fit;
 		p.z += .015*hip_curve;
 		n.xz /= hip_fit;
@@ -582,7 +639,7 @@ void vertex() {
 	if (part == 0 && neck_width != 1.) {
 		float neck_band = smoothstep(.599,.652,rest.y)*(1.-smoothstep(.670,.693,rest.y));
 		float neck_mask = neck_band*(1.-smoothstep(.052,.105,length(rest.xz)));
-		if (outfit == 9 || outfit == 13) neck_mask *= smoothstep(.660,.680,rest.y); // inside their stiff collars
+		if (outfit == 9 || outfit >= 13) neck_mask *= smoothstep(.660,.680,rest.y); // inside their stiff collars
 		float neck_factor = 1.+(neck_width-1.)*neck_mask;
 		p.xz *= neck_factor;
 		n.xz /= neck_factor;
@@ -607,6 +664,7 @@ void vertex() {
 		vec3 neck = vec3(0.,.64+neck_offset+extra+torso_offset,0.);
 		float upper_w = smoothstep(.36,.46,y);
 		float head_w = (part == 3 || part == 4 || part == 8) ? 0. : smoothstep(.62,.68,y);
+		if (part == 7 && cloak_fitted) head_w = 0.; // it lies on the shoulders
 		if (is_beard) head_w = 1.;
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
 		r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head_w);
@@ -1165,11 +1223,16 @@ vec3 hair_tint(float y, float z) {
 vec3 armor_tint(vec3 c) {
 	float warm = c.r - c.b;
 	if (outfit == 6 || outfit >= 12) {
-		// Armours 0005, 0010 and 0011 are steel without trim: tell their leather by saturation, not brightness.
+		// Armours 0005 and 0010 to 0012 are steel without trim: tell their leather by saturation, not brightness.
 		float hide = smoothstep(.24,.34,warm/max(c.r,.01))*smoothstep(.10,.18,c.r);
 		float steel = smoothstep(.14,.30,c.g)*(1.-hide);
 		vec3 steel_delta = (armor_base-vec3(248.,233.,220.)/255.)*(c.r*255./248.);
 		vec3 hide_delta = (armor_leather-vec3(130.,72.,47.)/255.)*(c.r*255./130.);
+		if (outfit == 14) {
+			// Armour 0012 has gold on its cape and brooches, yellower than the leather.
+			float gold = 1.-smoothstep(.50,.60,(c.r-c.g)/max(warm,.01));
+			hide_delta = mix(hide_delta,(armor_trim-vec3(239.,177.,113.)/255.)*(c.r*255./239.),gold);
+		}
 		return clamp(c+steel*steel_delta+hide*hide_delta,0.,1.);
 	}
 	float metal = smoothstep(.15,.28,warm);
@@ -1221,7 +1284,39 @@ float sleeve_bars(vec3 p) {
 		*smoothstep(.485,.500,sleeve.y)*smoothstep(-.066,-.046,p.z)*(1.-smoothstep(.056,.070,p.z));
 }
 
+// The source of armour 0012 painted the cloth from the brooch over the pauldron only as far as its middle. Carry it on
+// over the back, under the hood. The atlas is cut into scraps there, so the cloth is laid on by its place in space:
+// shoulder_cloth holds the border from the front, straightened, for the left shoulder and then the right one.
+vec3 shoulder_drape(vec3 c, vec3 p) {
+	const float JOIN = 14.; // degrees round the shoulder, from the side to the front
+	const float SPAN = 84.;
+	const vec3 CLOTH = vec3(.225,.315,.480);
+	vec2 across = vec2(abs(p.x)-.125,p.z+.005);
+	if (p.y < .585 || p.y > .70 || abs(p.x) < .075) return c;
+	float turn = degrees(atan(across.y,across.x));
+	if (turn < -140.) turn += 360.; // over the top, towards the neck
+	float behind = max(JOIN-turn,0.);
+	// Down to the same height behind as at the brooch.
+	float high = p.y-(p.x > 0. ? .6252 : .6279)+1.55e-6*behind*behind;
+	// There and back along the border.
+	float along = abs(mod(behind+SPAN,2.*SPAN)-SPAN)/SPAN;
+	vec2 uv = vec2((clamp(along,.004,.996)+(p.x > 0. ? 0. : 1.))*.5,clamp((.034-high)/.052,.004,.996));
+	vec3 drape = textureLod(shoulder_cloth,uv,0.).rgb;
+	// Above the border it is plain, with the shade of the plate under it.
+	float shade = dot(c,vec3(.3,.55,.15));
+	float steel = (1.-smoothstep(.28,.46,(c.b-c.r)/max(c.b,.01)))*(1.-smoothstep(.19,.25,c.r-c.b));
+	drape = mix(drape,CLOTH*mix(1.,clamp(.45+.75*shade,.5,1.12),steel),smoothstep(.016,.024,high));
+	// The end of the painted cloth is covered whole; farther back only the plate, not the hood.
+	float cover = max(steel,smoothstep(-32.,-22.,turn))*(1.-smoothstep(JOIN,JOIN+7.,turn))*smoothstep(.075,.085,abs(p.x));
+	// Below the border the plate shows, bare of the old edge that turned down there.
+	cover *= mix(smoothstep(-.0075,-.0055,high),1.,smoothstep(-28.,-14.,turn)*smoothstep(.6085,.6115,p.y));
+	// In front and towards the neck the rim of the plate runs along the top, between the cloth and the hood: cloth as well.
+	cover = max(cover,steel*smoothstep(JOIN-2.,JOIN,turn)*smoothstep(.022,.026,high)*smoothstep(.076,.082,abs(p.x))*smoothstep(-.075,-.065,p.z));
+	return mix(c,drape,cover);
+}
+
 vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
+	if (outfit == 14) c = shoulder_drape(c,p);
 	if (outfit == 6) return armor_tint(c); // neither green cloth nor bare skin
 	if (outfit == 9) {
 		// The blue cloth and enamel. As with robe 0006, left as painted until its colour is picked.
@@ -1243,13 +1338,19 @@ vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 		} else if (outfit == 12) {
 			// Under the arms it left the sides of the trunk blue: show the dark quilting there.
 			c = mix(c,vec3(.19,.16,.14)*(.6+c.g),smoothstep(.0,.04,c.b-c.r));
-		} else if (outfit == 13) {
+		} else if (outfit >= 13) {
 			// Slivers of the source's neck are left between its two collars: show the cloth of the inner one there.
 			float neck = smoothstep(.13,.20,c.r-c.b)*smoothstep(.52,.60,c.r)*step(.600,p.y)*step(length(p.xz),.080);
 			c = mix(c,vec3(.13,.19,.35)*(.5+.6*c.g),neck);
+			if (outfit == 14) {
+				// Behind the front cloth the source smeared gold down the lining of the cape: show plain cloth there.
+				float smear = cape*smoothstep(.2,.5,cape_inside)*(1.-smoothstep(.125,.140,abs(p.x)))
+					*smoothstep(.150,.160,p.y)*smoothstep(-.12,-.04,c.r-c.b);
+				c = mix(c,vec3(.170,.225,.365),smear);
+			}
 		}
 		float warmth = max(c.r-c.b,.01);
-		// The white cloth of armour 0008, the red of armour 0010, the blue of armour 0011: as painted until picked.
+		// The white cloth of armour 0008, the red of armour 0010, the blue of armours 0011 and 0012: as painted until picked.
 		float dyed;
 		float paint;
 		if (outfit == 10) {
@@ -1261,9 +1362,11 @@ vec3 suit_tint(vec3 c, vec3 p, float cape, float inside) {
 		} else if (outfit == 11) {
 			dyed = 0.; // scholar_cloth() below
 			paint = 0.;
-		} else if (outfit == 13) {
+		} else if (outfit >= 13) {
 			dyed = smoothstep(.02,.06,c.b-c.r)*smoothstep(.15,.28,(c.b-c.r)/max(c.b,.01));
 			paint = c.b/.60;
+			// On the cape all that is not gold is cloth, also where the paint runs from one into the other.
+			if (outfit == 14) dyed = max(dyed,smoothstep(.5,.9,cape)*(1.-smoothstep(.50,.53,p.y))*(1.-smoothstep(.02,.14,c.r-c.b)));
 		} else {
 			dyed = smoothstep(.91,.97,(c.r-c.g)/warmth)*smoothstep(.10,.18,warmth)*smoothstep(.38,.48,warmth/max(c.r,.01));
 			paint = c.r/.62;
@@ -1486,7 +1589,7 @@ void fragment() {
 	} else if (part == 7) {
 		// Project the embroidery in rest space so it follows the folds and pose.
 		vec2 pattern_uv = vec2(.5-rest.x/.478,1.-(y-CLOAK_BASE-GEAR_LIFT)/.522);
-		float gold = texture(cloak_pattern,pattern_uv).a;
+		float gold = max(texture(cloak_pattern,pattern_uv).a*step(rest.z,0.)*COLOR.g*max(step(y,.26),smoothstep(-.5,-.3,cloak_side)),1.-COLOR.r);
 		c = mix(cloak_color,vec3(.99,.73,.36),gold);
 	} else if ((part == 3 || part == 4) && !FRONT_FACING && x > .05 && y < .64) {
 		// The inside of the shells, seen through the armhole of a swinging arm.
@@ -1513,8 +1616,8 @@ void fragment() {
 			// Hide the throat inside the collars of robe 0007 and armour 0004, widening smoothly to a long neck above.
 			if (outfit >= 8) half_width = mix(.032,.041,smoothstep(.638,.660,y));
 			if (y < (is_robe() ? .625 : .56) || (y < .662 && x > half_width)) discard;
-			// The two collars of armour 0011 leave a gap, where the neck would show in front of and behind the inner one.
-			if (outfit == 13 && y < .650 && length(rest.xz) > .050) discard;
+			// The two collars of armours 0011 and 0012 leave a gap, where the neck would show in front of and behind the inner one.
+			if (outfit >= 13 && y < .650 && length(rest.xz) > .050) discard;
 		}
 		bool limb = x>.135+(.51-y)*.53 && y>.365 && y<.61;
 		float shade = dot(c,vec3(.3,.55,.15));

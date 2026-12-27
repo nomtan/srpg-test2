@@ -1,5 +1,5 @@
 extends RefCounted
-## Robes 0006, 0007 and 0009 and armours 0004, 0008, 0010 and 0011 for mini_model.gd. Each source is a whole bald character in one connected mesh, made on the
+## Robes 0006, 0007 and 0009 and armours 0004, 0008 and 0010 to 0012 for mini_model.gd. Each source is a whole bald character in one connected mesh, made on the
 ## proportions of the base body: cut(…) takes the head off and marks how the rest moves, for the shader:
 ## UV2 = weight of the arm, weight of the cape; COLOR = zero in red, green or blue for the front, back or side of a skirt,
 ## and in alpha for the lining of a cape.
@@ -21,6 +21,7 @@ const FITS := {
 	"armor/0009": {"back": .007, "limbs": .495, "boots": Vector2(.093,.004), "hands": .037},
 	"armor/0010": {"back": .028, "limbs": .505, "thighs": .295, "train": .22, "hands": .028},
 	"armor/0011": {"back": .004, "limbs": .515, "thighs": .285, "loose": .09},
+	"armor/0012": {"back": .055, "limbs": .525, "thighs": .285, "train": .18, "hands": .018},
 }
 const ARMPIT := .53
 const WAIST := .45

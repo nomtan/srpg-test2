@@ -61,6 +61,7 @@ const ARMPIT_RINGS: Array[Vector4] = [
 	Vector4(.112,.500,.048,.034), Vector4(.135,.494,.042,.030), Vector4(.160,.472,.040,.030), Vector4(.185,.456,.036,.030),
 ]
 const Robe := preload("res://scripts/character_edit/mini_robe.gd")
+const Cloak := preload("res://scripts/character_edit/mini_cloak.gd")
 const Horse := preload("res://scripts/character_edit/preview_horse.gd")
 ## How far behind the middle of the rider the horse stands.
 const HORSE_BACK := 0.04
@@ -87,7 +88,9 @@ var church_armor: Array[MeshInstance3D] = []
 var scholar_robe: Array[MeshInstance3D] = []
 var warrior_armor: Array[MeshInstance3D] = []
 var kingdom_armor: Array[MeshInstance3D] = []
+var kingdom_cape_armor: Array[MeshInstance3D] = []
 var cloak: Array[MeshInstance3D] = []
+var shoulder_cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var head_scale := 1.0
 var leg_ratio := 1.0
@@ -103,6 +106,9 @@ const Expressions := preload("res://scripts/character_edit/mini_expressions.gd")
 var expression := ""
 var gesture := ""
 var gesture_time := 0.
+## A cloak, or an outfit whose own cape needs the same room under a shield.
+var cloaked := false
+var caped := false
 var mouth := 0
 var brow := 0
 
@@ -114,9 +120,26 @@ static func asset_choices() -> Dictionary:
 	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values()}
 
+## How far the hair reaches out over the nape, to the side and back, for the hood of cloak 0001 to go around it.
+## Zero for hair that falls past the hood: it hangs over it.
+static var hair_reaches := {}
+static func _hair_reach(item: MeshInstance3D, fit: Vector4) -> Vector2:
+	var key := item.mesh.get_rid()
+	if hair_reaches.has(key): return hair_reaches[key]
+	var reach := Vector2.ZERO
+	for point: Vector3 in item.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		var p := point*fit.x+Vector3(0,fit.y,fit.z)
+		if p.z > -.03: continue
+		if p.y < .52:
+			reach = Vector2.ZERO
+			break
+		if p.y < .675: reach = reach.max(Vector2(absf(p.x),-p.z))
+	hair_reaches[key] = reach
+	return reach
+
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
 	"eye_type": 10, "brow_type": 11, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "scar": 4, "outfit": 14, "cloak": 2, "ears": 2}
+	"two_tone": 2, "scar": 4, "outfit": 15, "cloak": 3, "ears": 2}
 
 ## The outfit with a hood and an inner garment of their own colours, and those colours as painted.
 const SCHOLAR_ROBE := 11
@@ -209,7 +232,14 @@ func _build_model(settings := {}) -> void:
 	if outfit in [-1, 11]: _load_gear("armor/0009",scholar_robe)
 	if outfit in [-1, 12]: _load_gear("armor/0010",warrior_armor)
 	if outfit in [-1, 13]: _load_gear("armor/0011",kingdom_armor)
+	if outfit in [-1, 14]: _load_gear("armor/0012",kingdom_cape_armor)
 	if settings.is_empty() or int(settings.cloak) == 1: _load_gear("cloak/0001",cloak)
+	if settings.is_empty() or int(settings.cloak) == 2:
+		var item := MeshInstance3D.new()
+		item.mesh = Cloak.mesh()
+		_attach(item,7,null)
+		item.material_override.set_shader_parameter("cloak_fitted",true)
+		shoulder_cloak.append(item)
 
 
 # Armour 0002 is one connected mesh of a whole character. Drop the head above the sloping
@@ -354,6 +384,8 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 			item.mesh = _strip_head_from_fur(source.mesh,material.albedo_texture.get_image())
 		elif folder == "armor/0005":
 			item.mesh = _strip_head_from_steel(source.mesh,material.albedo_texture.get_image())
+		elif folder == "cloak/0001":
+			item.mesh = Cloak.mark_hood(source.mesh)
 		elif Robe.FITS.has(folder):
 			item.mesh = Robe.cut(folder,source.mesh,material.albedo_texture)
 		_attach(item,part,material.albedo_texture)
@@ -394,6 +426,8 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	mat.set_shader_parameter("part",part)
 	mat.set_shader_parameter("atlas",texture)
 	mat.set_shader_parameter("lining",Vector3(ARMPIT_COLOR.r,ARMPIT_COLOR.g,ARMPIT_COLOR.b))
+	if part == 8:
+		mat.set_shader_parameter("shoulder_cloth",preload("res://scripts/character_edit/mini_shoulder_cloth.png"))
 	if part == 7:
 		mat.set_shader_parameter("cloak_pattern",preload("res://scripts/character_edit/cloak_0001.svg"))
 	if part == 0:
@@ -452,6 +486,10 @@ func _change(key: String, value: Variant) -> void:
 		"cut":
 			for i in hairstyles.size():
 				hairstyles[i].visible = value == hairstyles[i].get_meta("index")
+			var reach := Vector2.ZERO
+			for item in hairstyles:
+				if item.visible: reach = _hair_reach(item, MINI_CUTS.values()[int(value)][1])
+			for piece in cloak: piece.material_override.set_shader_parameter("hair_reach", reach)
 			var cut_name: String = (MINI_CUTS.keys() + [""])[int(value)]
 			for model in models:
 				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < MINI_CUTS.size())
@@ -461,6 +499,8 @@ func _change(key: String, value: Variant) -> void:
 			models[1].material_override.set_shader_parameter("ear_reach", FEMALE_EAR_REACHES.get(cut_name, EAR_REACHES.get(cut_name, Vector3.ZERO)))
 			return
 		"outfit":
+			caped = value == 14
+			combat.cloaked = cloaked or caped
 			scarf.visible = value == 2
 			for piece in armor:
 				piece.visible = value == 3
@@ -484,10 +524,15 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 12
 			for piece in kingdom_armor:
 				piece.visible = value == 13
+			for piece in kingdom_cape_armor:
+				piece.visible = value == 14
 		"cloak":
-			combat.cloaked = value == 1
+			cloaked = value > 0
+			combat.cloaked = cloaked or caped
 			for piece in cloak:
 				piece.visible = value == 1
+			for piece in shoulder_cloak:
+				piece.visible = value == 2
 			return
 		"beard":
 			for i in beards.size():

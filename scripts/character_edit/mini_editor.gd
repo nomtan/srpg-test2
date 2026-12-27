@@ -305,7 +305,7 @@ func _ui() -> void:
 	_category("衣装")
 	_color("インナー","inner","544150")
 	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003","鎧 0005","セシリーローブ","神官ローブ","騎士団の鎧",
-		"教会騎士の鎧","研究者のローブ","戦士の鎧","王国騎士の鎧"])
+		"教会騎士の鎧","研究者のローブ","戦士の鎧","王国騎士の鎧","王国騎士の鎧（マントあり）"])
 	_color("服の色","cloth","456199")
 	_color("鎧・ベース","armor_base","f8e9dc")
 	_color("鎧・装飾","armor_trim","efb171")
@@ -316,7 +316,7 @@ func _ui() -> void:
 	outfit_rows = {"suit_cloth": func(outfit): return outfit != SCHOLAR_ROBE,
 		"robe_hood": func(outfit): return outfit == SCHOLAR_ROBE, "robe_inner": func(outfit): return outfit == SCHOLAR_ROBE}
 	_show_outfit_rows(fields.outfit.selected)
-	_pick("マント","cloak",["なし","マント 0001"])
+	_pick("マント","cloak",["なし","マント 0001","マント 0002"])
 	_color("マントの色","cloak_color","315db0")
 	_color_reset()
 	_category("武器・攻撃プレビュー")
