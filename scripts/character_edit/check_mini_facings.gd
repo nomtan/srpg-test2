@@ -88,7 +88,7 @@ func _check_stance(weapon: String, id: String, facing: String) -> void:
 			# The bow's plain ready stance dips in with the longest arms on the shortest legs, however it is turned.
 			if planted or (weapon == "bow" and id == "" and limits != Vector3.ONE) or (weapon == "katana" and not rig.blade_out): continue
 			for held: Array in _weapons(): _check(held[2] > -.001, at + ": in the ground %.3f" % held[2])
-	var turn: float = deg_to_rad(editor.Stances.FACINGS[facing].turn)
+	var turn: float = 0. if rig._stance().get("aside", false) else deg_to_rad(editor.Stances.FACINGS[facing].turn)
 	_check(is_equal_approx(editor.turner.rotation.y, turn), "%s %s: not turned" % [name, facing])
 	var gaze: float = editor.materials[0].get_shader_parameter("ex_gaze")
 	_check(is_equal_approx(gaze, -rig.FACING_GAZE * signf(turn)), "%s %s: eyes off the foe" % [name, facing])

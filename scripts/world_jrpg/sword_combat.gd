@@ -1288,19 +1288,22 @@ func _apply_character_toon(root: Node3D) -> void:
 	if _weapon_lit: return
 	apply_weapon_toon(root, _night_shade)
 
-static func apply_weapon_toon(root: Node3D, night_shade: bool) -> void:
+## painted: only the shading painted into the texture, no light bands or received shadows. On the small bumps of a Tripo
+## model the hard bands break into ragged patches.
+static func apply_weapon_toon(root: Node3D, night_shade: bool, painted := false) -> void:
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
 		if mesh.mesh == null: continue
 		for surface in mesh.mesh.get_surface_count():
 			var source := mesh.get_active_material(surface) as BaseMaterial3D
 			if source == null or source.albedo_texture == null: continue
-			var key := [source.albedo_texture, night_shade]
+			var key := [source.albedo_texture, night_shade, painted]
 			if not _toon_materials.has(key):
 				var toon := ShaderMaterial.new()
 				toon.shader = CHARACTER_TOON
 				toon.set_shader_parameter("base_color_texture", source.albedo_texture)
 				toon.set_shader_parameter("night_amount", 1.0 if night_shade else 0.0)
+				if painted: toon.set_shader_parameter("shade_strength", 0.0)
 				_toon_materials[key] = toon
 			mesh.set_surface_override_material(surface, _toon_materials[key])
 

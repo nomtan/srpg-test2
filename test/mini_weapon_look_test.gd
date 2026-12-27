@@ -101,7 +101,9 @@ func check_gauntlets() -> void:
 func check_axe() -> void:
 	pick("greataxe", "")
 	check(Motion.attacks("greataxe", true).map(func(entry: Array) -> String: return entry[1]) == Motion.attacks("greatsword", true).map(func(entry: Array) -> String: return entry[1]), "axe: other attacks than the greatsword")
-	check(editor.Stances.of("greataxe").size() == editor.Stances.of("greatsword").size(), "axe: other stances than the greatsword")
+	var shared: Array = editor.Stances.of("greatsword").map(func(id: String) -> String: return id.replace("greatsword", "greataxe"))
+	var own: Array = editor.Stances.of("greataxe").filter(func(id: String) -> bool: return not id in shared)
+	check(own == ["greataxe_spear"] and editor.Stances.of("greataxe").size() == shared.size() + 1, "axe: other stances than the greatsword's and the spear's")
 	for entry: Array in Motion.attacks("greataxe", true):
 		for i in 60: rig.animate(STEP, 0., 0)
 		rig.play(entry[1])

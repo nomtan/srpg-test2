@@ -72,6 +72,14 @@ func _run() -> void:
 					_check(rig.blade_out, at + ": blade not drawn")
 					var low: Vector3 = rig.hands.R.transform * Vector3(0, -rig.Gear.GS_HAND_SPACING, 0)
 					if editor.Stances.STANCES[id].hands.L.has("handle"): _check(rig.hands.L.position.distance_to(low) < .006, at + ": left hand off the handle %.3f" % rig.hands.L.position.distance_to(low))
+				var left: Dictionary = editor.Stances.STANCES[id].hands.L
+				if rig.kind in rig.TWO_HANDED and (left.has("handle") or left.has("shaft")):
+					var along: float = left.get("shaft", -left.get("apart", rig.Gear.GS_HAND_SPACING)) - rig.output.get("slide_R", 0.)
+					var on: Vector3 = rig.hands.R.transform * Vector3(0, along, 0)
+					_check(rig.hands.L.position.distance_to(on) < .006, at + ": left hand off the handle %.3f" % rig.hands.L.position.distance_to(on))
+					_check(editor.materials[0].get_shader_parameter("grip_left"), at + ": left hand open")
+					# The axe's bit and the broad blade reach below the tip.
+					_check((_weapons()[0][1] as Vector3).y > editor.Stances.STANCES[id].hands.R.get("clear", rig.GROUND_GAP) - .02, at + ": edge in the ground")
 				if rig.kind == "staff":
 					var local: Vector3 = rig.staff.transform.affine_inverse() * rig.hands.R.position
 					_check(Vector2(local.x, local.z).length() < .001 and local.y > -.45 and local.y < .28, at + ": staff out of the hand")
