@@ -23,6 +23,28 @@ const FITS := {
 	"armor/0011": {"back": .004, "limbs": .515, "thighs": .285, "loose": .09},
 	"armor/0012": {"back": .055, "limbs": .525, "thighs": .285, "train": .18, "hands": .018},
 }
+## Outfits 0013 to 0016 come without a head, larger than the base body, with the arms straight out to the sides and the depth
+## slanted from the one side to the other. _refit() brings them to the base body. Lengths here are those of the source, in metres.
+## "scale": to the base body, and how far the trunk then moves forward.
+## "slant": depth gained per metre to the side, at the heights SLANTS.
+## "thighs", "cloths" as above and "boots" as above, on the base body. "cape": has one, free of the back up to CAPE_TOP.
+## "tails": half axes around the legs, behind which all is coat. Its outside and lining must hang alike, or one comes through the other.
+const REFITS := {
+	"armor/0013": {"scale": .69, "back": -.006, "slant": [.10,.18,.20,.10], "thighs": .16, "cloths": .25, "tails": Vector2(.19,.115)},
+	"armor/0014": {"scale": .67, "back": .010, "slant": [.06,.12,.12,.04], "thighs": .25},
+	"armor/0015": {"scale": .69, "back": .0, "slant": [.10,.08,.18,.14], "boots": Vector2(.104,.005)},
+	"armor/0016": {"scale": .67, "back": -.004, "slant": [.08,.12,.14,.04], "thighs": .28, "cloths": .34, "cape": true},
+}
+const CHIP := 300 # vertices: loose pieces up to this size are specks around the clothes
+const SLANTS := [.06,.50,.80,.96]
+const CAPE_TOP := .70
+const SHOULDER := Vector2(.111,.590) # of the base body, where the axis of the sleeve starts
+const PALM := .262 # along the arm of the base body
+const SOURCE_SHOULDER := .150
+const SOURCE_PALM := .435
+const SOURCE_WRIST := .370
+const SLEEVE_WIDTH := .64
+const HAND_SIZE := .72
 const ARMPIT := .53
 const WAIST := .45
 const CROWN := .70
@@ -30,8 +52,14 @@ const COLLAR := .585
 const CHIN := .668
 static var cache := {}
 
+static func fits(folder: String) -> bool:
+	return FITS.has(folder) or REFITS.has(folder)
+
 static func cut(folder: String, mesh: Mesh, texture: Texture2D) -> ArrayMesh:
 	if cache.has(folder): return cache[folder]
+	if REFITS.has(folder):
+		cache[folder] = _refit(REFITS[folder], mesh)
+		return cache[folder]
 	var fit: Dictionary = FITS[folder]
 	var paint := texture.get_image()
 	if paint.is_compressed(): paint.decompress()
@@ -67,6 +95,114 @@ static func cut(folder: String, mesh: Mesh, texture: Texture2D) -> ArrayMesh:
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	cache[folder] = result
 	return result
+
+static func _refit(fit: Dictionary, mesh: Mesh) -> ArrayMesh:
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var unit := .01 if mesh.get_aabb().size.y > 10. else 1. # some are in centimetres
+	for i in points.size():
+		var p := points[i]*unit
+		var slant: float = fit.slant[0]
+		for k in 3: slant = lerpf(slant, fit.slant[k+1], clampf((p.y-SLANTS[k])/(SLANTS[k+1]-SLANTS[k]),0.,1.))
+		points[i] = Vector3(p.x, p.y, p.z+slant*p.x)
+		normals[i].x -= slant*normals[i].z
+	var weld := _weld(points)
+	indices = _drop_chips(indices, weld)
+	var cape := PackedByteArray()
+	cape.resize(points.size())
+	if fit.has("cape"):
+		cape = _connected(points, indices, weld, CAPE_TOP, func(p: Vector3) -> bool: return p.z < -.17 and p.y < .5)
+	# The middle of either sleeve and fist: the arms are not level, nor equally far forward.
+	var middles := []
+	for side: float in [-1.,1.]:
+		for reach: Vector2 in [Vector2(.22,.26), Vector2(.41,.46)]:
+			var low := Vector2.INF
+			var high := -Vector2.INF
+			for i in points.size():
+				var p := points[i]
+				if p.x*side < reach.x or p.x*side > reach.y or p.y < .70 or cape[i]: continue
+				low = low.min(Vector2(p.y,p.z))
+				high = high.max(Vector2(p.y,p.z))
+			middles.append((low+high)*.5)
+	var scale: float = fit.scale
+	var arms := PackedFloat32Array()
+	arms.resize(points.size())
+	var hung := PackedFloat32Array() # the top of the cape, above what _connected() finds
+	hung.resize(points.size())
+	for i in points.size():
+		var p := points[i]
+		var side := signf(p.x)
+		var x := absf(p.x)
+		var trunk := p*scale+Vector3(0.,0.,fit.back)
+		var arm := 0. if cape[i] else smoothstep(.115,.195,x)*smoothstep(.665,.700,p.y)
+		# The top of the cape hangs on the back of the shoulder: let it leave the trunk gradually.
+		if fit.has("cape") and p.y > CAPE_TOP:
+			hung[i] = smoothstep(.070,.100,-p.z)*(1.-smoothstep(CAPE_TOP,.82,p.y))
+			arm *= 1.-hung[i]
+		arms[i] = arm
+		points[i] = trunk
+		if arm > 0.:
+			var first := 0 if side < 0. else 2
+			var middle: Vector2 = middles[first].lerp(middles[first+1], (x-.24)/(.435-.24))
+			var wrist := PALM-(SOURCE_PALM-SOURCE_WRIST)*HAND_SIZE
+			var along := (x-SOURCE_SHOULDER)*wrist/(SOURCE_WRIST-SOURCE_SHOULDER) if x < SOURCE_WRIST else PALM+(x-SOURCE_PALM)*HAND_SIZE
+			var off := (Vector2(p.y,p.z)-middle)*lerpf(SLEEVE_WIDTH, HAND_SIZE, smoothstep(.33,SOURCE_WRIST,x))
+			var sleeve := Vector3(side*(SHOULDER.x+(along+off.x)*.70710678), SHOULDER.y+(off.x-along)*.70710678,
+				lerpf(-.004,.024,clampf((along-.06)/.20,0.,1.))+off.y)
+			points[i] = trunk.lerp(sleeve, arm)
+			normals[i] = normals[i].rotated(Vector3.BACK, -side*arm*PI*.25)
+		normals[i] = normals[i].normalized()
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = null
+	var legs := _legs(points, indices, weld, fit.thighs, fit.get("cloths", 0.)) if fit.has("thighs") else _boots(points, fit.boots)
+	if fit.has("tails"):
+		for i in points.size():
+			var p := points[i]
+			if p.z < 0. and p.y > fit.thighs: legs[i] *= 1.-smoothstep(.95,1.05,(Vector2(p.x,p.z)/(fit.tails as Vector2)).length())
+	var sleeves := PackedByteArray()
+	sleeves.resize(points.size())
+	for i in points.size(): sleeves[i] = int(arms[i] > .5)
+	_mark_parts(arrays, cape, sleeves, legs)
+	# The weights of the arms are known better than from where they lie now.
+	var weights: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	for i in points.size():
+		if not cape[i]: weights[i] = Vector2(arms[i], hung[i])
+	arrays[Mesh.ARRAY_TEX_UV2] = weights
+	arrays[Mesh.ARRAY_INDEX] = _part_sleeves(indices, cape, sleeves)
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return result
+
+# Leaves out the loose pieces of no more than CHIP vertices.
+static func _drop_chips(indices: PackedInt32Array, weld: PackedInt32Array) -> PackedInt32Array:
+	var parent := PackedInt32Array(range(weld.size()))
+	var roots := PackedInt32Array()
+	roots.resize(weld.size())
+	for i in range(0, indices.size(), 3):
+		var u := weld[indices[i]]
+		while parent[u] != u:
+			parent[u] = parent[parent[u]]
+			u = parent[u]
+		for k in [1,2]:
+			var v := weld[indices[i+k]]
+			while parent[v] != v:
+				parent[v] = parent[parent[v]]
+				v = parent[v]
+			parent[v] = u
+	var sizes := PackedInt32Array()
+	sizes.resize(weld.size())
+	for v in weld.size():
+		var u := weld[v]
+		while parent[u] != u: u = parent[u]
+		roots[v] = u
+		sizes[u] += 1
+	var kept := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		if sizes[roots[indices[i]]] > CHIP: kept.append_array([indices[i],indices[i+1],indices[i+2]])
+	return kept
 
 # Three stitched bars stand out of the left sleeve of robe 0009. The right one is plain: take its shape there.
 # sleeve_bars() in mini.gdshader covers their paint.

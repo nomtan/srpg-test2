@@ -9,6 +9,7 @@ var panel := PanelContainer.new()
 var details := PanelContainer.new()
 var height_label: Label
 var ear_length_row: Control
+var crest_row: Control
 var outfit_rows := {} # colour -> whether an outfit shows its row
 var categories := VBoxContainer.new()
 var category_group := ButtonGroup.new()
@@ -74,6 +75,7 @@ func _change(key: String, value: Variant) -> void:
 		super._change(key, value)
 		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1
 		if key == "outfit": _show_outfit_rows(value)
+		if key == "cloak" and crest_row: crest_row.visible = value != SCARF_CLOAK
 		if key in ["arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
 		return
 	for button in actions.get_children():
@@ -305,18 +307,21 @@ func _ui() -> void:
 	_category("衣装")
 	_color("インナー","inner","544150")
 	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003","鎧 0005","セシリーローブ","神官ローブ","騎士団の鎧",
-		"教会騎士の鎧","研究者のローブ","戦士の鎧","王国騎士の鎧","王国騎士の鎧（マントあり）"])
+		"教会騎士の鎧","研究者のローブ","戦士の鎧","王国騎士の鎧","王国騎士の鎧（マントあり）",
+		"商業ギルドの装束","村人A","次女","密偵"])
 	_color("服の色","cloth","456199")
 	_color("鎧・ベース","armor_base","f8e9dc")
 	_color("鎧・装飾","armor_trim","efb171")
 	_color("鎧・革","armor_leather","82482f")
-	_color("布（0002・ローブ・騎士団・教会騎士・戦士・王国騎士）","suit_cloth",SUIT_CLOTH)
+	_color("布（0002・ローブ・騎士団・教会騎士・戦士・王国騎士・商業ギルド・村人・次女・密偵）","suit_cloth",SUIT_CLOTH)
 	_color("フード","robe_hood",SCHOLAR_HOOD)
 	_color("ローブの内側","robe_inner",SCHOLAR_INNER)
 	outfit_rows = {"suit_cloth": func(outfit): return outfit != SCHOLAR_ROBE,
 		"robe_hood": func(outfit): return outfit == SCHOLAR_ROBE, "robe_inner": func(outfit): return outfit == SCHOLAR_ROBE}
 	_show_outfit_rows(fields.outfit.selected)
-	_pick("マント","cloak",["なし","マント 0001","マント 0002"])
+	_pick("マント","cloak",["なし","マント 0001","マント 0002","スカーフ"])
+	_pick("マントの紋章","cloak_crest",["なし","王国軍","教会","帝国軍","商業ギルド"],KINGDOM_CREST)
+	crest_row = column.get_child(-1)
 	_color("マントの色","cloak_color","315db0")
 	_color_reset()
 	_category("武器・攻撃プレビュー")
@@ -502,7 +507,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

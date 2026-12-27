@@ -89,8 +89,13 @@ var scholar_robe: Array[MeshInstance3D] = []
 var warrior_armor: Array[MeshInstance3D] = []
 var kingdom_armor: Array[MeshInstance3D] = []
 var kingdom_cape_armor: Array[MeshInstance3D] = []
+var guild_coat: Array[MeshInstance3D] = []
+var villager_clothes: Array[MeshInstance3D] = []
+var maid_dress: Array[MeshInstance3D] = []
+var spy_garb: Array[MeshInstance3D] = []
 var cloak: Array[MeshInstance3D] = []
 var shoulder_cloak: Array[MeshInstance3D] = []
+var scarf_cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var head_scale := 1.0
 var leg_ratio := 1.0
@@ -139,7 +144,17 @@ static func _hair_reach(item: MeshInstance3D, fit: Vector4) -> Vector2:
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
 	"eye_type": 10, "brow_type": 11, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "scar": 4, "outfit": 15, "cloak": 3, "ears": 2}
+	"two_tone": 2, "scar": 4, "outfit": 19, "cloak": 4, "cloak_crest": 5, "ears": 2}
+
+## The crests on the back of the cloaks, in the order of the menu.
+const CLOAK_CRESTS: Array[Texture2D] = [null,
+	preload("res://scripts/character_edit/cloak_crest_kingdom.svg"),
+	preload("res://scripts/character_edit/cloak_crest_church.svg"),
+	preload("res://scripts/character_edit/cloak_crest_empire.svg"),
+	preload("res://scripts/character_edit/cloak_crest_guild.svg")]
+const KINGDOM_CREST := 1
+## The entry of the cloak menu without a crest.
+const SCARF_CLOAK := 3
 
 ## The outfit with a hood and an inner garment of their own colours, and those colours as painted.
 const SCHOLAR_ROBE := 11
@@ -233,6 +248,10 @@ func _build_model(settings := {}) -> void:
 	if outfit in [-1, 12]: _load_gear("armor/0010",warrior_armor)
 	if outfit in [-1, 13]: _load_gear("armor/0011",kingdom_armor)
 	if outfit in [-1, 14]: _load_gear("armor/0012",kingdom_cape_armor)
+	if outfit in [-1, 15]: _load_gear("armor/0013",guild_coat)
+	if outfit in [-1, 16]: _load_gear("armor/0014",villager_clothes)
+	if outfit in [-1, 17]: _load_gear("armor/0015",maid_dress)
+	if outfit in [-1, 18]: _load_gear("armor/0016",spy_garb)
 	if settings.is_empty() or int(settings.cloak) == 1: _load_gear("cloak/0001",cloak)
 	if settings.is_empty() or int(settings.cloak) == 2:
 		var item := MeshInstance3D.new()
@@ -240,6 +259,11 @@ func _build_model(settings := {}) -> void:
 		_attach(item,7,null)
 		item.material_override.set_shader_parameter("cloak_fitted",true)
 		shoulder_cloak.append(item)
+	if settings.is_empty() or int(settings.cloak) == SCARF_CLOAK:
+		_load_gear("cloak/0003",scarf_cloak)
+		for piece in scarf_cloak:
+			piece.material_override.set_shader_parameter("cloak_fitted",true)
+			piece.material_override.set_shader_parameter("cloak_scarf",true)
 
 
 # Armour 0002 is one connected mesh of a whole character. Drop the head above the sloping
@@ -367,7 +391,7 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 		var part := 3 # torso
 		if folder.begins_with("cloak"):
 			part = 7
-		elif folder in ["armor/0002","armor/0003","armor/0005"] or Robe.FITS.has(folder):
+		elif folder in ["armor/0002","armor/0003","armor/0005"] or Robe.fits(folder):
 			part = 8 # the whole outfit, gloves included
 		elif bounds.position.y < .01:
 			part = 5 # boots
@@ -386,7 +410,9 @@ func _load_gear(folder: String, pieces: Array[MeshInstance3D]) -> void:
 			item.mesh = _strip_head_from_steel(source.mesh,material.albedo_texture.get_image())
 		elif folder == "cloak/0001":
 			item.mesh = Cloak.mark_hood(source.mesh)
-		elif Robe.FITS.has(folder):
+		elif folder == "cloak/0003":
+			item.mesh = Cloak.cut_scarf(source.mesh,material.albedo_texture)
+		elif Robe.fits(folder):
 			item.mesh = Robe.cut(folder,source.mesh,material.albedo_texture)
 		_attach(item,part,material.albedo_texture)
 		pieces.append(item)
@@ -430,6 +456,7 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 		mat.set_shader_parameter("shoulder_cloth",preload("res://scripts/character_edit/mini_shoulder_cloth.png"))
 	if part == 7:
 		mat.set_shader_parameter("cloak_pattern",preload("res://scripts/character_edit/cloak_0001.svg"))
+		mat.set_shader_parameter("cloak_crest",CLOAK_CRESTS[KINGDOM_CREST])
 	if part == 0:
 		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
 		mat.set_shader_parameter("drawn_eyes",preload("res://scripts/character_edit/mini_drawn_eyes.png"))
@@ -499,7 +526,7 @@ func _change(key: String, value: Variant) -> void:
 			models[1].material_override.set_shader_parameter("ear_reach", FEMALE_EAR_REACHES.get(cut_name, EAR_REACHES.get(cut_name, Vector3.ZERO)))
 			return
 		"outfit":
-			caped = value == 14
+			caped = value in [14, 18]
 			combat.cloaked = cloaked or caped
 			scarf.visible = value == 2
 			for piece in armor:
@@ -526,6 +553,14 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 13
 			for piece in kingdom_cape_armor:
 				piece.visible = value == 14
+			for piece in guild_coat:
+				piece.visible = value == 15
+			for piece in villager_clothes:
+				piece.visible = value == 16
+			for piece in maid_dress:
+				piece.visible = value == 17
+			for piece in spy_garb:
+				piece.visible = value == 18
 		"cloak":
 			cloaked = value > 0
 			combat.cloaked = cloaked or caped
@@ -533,6 +568,13 @@ func _change(key: String, value: Variant) -> void:
 				piece.visible = value == 1
 			for piece in shoulder_cloak:
 				piece.visible = value == 2
+			for piece in scarf_cloak:
+				piece.visible = value == SCARF_CLOAK
+			return
+		"cloak_crest":
+			for piece in cloak + shoulder_cloak:
+				piece.material_override.set_shader_parameter("cloak_crest", CLOAK_CRESTS[int(value)])
+			for piece in cloak: piece.mesh = Cloak.marked if value == KINGDOM_CREST else Cloak.plain_back()
 			return
 		"beard":
 			for i in beards.size():
