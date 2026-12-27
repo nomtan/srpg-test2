@@ -10,6 +10,8 @@ const PALETTES := {
 }
 @export_enum("hero", "sage", "merchant", "knight", "enemy") var palette_name := "hero"
 var sprite: Sprite3D
+## Flat disc under the feet of the 2D sprite.
+var shadow: MeshInstance3D
 var walking := false
 var running := false
 var world_facing := Vector3(0, 0, 1)
@@ -68,7 +70,7 @@ func _ready() -> void:
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	add_child(sprite)
-	var shadow := MeshInstance3D.new()
+	shadow = MeshInstance3D.new()
 	var disc := CylinderMesh.new()
 	disc.top_radius = 0.42
 	disc.bottom_radius = 0.42

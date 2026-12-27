@@ -35,7 +35,7 @@ func _run() -> void:
 	_check_blows("slash_clip", ["L", "R"], [])
 	_check_blows("overhead_clip", ["L", "R", "R"], [2])
 	_check_blows("skill_clip", ["L", "R", "R", "L", "L", "R"], [2, 4, 5])
-	_check(not editor.sheathe_button.visible, "fists: can be put away")
+	_check(editor.sheathe_button.visible, "fists: cannot be put away")
 	if not failed: print("Mini spear and fists: every attack from every stance and facing at the slider limits passed.")
 	quit(1 if failed else 0)
 

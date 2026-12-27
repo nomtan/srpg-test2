@@ -17,6 +17,7 @@ func run() -> void:
 	root.add_child(actor)
 	actor.set_process(false)
 	check(actor.use_3d and actor.model.visible and not actor.sprite.visible, "3D is default; original sprite remains available")
+	check(not actor.shadow.visible, "3D: no disc under the feet")
 	# The staff keeps the Body's walk and a run built from it; the greatsword brings a stance and gait of its own.
 	actor.set_weapon("staff")
 	check(actor.walk_clip == "walk" and actor.run_clip == "gait/run" and is_equal_approx(actor.animation_player.get_animation("gait/run").length, RunCycle.LENGTH), "Staff: run built from walk")
@@ -29,6 +30,7 @@ func run() -> void:
 	sprite_actor.use_3d = false
 	root.add_child(sprite_actor)
 	check(sprite_actor.sprite.visible and not sprite_actor.model.visible and not sprite_actor.animation_player.is_playing(), "Can start in original 2D mode")
+	check(sprite_actor.shadow.visible, "2D: keeps the disc under the feet")
 	sprite_actor.free()
 	if "--capture" in OS.get_cmdline_user_args():
 		await capture()

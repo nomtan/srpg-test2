@@ -108,7 +108,7 @@ func _check_stance(weapon: String, id: String, facing: String) -> void:
 	if facing != "left": return
 	if name in POINTED:
 		var way: Vector3 = _weapons()[0][1]
-		_check(absf(rad_to_deg(atan2(way.x, way.z))) < 25., "%s: points %.0f degrees past the foe" % [name, rad_to_deg(atan2(way.x, way.z))])
+		_check(absf(rad_to_deg(atan2(way.x, way.z))) < (30. if rig._stance().get("aside", false) else 25.), "%s: points %.0f degrees past the foe" % [name, rad_to_deg(atan2(way.x, way.z))])
 
 
 ## Every attack and the walk: ahead while they last, no jump of the weapon hand, and back to the turned stance.

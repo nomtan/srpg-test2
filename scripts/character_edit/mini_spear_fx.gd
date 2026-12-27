@@ -6,7 +6,7 @@ const DUST := Color(.93, .91, .86)
 const TAKE_OFF := .26
 const DUST_TIME := .34
 ## The point of the spear in the ground, ahead of the feet.
-const POINT := .92
+const POINT := 1.05
 const SHOCK := .60
 
 

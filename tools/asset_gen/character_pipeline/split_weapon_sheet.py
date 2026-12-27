@@ -23,14 +23,14 @@ kit.SIZE = 2048
 # sheet; rows: the heights of the weapon on its sheet; grip: where along it (sheet x) the palm goes.
 # slim: from where to where the handle is wrapped, and how much thinner it is made, for the mini's small fists to close on it.
 # tip: from the palm to the tip; length: the whole of it, foot of which is below the palm. mini_arsenal.gd's TIPS, STAFF_FOOT
-# and SHIELD_FOOT, and mini_axe.gd's TIP and FOOT, are these.
+# and SHIELD_FOOT, and the TIP and FOOT of mini_axe.gd and mini_spear_prop.gd, are these.
 # stretch: a plain length of the shaft, from the foot up at the size of "drawn", that is lengthened to make up "length":
 # neither the shaft gets thicker nor the head larger.
 WEAPONS = {
     "sword": {"sheet": 1, "rows": (.75, 1.1), "grip": -.231, "tip": .6075, "straight": True},
     "shield": {"sheet": 1, "rows": (.27, .75), "height": .5531, "grip_height": .3167},
-    "greatsword": {"sheet": 1, "rows": (-.1, .27), "grip": -.245, "tip": .9281, "straight": True, "slim": (-.365, -.230, .96)},
-    "spear": {"sheet": 2, "rows": (.70, 1.1), "length": 1.20, "foot": .40},
+    "greatsword": {"sheet": 1, "rows": (-.1, .27), "grip": -.245, "tip": .9281, "straight": True, "slim": (-.372, -.218, .72)},
+    "spear": {"sheet": 2, "rows": (.70, 1.1), "length": 1.38, "foot": .46, "drawn": 1.20, "stretch": (.21, .72)},
     "gauntlets": {"sheet": 2, "rows": (.30, .70)},
     "axe": {"sheet": 2, "rows": (-.1, .30), "grip": -.186, "tip": 1.06},
     "dagger": {"sheet": 3, "rows": (.75, 1.1), "grip": -.144, "tip": .4309, "straight": True},

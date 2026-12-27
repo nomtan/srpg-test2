@@ -10,6 +10,9 @@ const HAS := {KINGDOM: ["sword_only", "sword_shield", "greatsword", "greataxe", 
 ## The loadouts that have no model but a series' (id -> the series they always take).
 const ONLY := {"greataxe": KINGDOM}
 const GAUNTLETS := "gauntlets"
+## The end of the cuff of the gauntlets on the arms at rest (left; the right mirrors): CUFF of split_weapon_sheet.py down
+## the arm from the shoulder.
+const GAUNTLET_CUFF := Vector3(.18525, .52575, .012)
 ## From the palm to the tip of the weapons that are not as long as the loadouts' own (MiniCombat.TIPS), and to the foot of
 ## the staff and the shield: the sizes split_weapon_sheet.py gives them.
 const TIPS := {KINGDOM: {"sword_only": .6075, "sword_shield": .6075, "greatsword": .9281, "dual_daggers": .4309, "staff": .525}}
@@ -25,6 +28,7 @@ const ARROW_REST := Vector3(.006, .04, 0)
 const STAFF_GEM := Color("#5fd3f2")
 
 static var _meshes := {}
+static var _gauntlets := {}
 
 
 ## The ids as the recipes save them, "" (the loadouts' own models) first.
@@ -72,3 +76,44 @@ static func model(series: String, id: String) -> Node3D:
 	item.mesh = found.mesh
 	root.add_child(item)
 	return root
+
+
+## One of the gauntlets (outward: +1 left, -1 right) off the arm: from the end of its cuff, +Y to the fingers, +Z out of
+## the back of the hand.
+static func gauntlet(series: String, outward: float) -> Node3D:
+	var root := Node3D.new()
+	var key := [series, outward]
+	if not _gauntlets.has(key):
+		var found := part(series, GAUNTLETS)
+		if found.is_empty(): return root
+		_gauntlets[key] = _one_side(found.mesh, outward)
+	var item := MeshInstance3D.new()
+	item.mesh = _gauntlets[key]
+	root.add_child(item)
+	return root
+
+
+static func _one_side(mesh: Mesh, outward: float) -> ArrayMesh:
+	var along := Vector3(outward, -1, 0).normalized()
+	var back := Vector3(outward, 1, 0).normalized()
+	var frame := Transform3D(Basis(along.cross(back), along, back), GAUNTLET_CUFF * Vector3(outward, 1, 1)).affine_inverse()
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var kept := PackedInt32Array()
+	var faces: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for i in range(0, faces.size(), 3):
+		if signf(points[faces[i]].x) == outward: kept.append_array(faces.slice(i, i + 3))
+	# Only the vertices in use, so that the bounds are those of the one.
+	var moved := {}
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in kept:
+		if not moved.has(index):
+			moved[index] = moved.size()
+			surface.set_uv((arrays[Mesh.ARRAY_TEX_UV] as PackedVector2Array)[index])
+			surface.set_normal(frame.basis * normals[index])
+			surface.add_vertex(frame * points[index])
+		surface.add_index(moved[index])
+	surface.set_material(mesh.surface_get_material(0))
+	return surface.commit()

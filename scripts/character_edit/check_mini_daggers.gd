@@ -24,16 +24,22 @@ func _run() -> void:
 	quit(1 if failed else 0)
 
 
-## Both tips out of the ground, no jump of either hand, and back to the stance.
+## Both tips out of the ground, no jump of either hand, and back to the stance, the hands already in its grip.
 func _check_attack(id: String, entry: Array, at: String) -> void:
 	for i in 40: rig.animate(STEP, 0., 0)
 	var before := [rig.hands.R.position, rig.hands.L.position]
+	var held: Dictionary = rig.wrists.duplicate()
+	var last: String = rig.state
 	rig.play(entry[1])
 	_check(not rig.action.is_empty(), at + ": does not start")
 	var low := INF
-	for i in 70:
+	for i in 90:
 		if rig.player.is_playing(): rig.player.advance(STEP)
 		rig.animate(STEP, 0., 0)
+		if last == "attack" and rig.state == "idle" and entry[1] != "guard_clip":
+			for side: String in ["R", "L"]:
+				_check((rig.wrists[side] as Quaternion).angle_to(held[side]) < deg_to_rad(45.), at + ": hand %s turns over after the attack" % side)
+		last = rig.state
 		for weapon: Array in _weapons(): low = minf(low, weapon[1].y)
 		if i == 0:
 			for index in 2: _check(_weapons()[index][0].origin.distance_to(before[index]) < .1, at + ": the hand jumps")

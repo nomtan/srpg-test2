@@ -51,8 +51,9 @@ func check_models() -> void:
 				rig.animate(STEP, 0., 0)
 				check(editor.fields.weapon_look.get_parent().visible == (id not in ["", "katana", "greataxe"]), at + ": the menu")
 				var kingdom: bool = Arsenal.of(id, look) != ""
-				check(rig.gauntlets.visible == (id == "fists" and kingdom), at + ": gauntlets")
+				check(rig.gauntlets.visible == (id == "fists" and kingdom and not sheathed), at + ": gauntlets")
 				check(editor.models[0].material_override.get_shader_parameter("gauntlets") == rig.gauntlets.visible, at + ": hands in the gauntlets")
+				if id == "fists": check_worn_gauntlets(kingdom and sheathed, at)
 				if id in ["", "fists"]: continue
 				var held: Array = meshes(rig.staff if rig.staff != null else rig.hands.L if id == "bow" and not sheathed else rig.hands.R)
 				check(not held.is_empty() and held.all(func(item: MeshInstance3D) -> bool: return is_kingdom(item) == kingdom), at + ": the wrong model")
@@ -81,6 +82,19 @@ func check_models() -> void:
 		check(low > 0., "%s put away: its foot at %.3f" % [id, low])
 		print("  %s put away: foot %.3f above the ground" % [id, low])
 	editor.sheathe_button.set_pressed_no_signal(false)
+
+## Put away, a gauntlet hangs on either hip, fingers down; else none does.
+func check_worn_gauntlets(worn: bool, at: String) -> void:
+	for side: String in rig.hands:
+		var hung: Array = meshes(rig.hands[side])
+		check(hung.size() == int(worn), at + ": gauntlets on the hips")
+		if hung.is_empty(): continue
+		var box: AABB = rig.hands[side].transform * hung[0].get_parent().transform * hung[0].mesh.get_aabb()
+		var outward := 1. if side == "L" else -1.
+		check(box.get_center().x * outward > .08 and absf(box.size.x) < .2, "%s: %s gauntlet at %s" % [at, side, box])
+		check(box.position.y > .1 and box.end.y < rig._pelvis().y + .3 and rig.hands[side].transform.basis.y.y < -.9, "%s: %s gauntlet does not hang: %s" % [at, side, box])
+	if not rig.kind.begins_with("stowed_"): return
+	check(rig.gear.stowed and rig.gear.clip_for("slash_clip") == "", at + ": can still attack")
 
 func check_gauntlets() -> void:
 	pick("fists", Arsenal.KINGDOM)

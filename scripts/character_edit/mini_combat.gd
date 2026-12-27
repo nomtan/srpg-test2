@@ -60,6 +60,13 @@ const HIP_SWORD_BACK := .45
 const HIP_DAGGER_GRIP := Vector3(.124, .42, .15)
 const HIP_DAGGER_DROP := .70
 const HIP_DAGGER_LENGTH := .53
+# The gauntlets, one on each hip as the daggers: the cuff's end, from which they hang fingers down, their backs outward.
+const HIP_GAUNTLET_CUFF := Vector3(.112, .50, .125)
+const HIP_GAUNTLET_DROP := .97
+const HIP_GAUNTLET_LENGTH := .25
+const HIP_GAUNTLET_FLARE := 35.
+# Smaller than on the arm, clear of the swinging hand.
+const HIP_GAUNTLET_SIZE := .82
 # The hilts sit close at the waist, out of the way of the swinging hand, the blades turned out past the thigh (degrees).
 const HIP_SWORD_FLARE := 3.
 const HIP_DAGGER_FLARE := 9.
@@ -73,7 +80,7 @@ const BACK_WORN := ["stowed_greatsword", "stowed_greataxe", "stowed_bow", "stowe
 # Swung in both hands, off the shoulder: mini_greatsword.gd and mini_axe.gd.
 const TWO_HANDED := ["greatsword", "greataxe"]
 # Nothing to put away: they stay as they are.
-const NOT_WORN := ["", "none", "fists"]
+const NOT_WORN := ["", "none"]
 # How far down its length the spear hangs on the back.
 const BACK_SPEAR_DROP := .04
 # And the axe, whose head stands clear over the shoulder.
@@ -81,7 +88,8 @@ const BACK_AXE_DROP := .127
 # Its handle, a little more aslant than the others' to end above the ground: toward its foot.
 const BACK_AXE_FOOT := Vector3(.79, -1, 0)
 # Weapons put away on the hips, and the sides they hang on.
-const HIP_WORN := {"stowed_sword_only": ["L"], "stowed_sword_shield": ["L"], "stowed_katana": ["L"], "stowed_dual_daggers": ["R", "L"]}
+const HIP_WORN := {"stowed_sword_only": ["L"], "stowed_sword_shield": ["L"], "stowed_katana": ["L"], "stowed_dual_daggers": ["R", "L"],
+	"stowed_fists": ["R", "L"]}
 # How far the upper arm and the forearm hang out from the side (degrees): an empty arm as mini.gdshader's, and one
 # passing outside a weapon on the hip, with this much of the swing.
 const ARM_FREE := Vector2(10., 10.)
@@ -401,6 +409,9 @@ func equip(id: String) -> void:
 				keys = Spear.clips()
 				_slashes(Spear.slashes(), Spear.impacts())
 				_cast_fx(Spear.CASTS, Spear.RAISE, SpearFx.new()).plant_clip = Spear.PLANT
+		"stowed_fists":
+			if not _series().is_empty():
+				for side: String in hands: _hang_gauntlet(side)
 		"fists":
 			keys = Fists.clips()
 			_slashes(Fists.slashes(), Fists.impacts())
@@ -424,9 +435,9 @@ func equip(id: String) -> void:
 	_uniform("cloak_pressed", id in ["stowed_sword_shield", "stowed_greatsword", "stowed_greataxe", "stowed_bow", "stowed_staff", "stowed_spear"])
 
 
-## The weapon is put away on the back: the unarmed idle and walk.
+## The weapon is put away on the back, or there is none to see (bare fists): the unarmed idle and walk.
 func on_back() -> bool:
-	return kind in BACK_WORN
+	return kind in BACK_WORN or (kind == "stowed_fists" and _series().is_empty())
 
 
 ## The bow's stances and skill poses leave the drawing hand open.
@@ -462,7 +473,7 @@ func _stance() -> Dictionary:
 ## The loadout's own stance, {} where mini_weapon_stances.gd does not have it.
 func _own_stance() -> Dictionary:
 	var spec: Dictionary = Stances.STANDARD.get(kind, {})
-	return Stances.LEFT.get(kind, spec) if facing == "left" else spec
+	return Stances.LEFT.get(kind, spec) if facing == "left" else Stances.RIGHT.get(kind, spec) if facing == "right" else spec
 
 
 ## A pose of the chosen stance, turned the way it faces. Left in the ground by a skill, the sword stays where it is.
@@ -647,6 +658,14 @@ func _mount_series(side: String, id: String, at := Vector3.ZERO) -> Node3D:
 	model.position = at
 	hands[side].add_child(model)
 	return model
+
+
+## The gauntlet of one side, to hang on the hip.
+func _hang_gauntlet(side: String) -> void:
+	var model := Arsenal.gauntlet(_series(), _s(side))
+	model.scale = Vector3.ONE * HIP_GAUNTLET_SIZE
+	if field_toon: Gear.apply_weapon_toon(model, true, true)
+	hands[side].add_child(model)
 
 
 func _shape_staff(prop: Prop) -> void:
@@ -2101,7 +2120,7 @@ func _apply(pose: Dictionary) -> void:
 				rotation = _wrist_turn(fore, pose["grip_" + side], axis)
 			elif state == "attack":
 				# One way round all along: the nearer one changes in the middle of a stab.
-				rotation = _wrist_turn(fore, pose["grip_" + side], axis, true)
+				rotation = _wrist_turn(fore, pose["grip_" + side], axis, not _regrips(side))
 			# The hand turns over on its way into another state, not at once.
 			if blend_time < blend_length: rotation = (wrist_from[side] as Quaternion).slerp(rotation, smoothstep(0., 1., blend_time / blend_length))
 			wrists[side] = rotation
@@ -2189,6 +2208,10 @@ func _apply(pose: Dictionary) -> void:
 		for side: String in ["R", "L"]:
 			var at := _pelvis() + Vector3(_s(side) * HIP_DAGGER_GRIP.x, HIP_DAGGER_GRIP.y * _leg_length(), HIP_DAGGER_GRIP.z)
 			hands[side].transform = pose.hips * _on_hip(at, HIP_DAGGER_DROP, HIP_DAGGER_LENGTH, HIP_DAGGER_FLARE, _s(side))
+	elif kind == "stowed_fists":
+		for side: String in ["R", "L"]:
+			var at := _pelvis() + Vector3(_s(side) * HIP_GAUNTLET_CUFF.x, HIP_GAUNTLET_CUFF.y * _leg_length(), HIP_GAUNTLET_CUFF.z)
+			hands[side].transform = pose.hips * _on_hip(at, HIP_GAUNTLET_DROP, HIP_GAUNTLET_LENGTH, HIP_GAUNTLET_FLARE, _s(side))
 	elif kind == "stowed_katana":
 		_katana_frames()
 		hands.R.transform = pose.hips * sheath_rest
@@ -2227,6 +2250,22 @@ func _wrist_turn(fore: Basis, grip: Basis, axis: Vector3, forehand := false) -> 
 	var rest := Basis(axis, along, axis.cross(along))
 	var turn := (fore.transposed() * grip * rest.transposed()).get_rotation_quaternion()
 	return -turn if turn.w < 0. else turn
+
+
+## Whether a dagger's hand may change to the reverse grip by now: on the way back to a stance that holds it so. It changes
+## at once, in the swing of the arm; left to the stance, the hand would turn over after the body has come to rest.
+func _regrips(side: String) -> bool:
+	if action.is_empty() or player.is_playing() and player.current_animation_position < keys[action][-2].t: return false
+	return _ends_reversed(side)
+
+
+## Whether the attack ends in a stance with this hand's dagger in the reverse grip.
+func _ends_reversed(side: String) -> bool:
+	if keys[action][-1].has("blade"): return false
+	var pose: Dictionary = clip_poses[-1]
+	var upper := Basis(Quaternion(Vector3(_s(side), -1, 0).normalized(), pose["upper_" + side]))
+	var fore := Basis(Quaternion(upper * Vector3(_s(side), -1, 0).normalized(), pose["fore_" + side])) * upper
+	return (fore * Vector3.BACK).dot((pose["grip_" + side] as Basis).y) < 0.
 
 
 ## A fist on the katana's handle: the whole forearm turned until its thumb side looks along the handle, and what is left

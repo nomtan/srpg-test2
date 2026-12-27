@@ -305,7 +305,7 @@ func set_sheathed(enabled: bool) -> void:
 
 ## True when the current weapon can be sheathed.
 func can_sheathe() -> bool:
-	# The mini body wears every weapon but its bare fists.
+	# The mini body wears every weapon; bare fists are only lowered.
 	return current_weapon() not in mini.NOT_WORN if mini else current_weapon() in SwordCombat.SHEATHABLE
 
 ## Whether the current model can carry the loadout: an edited character only what the edit screens
@@ -372,6 +372,8 @@ func set_3d_enabled(enabled: bool) -> void:
 	if not model: return
 	model.visible = enabled
 	sprite.visible = not enabled
+	# The 3D model casts a real shadow.
+	shadow.visible = not enabled
 	if enabled:
 		_update_model()
 	elif animation_player:

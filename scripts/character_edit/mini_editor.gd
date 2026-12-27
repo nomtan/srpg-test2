@@ -18,7 +18,10 @@ var pages := TabContainer.new()
 var controls := VBoxContainer.new()
 var zoom := 1.0
 var dragging := false
-var pitch := 0.0
+## Looking down a little by default, so the cells on the floor show.
+const PITCH := -.24
+var pitch := PITCH
+var ground := preload("res://scripts/character_edit/field_floor.gd").new(preload("res://scripts/character_edit/saved_character.gd").FIELD_SCALE)
 var sheathe_button := CheckButton.new()
 var weapon_index := 0
 var stance_menu := OptionButton.new()
@@ -32,12 +35,15 @@ const EXPRESSION_SECONDS := 1.4
 var expression_buttons := {}
 var expression_tour := CheckButton.new()
 var expression_time := 0.0
+var monster_editor: Node3D # the other side of the screen, made when first opened
 
 func _ready() -> void:
 	_build_model()
+	pivot.add_child(ground)
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.position.z = 3
+	camera.position.z = 20
+	camera.far = 60.
 	camera.environment = Environment.new()
 	camera.environment.background_mode = Environment.BG_COLOR
 	camera.environment.background_color = Color("d9dade")
@@ -51,6 +57,21 @@ func _ready() -> void:
 	_ui()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+## Puts this screen away and opens the monster one (scripts/monster_edit/monster_editor.gd), or the other way round.
+func show_monsters(on: bool) -> void:
+	if on and monster_editor == null:
+		monster_editor = load("res://scripts/monster_edit/monster_editor.gd").new()
+		add_child(monster_editor)
+		monster_editor.leave.connect(show_monsters.bind(false))
+	dragging = false
+	(panel.get_parent() as CanvasLayer).visible = not on
+	pivot.visible = not on
+	pivot.process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
+	set_process(not on)
+	set_process_unhandled_input(not on)
+	if monster_editor: monster_editor.set_active(on)
+	if not on: camera.make_current()
 
 func _change(key: String, value: Variant) -> void:
 	if key == "mount":
@@ -242,6 +263,10 @@ func _ui() -> void:
 	panel.add_theme_stylebox_override("panel",bg)
 	var stack := VBoxContainer.new()
 	panel.add_child(stack)
+	var mode := preload("res://scripts/character_edit/edit_mode_switch.gd").new()
+	mode.setup(false)
+	mode.picked.connect(show_monsters)
+	stack.add_child(mode)
 	_label(stack,"CHARACTER   /   02",14,ACCENT)
 	_label(stack,"キャラクターエディット",17)
 	height_label = _label(stack,"",17,ACCENT)
@@ -393,13 +418,13 @@ func _ui() -> void:
 		else:
 			if group.get_pressed_button(): group.get_pressed_button().button_pressed = false
 			_set_gesture(GESTURES.keys()[index-1]))
-	_label(controls,"ドラッグで回転    /    ホイールで拡大    /    右クリックで戻す",13,Color("444855")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label(controls,"ドラッグで回転    /    ホイールで拡大    /    右クリックで戻す    /    升目＝フィールドの1マス",13,Color("444855")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 # Expressions are only tried on here, like the gestures: a saved character does not store one.
 func _expression_page() -> void:
 	var views := HBoxContainer.new()
 	column.add_child(views)
-	for view: Array in [["顔をアップ", 2.6], ["全身", 1.]]:
+	for view: Array in [["顔をアップ", 2.6, 0.], ["全身", 1., PITCH]]:
 		var button := Button.new()
 		button.text = view[0]
 		button.custom_minimum_size.y = 38
@@ -407,7 +432,7 @@ func _expression_page() -> void:
 		button.pressed.connect(func():
 			zoom = view[1]
 			pivot.rotation.y = 0.
-			pitch = 0.
+			pitch = view[2]
 			_layout())
 		views.add_child(button)
 	expression_tour.text = "順番に再生"
@@ -480,7 +505,8 @@ func _layout() -> void:
 	var focus := lerpf(height*(.5+.08*armed),height-.33+.155*(head_scale-1.),clampf(zoom-1.,0.,1.))
 	camera.rotation = Vector3(pitch, 0., 0.)
 	var target := Vector3(0,focus,0)
-	camera.position = target + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,3.)
+	camera.position = target + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,20.)
+	ground.look(Vector3.ZERO, camera.size)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -493,7 +519,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				MOUSE_BUTTON_RIGHT:
 					zoom = 1.
 					pivot.rotation.y = 0
-					pitch = 0.
+					pitch = PITCH
 			_layout()
 	if event is InputEventMouseMotion and dragging and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		pivot.rotation.y += event.relative.x*.012

@@ -48,15 +48,18 @@ const PLANT_HAND := {"at": Vector3(-.78, .22, .44), "elbow": Vector3(-.5, -1, -.
 # trailing behind on the right.
 const WAKI_BODY := {"hip": Vector3(0, -.17, 0), "stance": .32, "yaw": -18., "hip_yaw": -12., "pitch": 6., "look": 1.,
 	"step": Vector3(0, 0, -.26), "back": Vector3(0, 0, .26)}
+# The right elbow is drawn back and the forearm points ahead under the handle, palm up, its fingers closing around the front.
+# With an edge the forearm takes the whole turn to the handle (MiniCombat._close_hands); left to the wrist, it is wrung.
+# The left elbow keeps that turn well short of half a circle, where it would go the other way round (broad shoulders).
 const WAKI_HANDS := {
-	"R": {"at": Vector3(.04, -.65, .66), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(-.74, -.30, -.60), "clear": .03},
-	"L": {"handle": true, "elbow": Vector3(1, -.4, -.3)},
+	"R": {"at": Vector3(-.10, -.52, .62), "elbow": Vector3(-.4, -1, -.6), "blade": Vector3(-.85, -.28, -.45), "edge": Vector3(0, -1, .3), "clear": .03},
+	"L": {"handle": true, "elbow": Vector3(1, 0, .4), "apart": .115},
 }
 # The axe's bit reaches further down than its tip. The hands are far apart on its long handle: the right one toward the
 # head (slide), the left one toward the foot.
 const WAKI_AXE_HANDS := {
-	"R": {"at": Vector3(-.18, -.72, .50), "elbow": WAKI_HANDS.R.elbow, "blade": WAKI_HANDS.R.blade, "clear": .22, "slide": -.08},
-	"L": {"handle": true, "elbow": WAKI_HANDS.L.elbow, "apart": .28},
+	"R": {"at": Vector3(-.18, -.72, .50), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(-.74, -.30, -.60), "clear": .22, "slide": -.08},
+	"L": {"handle": true, "elbow": Vector3(1, -.4, -.3), "apart": .28},
 }
 const SHIELD_DOWN := {"at": Vector3(.44, -.70, .26), "elbow": Vector3(1, -.3, -.5), "shield": Vector3(.9, 0, .7)}
 # The one-handed sword's own: a half crouch, the point at the foe.
@@ -77,10 +80,35 @@ const SPEAR_SLIDE := .22
 const SPEAR_BODY := {"hip": Vector3(0, -.17, 0), "stance": .32, "yaw": -20., "hip_yaw": -12., "pitch": 6., "look": .9,
 	"step": Vector3(0, 0, -.26), "back": Vector3(0, 0, .26)}
 const SPEAR_TURN := {"R": 46., "L": 12.}
-const SPEAR_HAND := {"at": Vector3(-.22, -.68, .20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.44, .36, .84), "slide": SPEAR_SLIDE}
-const SPEAR_FORE_HAND := {"shaft": .27, "elbow": Vector3(1, -.8, -.1)}
-# The axe held as the spear, its hands twice as far apart.
-const AXE_FORE_HAND := {"shaft": SPEAR_FORE_HAND.shaft * 2., "elbow": SPEAR_FORE_HAND.elbow}
+const SPEAR_HAND := {"at": Vector3(-.22, -.68, .12), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.40, .27, .87), "slide": SPEAR_SLIDE}
+# Well ahead of the body, the arm nearly straight.
+const SPEAR_FORE_HAND := {"shaft": .34, "elbow": Vector3(1, -.8, -.1)}
+# The spear's two stances with the body turned to the right, and in the mirror to the left. To the front (STANDARD.spear,
+# spear_low) the chest looks further ahead, the hands as far apart.
+const SPEAR_ASIDE := {
+	"weapon": "spear",
+	"breath": 3.2,
+	"mirrors": true,
+	"aside": true,
+	"body": SPEAR_BODY,
+	"turn": SPEAR_TURN,
+	"hands": {"R": SPEAR_HAND, "L": SPEAR_FORE_HAND},
+}
+const SPEAR_LOW_ASIDE := {
+	"weapon": "spear",
+	"breath": 3.,
+	"mirrors": true,
+	"aside": true,
+	"body": {"hip": Vector3(0, -.34, 0), "stance": .44, "yaw": -18., "hip_yaw": -12., "pitch": 14., "look": .9, "nod": -4.,
+		"step": Vector3(0, 0, -.28), "back": Vector3(0, 0, .28)},
+	"turn": {"R": 48., "L": 16.},
+	"hands": {
+		"R": {"at": Vector3(-.31, -.66, -.16), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.38, -.04, .92)},
+		"L": {"shaft": .35, "elbow": Vector3(1, -.4, -.2)},
+	},
+}
+# The axe held as the spear, its hands further apart.
+const AXE_FORE_HAND := {"shaft": .54, "elbow": SPEAR_FORE_HAND.elbow}
 # That stance with the body turned to the right, and in the mirror to the left: the shaft passes the side of the body.
 const AXE_FRONT_ASIDE := {
 	"weapon": "greataxe",
@@ -186,7 +214,7 @@ const STANCES := {
 			"L": {"hip": true},
 		},
 	},
-	# The spear's own stance (STANDARD.spear), the left hand twice as far ahead. Turned aside it is AXE_FRONT_ASIDE; here
+	# The spear's own stance (STANDARD.spear), the left hand further ahead. Turned aside it is AXE_FRONT_ASIDE; here
 	# the chest looks further ahead, and the shaft passes before it.
 	"greataxe_spear": {
 		"label": "前構え",
@@ -326,17 +354,17 @@ const STANCES := {
 			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
 		},
 	},
+	# The rear hand at the hip, the shaft all but level.
 	"spear_low": {
 		"label": "下段の構え",
 		"weapon": "spear",
 		"breath": 3.,
-		"mirrors": true,
-		"body": {"hip": Vector3(0, -.34, 0), "stance": .44, "yaw": -18., "hip_yaw": -12., "pitch": 14., "look": .9, "nod": -4.,
+		"body": {"hip": Vector3(0, -.34, 0), "stance": .44, "yaw": -4., "hip_yaw": -8., "pitch": 14., "look": .9, "nod": -4.,
 			"step": Vector3(0, 0, -.28), "back": Vector3(0, 0, .28)},
 		"turn": {"R": 48., "L": 16.},
 		"hands": {
-			"R": {"at": Vector3(-.40, -.34, .22), "elbow": Vector3(-1, .3, -.5), "blade": Vector3(.36, -.40, .84)},
-			"L": {"shaft": .27, "elbow": Vector3(1, -.4, -.2)},
+			"R": {"at": Vector3(-.31, -.66, -.20), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.48, -.04, .87)},
+			"L": {"shaft": .35, "elbow": Vector3(1, -.4, -.2)},
 		},
 	},
 	# staff_shoulder's and staff_planted's postures.
@@ -452,10 +480,13 @@ const STANDARD := {
 	"spear": {
 		"weapon": "spear",
 		"breath": 3.2,
-		"mirrors": true,
-		"body": SPEAR_BODY,
+		"body": {"hip": SPEAR_BODY.hip, "stance": SPEAR_BODY.stance, "yaw": -6., "hip_yaw": -8., "pitch": 6., "look": .9,
+			"step": SPEAR_BODY.step, "back": SPEAR_BODY.back},
 		"turn": SPEAR_TURN,
-		"hands": {"R": SPEAR_HAND, "L": SPEAR_FORE_HAND},
+		"hands": {
+			"R": {"at": Vector3(-.17, -.68, .06), "elbow": SPEAR_HAND.elbow, "blade": Vector3(.50, .27, .82), "slide": SPEAR_SLIDE},
+			"L": SPEAR_FORE_HAND,
+		},
 	},
 	# A boxer's: both fists before the chin.
 	"fists": {
@@ -478,6 +509,8 @@ const STANDARD := {
 ## body is not: it holds the weapon at the foe.
 const LEFT := {
 	"greataxe_spear": AXE_FRONT_ASIDE,
+	"spear": SPEAR_ASIDE,
+	"spear_low": SPEAR_LOW_ASIDE,
 	"sword_only": {
 		"weapon": "sword_only",
 		"breath": 3.2,
@@ -600,7 +633,7 @@ const LEFT := {
 	},
 }
 ## Those turned to the right that are not the front's turned by TURN.
-const RIGHT := {"greataxe_spear": AXE_FRONT_ASIDE}
+const RIGHT := {"greataxe_spear": AXE_FRONT_ASIDE, "spear": SPEAR_ASIDE, "spear_low": SPEAR_LOW_ASIDE}
 ## The bow's own stance has no entry above (SwordCombat.BW_READY): what of it is held otherwise, turned to the left.
 const LEFT_BOW := {"bow": Vector3(.30, -.8, .56), "bow_up": Vector3(-.54, .5, .84)}
 

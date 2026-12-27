@@ -1,0 +1,356 @@
+extends Node3D
+## The monster side of the edit screen (samples/JRPGCharacterEdit2.tscn): pick a monster, watch its moves and attacks,
+## change its size and what it holds. Shares nothing with the character side (mini_editor.gd) but the switch between
+## them. Another monster is one more entry in MONSTERS, plus its effects in monster_fx.gd.
+signal leave
+
+const ModeSwitch := preload("res://scripts/character_edit/edit_mode_switch.gd")
+const MonsterFx := preload("res://scripts/monster_edit/monster_fx.gd")
+const Floor := preload("res://scripts/character_edit/field_floor.gd")
+const ACCENT := Color("f2cd99")
+const MUTED := Color("a9adb8")
+## scene: an enemy_character.gd scene, as placed on the field. yaw: how it first stands (degrees). view: width and
+## height to keep in sight and shadow: half its footprint (metres).
+## attacks: [label, clip, note, how much wider the view opens]. fx: its own effects script, where monster_fx.gd is not it.
+const MONSTERS := {
+	"boar": {"label": "猪", "scene": "res://scenes/characters/enemies/boar.tscn", "yaw": 58., "view": Vector2(2.9, 1.75), "shadow": Vector2(.55, 1.05),
+		"attacks": [["突進", "attack_charge", "地面を掻いて溜め、高速で駆けて体当たり", 1.8], ["頭突き攻撃", "attack_headbutt", "軽く溜めて踏み込み、頭突きから牙を振り上げる", 1.55],
+			["ステップ突進", "attack", "通常攻撃。ひと跳びして鼻先でぶつかる", 1.35]]},
+	"goblin": {"label": "ゴブリン", "scene": "res://scenes/characters/enemies/goblin.tscn", "yaw": 42., "view": Vector2(2.2, 1.75), "shadow": Vector2(.55, .45),
+		"attacks": [["通常攻撃", "attack", "右手の剣で斬りつける", 1.], ["横２段薙ぎ", "attack_sweep", "右から左、返す刀で左から右", 1.35],
+			["３段突き", "attack_thrust", "素早く２回突き、溜めて踏み込み突き", 1.2], ["スキル発動１", "attack_skill", "低く構えて溜め、胸を張って咆哮", 1.4]],
+		"weapons": {"scimitar": "曲刀", "hand_axe": "片手斧", "longsword": "ロングソード", "staff": "杖", "none": "なし"},
+		"shields": {"round": "円盾", "kite": "カイトシールド", "none": "なし"}},
+	"bear_claude": {"label": "熊", "scene": "res://scenes/characters/enemies/bear_claude.tscn", "fx": preload("res://scripts/monster_edit/bear_claude_fx.gd"),
+		"yaw": 48., "view": Vector2(3.3, 2.3), "shadow": Vector2(.7, 1.1),
+		"attacks": [["通常攻撃", "attack", "右手を振りかぶって振り下ろす", 1.5],
+			["両手叩きつけ", "attack_slam", "立ち上がって両手を振りかぶり、同時に振り下ろす", 1.95],
+			["２段攻撃", "attack_double", "両手を振りかぶり、右手、左手の順に振り下ろす", 1.95],
+			["スキル発動１", "attack_skill", "低く構えて溜め、立ち上がって両腕を広げ咆哮", 1.6]]},
+}
+const MOVES := [["待機", "idle"], ["歩く", "walk"], ["走る", "run"]]
+const REACTIONS := [["ガード", "guard"], ["被弾", "hit"], ["ダウン", "death"]]
+## Seconds a clip's last pose stays before the next thing plays.
+const REST := .35
+const LIE := 1.4
+
+var monsters := {} # id -> its scene, kept once shown
+var id := ""
+var monster: Node3D
+var move := "idle"
+var clip := "idle" # what is playing: the move, or an attack / reaction
+var repeat := false
+var speed := 1.
+var pivot := Node3D.new()
+var camera := Camera3D.new()
+var ground := Floor.new(1., .34)
+var layer := CanvasLayer.new()
+var panel := PanelContainer.new()
+var details := PanelContainer.new()
+var controls := VBoxContainer.new()
+var column: VBoxContainer
+var now_playing: Label
+var list_buttons := {}
+var clip_buttons := {}
+var move_buttons := {}
+var zoom := 1.
+var pitch := -.24
+var dragging := false
+var follow := Vector3.ZERO # in the pivot's space, so turning the view turns about the monster
+var room := 1.
+var _wait := 0.
+
+
+func _ready() -> void:
+	add_child(pivot)
+	add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.far = 60.
+	camera.environment = Environment.new()
+	camera.environment.background_mode = Environment.BG_COLOR
+	camera.environment.background_color = Color("d9dade")
+	pivot.add_child(ground)
+	_ui()
+	get_viewport().size_changed.connect(_frame)
+	show_monster(MONSTERS.keys()[0])
+
+
+## Shows or puts away the whole screen; put away, nothing of it runs.
+func set_active(on: bool) -> void:
+	visible = on
+	layer.visible = on
+	dragging = false
+	process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+	if on: camera.make_current()
+
+
+func show_monster(next: String) -> void:
+	if monster:
+		monster.hide()
+		monster.process_mode = Node.PROCESS_MODE_DISABLED
+	id = next
+	if not monsters.has(id): monsters[id] = _bring(id)
+	monster = monsters[id]
+	monster.show()
+	monster.process_mode = Node.PROCESS_MODE_INHERIT
+	for key: String in list_buttons: list_buttons[key].set_pressed_no_signal(key == id)
+	ground.stand(monster.footprint)
+	_fill_details()
+	if not has_clip(move): move = "idle"
+	for entry: Array in MOVES: move_buttons[entry[1]].visible = has_clip(entry[1])
+	_reset_view()
+	play_move(move)
+
+
+func _bring(which: String) -> Node3D:
+	var made: Node3D = load(MONSTERS[which].scene).instantiate()
+	pivot.add_child(made)
+	made.get_node("NameLabel").hide()
+	for entry: Array in MOVES:
+		if made.animation_player.has_animation(entry[1]): made.animation_player.get_animation(entry[1]).loop_mode = Animation.LOOP_LINEAR
+	var player: AnimationPlayer = made.animation_player
+	player.animation_finished.connect(func(done: StringName) -> void:
+		if monster == made: _wait = LIE if done == &"death" else REST)
+	var fx: Node3D = MONSTERS[which].get("fx", MonsterFx).new()
+	fx.name = "Fx"
+	made.get_node("Model").add_child(fx)
+	fx.setup(made, which)
+	return made
+
+
+func has_clip(which: String) -> bool:
+	return monster.animation_player.has_animation(which)
+
+
+func play_move(which: String) -> void:
+	move = which
+	_play(which)
+
+
+## An attack or a reaction: once, then back to the move (again and again with くり返し).
+func play_once(which: String) -> void:
+	_play(which)
+
+
+func _play(which: String) -> void:
+	clip = which
+	_wait = 0.
+	monster.animation_player.speed_scale = speed
+	# A move eases in from the end of an attack; an attack starts sharply.
+	monster.play_animation(which, .2 if which == move else .08)
+	for entry: Array in MOVES: move_buttons[entry[1]].set_pressed_no_signal(entry[1] == which)
+	for key: String in clip_buttons: clip_buttons[key].set_pressed_no_signal(key == which)
+	now_playing.text = _note(which)
+
+
+func _note(which: String) -> String:
+	for entry: Array in MONSTERS[id].attacks:
+		if entry[1] == which: return entry[2]
+	return ""
+
+
+func _process(delta: float) -> void:
+	if _wait > 0.:
+		_wait -= delta * speed
+		if _wait <= 0.: _play(clip if repeat else move)
+	var wider := 1.
+	for entry: Array in MONSTERS[id].attacks:
+		if entry[1] == clip: wider = entry[3]
+	room = lerpf(room, wider, 1. - exp(-6. * delta))
+	var body := _body()
+	# A little behind the body, so a charge is seen to pull away.
+	follow = follow.lerp(body, 1. - exp(-7. * delta))
+	ground.shade(body, MONSTERS[id].shadow * monster.scale.x)
+	_frame()
+
+
+## Over which spot of the floor the body is.
+func _body() -> Vector3:
+	var skeleton: Skeleton3D = monster.skeleton
+	var hips := skeleton.find_bone("Hips")
+	var moved := skeleton.get_bone_global_pose(hips).origin - skeleton.get_bone_global_rest(hips).origin
+	var at := pivot.global_basis.inverse() * (skeleton.global_basis * moved)
+	return Vector3(at.x, 0, at.z)
+
+
+func _reset_view() -> void:
+	zoom = 1.
+	pitch = -.24
+	pivot.rotation.y = deg_to_rad(MONSTERS[id].yaw)
+	follow = Vector3.ZERO
+	room = 1.
+	_frame()
+
+
+func _frame() -> void:
+	if monster == null: return
+	var size := get_viewport().get_visible_rect().size
+	panel.position = Vector2(18, 18)
+	panel.size = Vector2(252, size.y - 36)
+	details.position = Vector2(panel.get_rect().end.x + 12, 18)
+	details.size = Vector2(352, size.y - 36)
+	var sidebar := details.get_rect().end.x + 18.
+	controls.position = Vector2((size.x + sidebar) * .5 - controls.get_combined_minimum_size().x * .5, size.y - 82)
+	var grown: float = monster.scale.x
+	var view: Vector2 = MONSTERS[id].view * maxf(grown, .6)
+	camera.size = maxf((view.y + .35) * size.y / maxf(size.y - 100., 1.), view.x * size.y / maxf(size.x - sidebar, 1.)) * room / zoom
+	camera.rotation = Vector3(pitch, 0, 0)
+	var target := pivot.basis * follow + Vector3.UP * view.y * .42
+	camera.position = target + camera.basis * Vector3(-sidebar * .5 * camera.size / size.y, -30. * camera.size / size.y, 20.)
+	ground.look(follow, camera.size)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT: dragging = event.pressed
+		if event.pressed:
+			match event.button_index:
+				MOUSE_BUTTON_WHEEL_UP: zoom = minf(3., zoom * 1.12)
+				MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(.4, zoom / 1.12)
+				MOUSE_BUTTON_RIGHT: _reset_view()
+	if event is InputEventMouseMotion and dragging and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		pivot.rotation.y += event.relative.x * .012
+		pitch = clampf(pitch - event.relative.y * .009, -PI * .48, 0.)
+
+
+# --- The panels --------------------------------------------------------------------------------
+
+func _label(parent: Control, caption: String, size := 16, color := Color.WHITE) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	parent.add_child(label)
+	return label
+
+
+func _button(parent: Control, caption: String, height: float, pressed: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size.y = height
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.toggle_mode = true
+	button.add_theme_color_override("font_pressed_color", ACCENT)
+	button.pressed.connect(pressed)
+	parent.add_child(button)
+	return button
+
+
+func _ui() -> void:
+	add_child(layer)
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color("262932")
+	back.set_corner_radius_all(18)
+	back.set_content_margin_all(20)
+	for side: PanelContainer in [panel, details]:
+		side.add_theme_stylebox_override("panel", back)
+		layer.add_child(side)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 8)
+	panel.add_child(stack)
+	var mode := ModeSwitch.new()
+	mode.setup(true)
+	mode.picked.connect(func(_monsters: bool) -> void: leave.emit())
+	stack.add_child(mode)
+	_label(stack, "MONSTER   /   01", 14, ACCENT)
+	_label(stack, "モンスターエディット", 17)
+	stack.add_child(HSeparator.new())
+	var group := ButtonGroup.new()
+	for key: String in MONSTERS:
+		var button := _button(stack, "%02d    %s" % [list_buttons.size() + 1, MONSTERS[key].label], 48, show_monster.bind(key))
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.button_group = group
+		list_buttons[key] = button
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	details.add_child(scroll)
+	column = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 8)
+	# Clear of the scroll bar.
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_right", 14)
+	scroll.add_child(margin)
+	margin.add_child(column)
+	layer.add_child(controls)
+	var bar := HBoxContainer.new()
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	controls.add_child(bar)
+	for entry: Array in MOVES:
+		var button := _button(bar, entry[0], 40, play_move.bind(entry[1]))
+		button.custom_minimum_size.x = 96
+		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		move_buttons[entry[1]] = button
+	_label(controls, "ドラッグで回転    /    ホイールで拡大    /    右クリックで戻す    /    升目＝フィールドの1マス", 13, Color("444855")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _section(title: String) -> void:
+	column.add_child(HSeparator.new())
+	_label(column, title, 15, ACCENT)
+
+
+func _row(title: String, field: Control) -> void:
+	var row := HBoxContainer.new()
+	column.add_child(row)
+	_label(row, title).custom_minimum_size.x = 112
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.custom_minimum_size.y = 36
+	row.add_child(field)
+
+
+func _percent(title: String, low: int, high: int, start: float, changed: Callable) -> void:
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = 5
+	slider.value = roundf(start * 100.)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box := HBoxContainer.new()
+	box.add_child(slider)
+	var number := _label(box, "%d%%" % slider.value, 14, ACCENT)
+	number.custom_minimum_size.x = 45
+	slider.value_changed.connect(func(value: float) -> void:
+		number.text = "%d%%" % value
+		changed.call(value * .01))
+	_row(title, box)
+
+
+func _pick(title: String, options: Dictionary, current: String, changed: Callable) -> void:
+	var menu := OptionButton.new()
+	for key: String in options: menu.add_item(options[key])
+	menu.select(options.keys().find(current))
+	menu.item_selected.connect(func(index: int) -> void: changed.call(options.keys()[index]))
+	_row(title, menu)
+
+
+func _fill_details() -> void:
+	for old in column.get_children():
+		column.remove_child(old)
+		old.queue_free()
+	clip_buttons.clear()
+	var info: Dictionary = MONSTERS[id]
+	_label(column, info.label, 23, ACCENT)
+	_section("攻撃アニメーション")
+	for entry: Array in info.attacks: clip_buttons[entry[1]] = _button(column, entry[0], 44, play_once.bind(entry[1]))
+	now_playing = _label(column, "", 13, MUTED)
+	now_playing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	now_playing.custom_minimum_size.y = 38
+	_section("リアクション")
+	var row := HBoxContainer.new()
+	column.add_child(row)
+	for entry: Array in REACTIONS: clip_buttons[entry[1]] = _button(row, entry[0], 38, play_once.bind(entry[1]))
+	_section("再生")
+	var again := CheckButton.new()
+	again.text = "くり返し再生"
+	again.button_pressed = repeat
+	again.toggled.connect(func(on: bool) -> void: repeat = on)
+	column.add_child(again)
+	_percent("再生速度", 10, 150, speed, func(value: float) -> void:
+		speed = value
+		monster.animation_player.speed_scale = value)
+	_section("見た目")
+	_percent("大きさ", 50, 200, monster.scale.x, func(value: float) -> void: monster.scale = Vector3.ONE * value)
+	if info.has("weapons"): _pick("武器", info.weapons, monster.weapon_id, func(key: String) -> void: monster.set_weapon(key))
+	if info.has("shields"): _pick("盾", info.shields, monster.shield_id, func(key: String) -> void: monster.set_shield(key))

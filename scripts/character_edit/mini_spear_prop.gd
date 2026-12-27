@@ -1,8 +1,9 @@
 extends Node3D
 ## The mini body's spear, built from primitives as fantasy_prop.gd's staff: a wooden shaft, the binding with its cords and
 ## a leaf-shaped steel head. Local Y points to the tip, the origin is where the rear hand holds it.
-const TIP := .80
-const FOOT := .40
+## As long as split_weapon_sheet.py makes the kingdom's.
+const TIP := .92
+const FOOT := .46
 const HEAD := .205
 const RADIUS := .0125
 const WOOD := Color("#7a4d38")

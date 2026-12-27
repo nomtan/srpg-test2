@@ -133,6 +133,27 @@ Godotテストは4 Body×4 Face、単一Skeleton、4クリップ中のhead追従
 - クリップ（`CLIPS['skeleton']`）: `idle`（開いた脚の上で揺れ、4本の武器が少しずつずれて揺れる、頭蓋が傾く）、`walk`（がに股でカタカタ歩く。上の腕は脚と逆、下の腕はさらに逆に振れる）、攻撃2種 `attack`（体を右へひねって曲刀とメイスを振りかぶり、踏み込んで2本同時に叩きつけ、続けて鎌を横から引っかける）と `attack_flurry`（4本の腕を大きく広げて沈み、小さく跳びながらその場で1回転して4つの刃で周囲を薙ぎ、正面を向いて着地。回転は `Root` のZ回転、しゃがみは pose の `hips` キーで腰だけを下げる）、`guard`（円盾を前へ掲げ、曲刀とメイスを胸の前で構えて腰を落とす）、`hit`（のけぞって4本の腕が跳ねる）、`death`（4.1秒。頭蓋を天へ向けて腕を振り上げ、武器が垂れ、がに股の脚が外へ折れて崩れ落ち、肋骨が前へ折れ頭蓋が垂れた骨の山になる）。
 - Godot: `scenes/characters/enemies/skeleton.tscn`（Modelは4.6倍＝フードの先まで約4m、武器を広げた幅約3.4m、`footprint` 2（4m四方）、`max_hp` 4）。`enemy_character.gd` の `EXTRA_ATTACKS` に `attack_flurry` を追加し、`attack_clips()` は `attack` と `attack_flurry` を返す。SRPG戦闘のステータスは `srpg_battle.gd` の `ENEMY_STATS.skeleton`。`verify_enemy.gd` は叩きつけで上の両手が下がること、回転して正面に戻ること、死亡後に元の位置で崩れることを確認する。
 
+### 猪（boar）とゴブリンの追加技
+
+`--id boar` で作る。骨格とクリップは `enemy_boar.py`、ゴブリンの追加技は `enemy_goblin_attacks.py`、足先・手首・刃の向きを置いて手足を解くIKは `enemy_ik.py`。原本は前足が2.5cm浮いているので `BOAR_PITCH` だけ前へ傾けて4本足で立たせる。
+
+- 猪のクリップ: `idle` / `walk` / `run` / `attack`（ステップ突進）/ `attack_headbutt`（頭突き）/ `attack_charge`（突進）/ `guard` / `hit` / `death`。攻撃は `Hips` の移動で前へ出て、元の位置に戻って終わる（突進は体長の2.2倍）。
+- ゴブリンの追加クリップ: `attack_sweep`（横２段薙ぎ）/ `attack_thrust`（３段突き）/ `attack_skill`（スキル発動１）。既存クリップの動きは同じ（`attack` だけは人間の横薙ぎの時刻に合わせて0.93秒から0.6秒に速めた。フィールドと戦闘にも効く）。`EXTRA_ATTACKS` には入れていないので、フィールドと戦闘では使われない。
+- 追加クリップと `attack` のキーは秒で書き、人間の片手剣（`mini_sword.gd` の `CUT`＋`BACKHAND` / `THRUST_KEYS` / `ROAR_KEYS`、`attack` は `CUT`＋`CUT_END`）と同じ時刻に合わせる。30fpsでは粗いので120fps（`FINE_FPS`）で焼き、`quicken()` がGLB内の時刻を戻す。`goblin/model.glb.import` の `animation/fps` は120のままにする。
+- 斬撃は人間と同じ `SwordSlashPlayer` と `mini_sword.gd` の `slashes()` を使い、`monster_fx.gd` の `sword_slashes()` で大きさと位置だけゴブリンに合わせる。通常攻撃の帯だけは、クリップ中の剣の通り道から作る（`_read_cut()` / `_lay_cut()`、武器を替えると長さも変わる）。人間側の色や時間を変えるとゴブリンも変わる（動きのキーは別なので手で合わせる）。
+- ゴブリンの手: 剣を切り出した跡の拳の穴を `close_fist` が埋め、欠けた柄を `restore_handle` が補う。`arms_off_legs` と `rigid` で、手が腿を引っ張らず剣と一緒に動く。
+- 見るだけなら `--no-export --preview <dir> --columns 12 --clips attack_charge` が速い。
+- モンスターエディット: `samples/JRPGCharacterEdit2.tscn` の左上「モンスター」。`scripts/monster_edit/monster_editor.gd` の `MONSTERS` に1件足すと増える。土煙などは `monster_fx.gd` の `CUES`（猪はクリップのフレーム番号、ゴブリンは秒）。確認は `scripts/monster_edit/check_monster_editor.gd`。床の升目は両画面共通の `scripts/character_edit/field_floor.gd` で、フィールドの戦闘マス（1.5m）と同じ。キャラはフィールドで1.5倍になるので、キャラ画面では1マス＝1.0で描く。
+
+### 熊（bear_claude）
+
+`--id bear_claude` で作る。原本は `tripo/enemy/bear`、骨格とクリップは `enemy_bear_claude.py`。
+
+- 原本の掃除（`clean`）: 尻尾から地面まで下がる板と、右前足の下に貼りついた切れ端を外し、穴を閉じる。原本は上書きしない。
+- 腕は `arm.<Side>`（接地か振るか、角度、開き、伸び、手首）で書く。角度は体の起こし方に左右されないので、キーの間は弧になる。
+- クリップ: `idle` / `walk` / `run` / `attack`（右手）/ `attack_slam`（両手同時）/ `attack_double`（右、左の２段）/ `attack_skill`（咆哮）/ `guard` / `hit` / `death`。
+- エフェクトは `scripts/monster_edit/bear_claude_fx.gd`。人間の片手剣の斬撃（`mini_sword.gd` の `SLASH_ARC`）を手の通り道に敷く。振り下ろしのコマを変えたら `BLOWS` / `LANDINGS` / `ROAR` も合わせる。
+
 ## ガーディアン（guardian）
 
 ガーディアンはキャラクターが1体ずつ装備できるスタンドのような存在。将来は装備したガーディアンからステータスやスキルを得るが、現状はビジュアル（出現・返還）のみ。`assets/characters/tripo/guardian/<id>/model.glb` は原本で上書きしない。`tools/asset_gen/character_pipeline/build_guardian.py` が `build_enemy.py` のヘルパー（Armature生成・ポーズ合成・プレビュー）を使ってリグとクリップを付け、`assets/characters/guardian/<id>/model.glb` へ出力する。

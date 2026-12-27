@@ -112,8 +112,8 @@ const GUARD_KEYS := [
 const CASTS := {ROAR: .33, RAISE: .36, PLANT: STRIKES}
 
 # The streak of a stab: center of its near end over the actor, length and half width.
-const STREAK := [Vector3(0, .54, .52 + SLIDE), .95, .055]
-const LUNGE_STREAK := [Vector3(.0, .52, .62 + SLIDE), 1.35, .11]
+const STREAK := [Vector3(0, .54, .64 + SLIDE), .95, .055]
+const LUNGE_STREAK := [Vector3(.0, .52, .74 + SLIDE), 1.35, .11]
 const STREAK_TIME := .045
 const AIM_RISE := {"mid": 0., "high": 6., "low": -5.}
 
@@ -187,7 +187,7 @@ static func slashes() -> Dictionary:
 			stab.mesh = Sword._streak(spec[1], spec[2])
 			return stab)
 	var dive := _ink(LANDS - .035, .05)
-	dive.offset = Vector3(0, 1.9, .30)
+	dive.offset = Vector3(0, 1.9, .43)
 	dive.rotation_degrees = Vector3(78, 0, 0)
 	dive.mesh = Sword._streak(1.75, .15)
 	out[JUMP] = [dive]
@@ -197,7 +197,7 @@ static func slashes() -> Dictionary:
 		var y := WHIRL_AXIS.normalized()
 		var x := Vector3.BACK.slide(y).normalized()
 		ring.rotation_degrees = Basis(x, y, x.cross(y)).get_euler() * 180. / PI
-		ring.radius = .66
+		ring.radius = .78
 		ring.width = .2
 		ring.sweep_degrees = 340.
 		ring.afterglow_time = .1

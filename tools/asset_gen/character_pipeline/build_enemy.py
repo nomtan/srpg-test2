@@ -4,7 +4,8 @@ The source (assets/characters/tripo/enemy/<id>/model.glb) is read only. Stray pi
 floating around the model are dropped, the held weapon and shield (if any) are cut out into their own
 GLBs, a small skeleton fitted to the model's own pose is added, the body is skinned by distance to the
 bones, and in-place clips are keyed: idle / walk / attack / guard / hit / death. Each enemy has its own
-skeleton and clip set (CLIPS): the goblin is a biped, the wolf a quadruped without equipment.
+skeleton and clip set (CLIPS): the goblin is a biped, the wolf a quadruped without equipment. Clips whose hands
+and feet are placed rather than turned come from enemy_boar.py and enemy_goblin_attacks.py (enemy_ik.py).
 
 Equipment is swappable at runtime. Every weapon GLB is posed in one grip frame (origin in the fist,
 +Y along the blade, +X across it) and every shield GLB in one shield frame (origin on the back face,
@@ -14,14 +15,16 @@ The cut-out weapon and shield, plus project weapons re-posed into the same frame
 assets/characters/enemy/equipment/{weapon,shield}/<id>/model.glb.
 
     blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_enemy.py -- --id goblin
-    (--id wolf for the wolf; add --preview <dir> to render a contact sheet of every clip)
+    (--id wolf for the wolf, --id boar for the boar; add --preview <dir> to render a contact sheet of every clip)
 
 Blender is metres and Z-up, the model faces -Y (glTF/Godot +Z). Bone rotations below are given in
 armature axes: +X pitches an upward bone forward and swings a downward bone back, +Z turns toward
 the character's left (+X).
 """
 import argparse
+import json
 import math
+import struct
 import sys
 from pathlib import Path
 
@@ -30,6 +33,11 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.kdtree import KDTree
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import enemy_bear_claude  # noqa: E402
+from enemy_boar import BOAR_BONES, BOAR_CLIPS, BOAR_PITCH  # noqa: E402
+from enemy_goblin_attacks import FINE_CLIPS, FINE_FPS, goblin_attacks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 FPS = 30
@@ -168,12 +176,19 @@ ENEMIES = {
         # in front of blade_max_y), the neck just past the fist and the thin handle through it.
         'weapon': {'id': 'scimitar', 'bone': 'RightHand', 'tip': (-.47, -.49, .72), 'butt': (-.25, 0, .33),
                    'grip_t': .10, 'blade_from': .22, 'blade_radius': .12, 'blade_max_y': -.1,
-                   'neck_from': .15, 'neck_radius': .035, 'handle_radius': .02},
+                   'neck_from': .15, 'neck_radius': .035, 'handle_radius': .02,
+                   # What the cut leaves of the pommel strings the fist to the thigh: dropped from the body.
+                   # (from butt, from the handle's axis). The fist is what lies this near the grip.
+                   'stub': ((0, .045), .035), 'fist_radius': .058, 'shaft': (.0, .26, .014)},
         # The round shield is a separate proximity piece inside this box.
         'shield': {'id': 'round', 'bone': 'LeftHand', 'box': ((.18, -.35, .1), (.5, .02, .65))},
         # Above head_full everything is Head; between head_blend and head_full within head_reach of
         # the centre line it blends in (hood, ears).
         'head_full': .70, 'head_blend': .63, 'head_reach': .12,
+        # The sword arm hangs beside the thigh: without this the fist drags threads of the leg along.
+        'arms_off_legs': True,
+        # The fist turns as one piece with the sword in it.
+        'rigid': [('RightHand', {'sphere': (-.290, -.085, .375), 'radius': .062})],
     },
     'wolf': {
         'bones': WOLF_BONES,
@@ -215,6 +230,17 @@ ENEMIES = {
         ],
         'preview': {'scale': 1.5, 'target': (0, 0, .47), 'direction': (-.7, -1, .25)},
     },
+    'bear_claude': {'source': 'bear', 'bones': enemy_bear_claude.BONES, 'clean': enemy_bear_claude.clean, 'keep_x': True,
+                    'preview': {'scale': 1.75, 'target': (0, 0, .62), 'direction': (-1, -.55, .2)}},
+    'boar': {
+        'bones': BOAR_BONES,
+        'piece_gap': .015,
+        'remove_inside': [],
+        'keep_x': True,
+        # Tipped forward (radians) until the fore hooves reach the ground; BOAR_BONES already are.
+        'pitch': BOAR_PITCH,
+        'preview': {'scale': 3.2, 'target': (0, -.9, .3), 'direction': (-1, -.35, .2)},
+    },
 }
 
 
@@ -243,7 +269,7 @@ def enum(owner, prop, value):
 # --- Mesh -------------------------------------------------------------------------------------
 
 def import_source(enemy_id):
-    source = ROOT / f'assets/characters/tripo/enemy/{enemy_id}/model.glb'
+    source = ROOT / f"assets/characters/tripo/enemy/{ENEMIES[enemy_id].get('source', enemy_id)}/model.glb"
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(source))
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
@@ -482,12 +508,69 @@ def split_equipment(mesh, spec):
     keep = np.ones(len(co), bool)
     keep[shield] = False
     weapon_part = cut_out(mesh, weapon[keep], w['id'])
+    close_fist(mesh, w, weapon_origin)
+    restore_handle(weapon_part, w)
     into_frame(weapon_part, weapon_origin, weapon_axes)
     into_frame(shield_part, shield_origin, shield_axes)
     print('Cut out weapon', int(weapon.sum()), 'and shield', int(shield.sum()), 'vertices')
     return weapon_part, shield_part, {
         'weapon_socket': (w['bone'], weapon_origin, weapon_axes),
         'shield_socket': (spec['shield']['bone'], shield_origin, shield_axes)}
+
+
+def close_fist(mesh, weapon, origin):
+    """Drops the pommel stub from the body and fills the fist the weapon was cut out of: a dark core, the hull of the
+    fingers drawn in a little, shows through the holes instead of the inside of the skin."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    butt, tip = Vector(weapon['butt']), Vector(weapon['tip'])
+    axis = (tip - butt).normalized()
+    (lo, hi), radius = weapon['stub']
+    stub = []
+    for v in bm.verts:
+        along = (v.co - butt).dot(axis)
+        if lo < along < hi and (v.co - butt - axis * along).length < radius:
+            stub.append(v)
+    bmesh.ops.delete(bm, geom=stub, context='VERTS')
+    fist = [v for v in bm.verts if (v.co - Vector(origin)).length < weapon['fist_radius']]
+    centre = sum((v.co for v in fist), Vector()) / len(fist)
+    uv = bm.loops.layers.uv.active
+    skin = fist[0].link_loops[0][uv].uv.copy()
+    material = fist[0].link_faces[0].material_index
+    points = [bm.verts.new(centre + (v.co - centre) * .93) for v in fist]
+    hull = bmesh.ops.convex_hull(bm, input=points)
+    faces = [g for g in hull['geom'] if isinstance(g, bmesh.types.BMFace)]
+    bmesh.ops.delete(bm, geom=[v for v in points if v.is_valid and not v.link_faces], context='VERTS')
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    for face in faces:
+        face.material_index = material
+        for loop in face.loops:
+            loop[uv].uv = skin
+    bm.to_mesh(mesh.data)
+    bm.free()
+    print('Fist: dropped', len(stub), 'stub vertices, core of', len(faces), 'faces from', len(fist), 'vertices')
+
+
+def restore_handle(part, weapon):
+    """A plain shaft from the pommel to the guard: the cut loses the long triangles between fist and blade."""
+    butt, tip = Vector(weapon['butt']), Vector(weapon['tip'])
+    axis = (tip - butt).normalized()
+    side = axis.orthogonal().normalized()
+    start, end, radius = weapon['shaft']
+    bm = bmesh.new()
+    bm.from_mesh(part.data)
+    guard = min(bm.verts, key=lambda v: (v.co - butt - axis * end).length)
+    uv = bm.loops.layers.uv.active
+    skin, material = guard.link_loops[0][uv].uv.copy(), guard.link_faces[0].material_index
+    rings = [[bm.verts.new(butt + axis * t + Quaternion(axis, k * math.pi / 4) @ side * radius) for k in range(8)] for t in (start, end)]
+    faces = [bm.faces.new((rings[0][k], rings[0][(k + 1) % 8], rings[1][(k + 1) % 8], rings[1][k])) for k in range(8)]
+    faces += [bm.faces.new(rings[0][::-1]), bm.faces.new(rings[1])]
+    for face in faces:
+        face.material_index = material
+        for loop in face.loops:
+            loop[uv].uv = skin
+    bm.to_mesh(part.data)
+    bm.free()
 
 
 def library_part(kind, part_id, entry):
@@ -606,6 +689,21 @@ def skin(mesh, rig, spec, shift):
     for _ in range(3):
         smoothed = np.array([w[n].mean(0) for n in near])
         w = smoothed
+    if spec.get('arms_off_legs'):
+        arms = np.array([n.endswith(('Arm', 'Hand')) for n in names])
+        legs = np.array([n.endswith(('Leg', 'Foot')) or n == 'Hips' for n in names])
+        on_arm = w[:, arms].sum(1) > w[:, legs].sum(1)
+        w[np.ix_(on_arm, legs)] = 0
+        w[np.ix_(~on_arm, arms)] = 0
+        w /= w.sum(1, keepdims=True)
+        on_leg = w[:, legs].sum(1) > .5
+        bm = bmesh.new()
+        bm.from_mesh(mesh.data)
+        strings = [f for f in bm.faces if any(on_arm[v.index] for v in f.verts) and any(on_leg[v.index] for v in f.verts)]
+        bmesh.ops.delete(bm, geom=strings, context='FACES_ONLY')
+        bm.to_mesh(mesh.data)
+        bm.free()
+        print('Cut', len(strings), 'faces between arm and leg')
     for bone, shape in spec.get('rigid', []):
         p = co - s
         if 'path' in shape:
@@ -1056,11 +1154,15 @@ CLIPS = {
     'goblin': [
         ('idle', 48, True, goblin_idle),
         ('walk', 24, True, goblin_walk),
-        ('attack', 27, False, lambda f, n: keyed([(0, {}), (9, GOBLIN_WINDUP), (13, GOBLIN_STRIKE), (17, GOBLIN_STRIKE), (27, {})], f)),
+        # At FINE_FPS, in the time of the mini body's slash (mini_sword.gd, CUT + CUT_END): it lands at .13 s.
+        ('attack', 72, False, lambda f, n: keyed([(0, {}), (8, GOBLIN_WINDUP), (16, GOBLIN_STRIKE), (36, GOBLIN_STRIKE), (72, {})], f)),
         ('guard', 30, False, lambda f, n: blend(keyed([(0, {}), (7, GOBLIN_GUARD)], f), goblin_idle(f, 30), .3 * smooth(f / 7))),
         ('hit', 15, False, lambda f, n: keyed([(0, {}), (3, GOBLIN_HIT), (15, {})], f)),
         ('death', death_frame(82), False, lambda f, n: keyed(death_keys([(0, {}), (9, GOBLIN_LOOK_UP), (24, GOBLIN_SAG), (38, GOBLIN_KNEEL), (60, GOBLIN_SLUMP), (65, blend(GOBLIN_SLUMP, GOBLIN_KNEEL, .1)), (70, GOBLIN_SLUMP), (82, GOBLIN_SLUMP)]), f)),
+        *goblin_attacks(GOBLIN_BONES),
     ],
+    'bear_claude': enemy_bear_claude.CLIPS,
+    'boar': BOAR_CLIPS,
     'wolf': [
         ('idle', 48, True, wolf_idle),
         ('walk', 20, True, wolf_walk),
@@ -1091,18 +1193,25 @@ CLIPS = {
 }
 # Frames from which the death clip keeps the body on the ground instead of only above it: from the
 # moment it has sunk to its knees / belly, so it slumps over along the ground rather than in the air.
+# Clips keyed at FINE_FPS. Blender writes one frame rate per file, so quicken() divides their times in the GLB;
+# the GLB's import setting animation/fps has to be as fine.
+FINE = {'goblin': FINE_CLIPS}
 GROUNDED_FROM = {'goblin': {'death': death_frame(38)}, 'wolf': {'death': death_frame(38)}, 'grimm': {'death': death_frame(38)},
-                 'skeleton': {'death': death_frame(38)}}
+                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}}
 
 
 def euler_quaternion(xyz):
     return Quaternion((0, 0, 1), xyz[2]) @ Quaternion((0, 1, 0), xyz[1]) @ Quaternion((1, 0, 0), xyz[0])
 
 
+def turn_of(value):
+    return value if isinstance(value, Quaternion) else euler_quaternion(value)
+
+
 def apply_pose(rig, pose, lift=0.0):
     for p in rig.pose.bones:
         basis = p.bone.matrix_local.to_quaternion()
-        p.rotation_quaternion = basis.inverted() @ euler_quaternion(pose.get(p.name, (0, 0, 0))) @ basis
+        p.rotation_quaternion = basis.inverted() @ turn_of(pose.get(p.name, (0, 0, 0))) @ basis
         p.location = (0, 0, 0)
     root = rig.pose.bones['Root']
     loc = Vector(pose.get('loc', (0, 0, 0))) + Vector((0, 0, lift))
@@ -1158,6 +1267,28 @@ def create_animations(rig, mesh, enemy_id):
 
 # --- Output -----------------------------------------------------------------------------------
 
+def quicken(path, names, factor):
+    """Divides the key times of the named animations in a GLB by factor."""
+    data = bytearray(path.read_bytes())
+    size = struct.unpack_from('<I', data, 12)[0]
+    gltf = json.loads(data[20:20 + size])
+    times = {a['name']: {s['input'] for s in a['samplers']} for a in gltf['animations']}
+    fast = set().union(*(times[name] for name in names))
+    assert not any(fast & used for name, used in times.items() if name not in names), 'key times shared with another clip'
+    binary = 28 + size
+    for index in fast:
+        accessor = gltf['accessors'][index]
+        view = gltf['bufferViews'][accessor['bufferView']]
+        start = binary + view.get('byteOffset', 0) + accessor.get('byteOffset', 0)
+        values = np.frombuffer(data, '<f4', accessor['count'], start) / factor
+        struct.pack_into(f"<{accessor['count']}f", data, start, *values)
+        accessor['min'], accessor['max'] = [float(values.min())], [float(values.max())]
+    text = json.dumps(gltf, separators=(',', ':')).encode()
+    text += b' ' * (-len(text) % 4)
+    rest = bytes(data[20 + size:])
+    path.write_bytes(struct.pack('<4sII', b'glTF', 2, 20 + len(text) + len(rest)) + struct.pack('<I4s', len(text), b'JSON') + text + rest)
+
+
 def export(enemy_id, rig, mesh, sockets, shift):
     out = ROOT / f'assets/characters/enemy/{enemy_id}/model.glb'
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1171,11 +1302,13 @@ def export(enemy_id, rig, mesh, sockets, shift):
     bpy.ops.export_scene.gltf(
         filepath=str(out), use_selection=True, export_animations=True, export_animation_mode='ACTIONS',
         export_force_sampling=True, export_frame_range=False, export_extras=True, export_yup=True)
+    if enemy_id in FINE:
+        quicken(out, FINE[enemy_id], FINE_FPS / FPS)
     print('ENEMY_EXPORT', out)
 
 
-def preview(rig, mesh, enemy_id, directory):
-    """One row per clip, six frames each, seen from the front-left."""
+def preview(rig, mesh, enemy_id, directory, columns=6):
+    """One row per clip, columns frames each, seen from the front-left."""
     view = ENEMIES[enemy_id].get('preview', {})
     scene = bpy.context.scene
     enum(scene.render, 'engine', 'BLENDER_WORKBENCH')
@@ -1199,8 +1332,8 @@ def preview(rig, mesh, enemy_id, directory):
     for name, frames, _, _ in CLIPS[enemy_id]:
         rig.animation_data.action = bpy.data.actions[name]
         row = []
-        for k in range(6):
-            scene.frame_set(1 + round(frames * k / 5))
+        for k in range(columns):
+            scene.frame_set(1 + round(frames * k / (columns - 1)))
             path = directory / f'_frame.png'
             scene.render.filepath = str(path)
             bpy.ops.render.render(write_still=True)
@@ -1217,16 +1350,38 @@ def preview(rig, mesh, enemy_id, directory):
     print('PREVIEW', directory / 'clips.png', 'rows:', [name for name, *_ in CLIPS[enemy_id]])
 
 
+def hold(rig, part, socket, shift):
+    """Puts an exported part (its vertices in its own frame) back into the hand for the preview."""
+    bone, origin, axes = socket
+    x, y, z = (Vector(a) for a in axes)
+    frame = Matrix((x, -z, y)).transposed().to_4x4()
+    frame.translation = Vector(origin) + shift
+    part.hide_render = False
+    group = part.vertex_groups.new(name=bone)
+    group.add(range(len(part.data.vertices)), 1, 'REPLACE')
+    part.data.transform(frame)
+    modifier = part.modifiers.new('Armature', 'ARMATURE')
+    modifier.object = rig
+
+
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     parser = argparse.ArgumentParser()
     parser.add_argument('--id', required=True, choices=sorted(ENEMIES))
     parser.add_argument('--preview')
+    parser.add_argument('--columns', type=int, default=6, help='frames per clip in the contact sheet')
     parser.add_argument('--no-export', action='store_true')
+    parser.add_argument('--clips', nargs='*', help='build only these clips besides idle (with --no-export, for a look)')
     args = parser.parse_args(argv)
     spec = ENEMIES[args.id]
+    if args.clips is not None:
+        assert args.no_export, '--clips leaves clips out: only for a look'
+        CLIPS[args.id] = [clip for clip in CLIPS[args.id] if clip[0] == 'idle' or clip[0] in args.clips]
     mesh = import_source(args.id)
-    remove_strays(mesh, spec)
+    if 'clean' in spec:
+        spec['clean'](mesh)
+    else:
+        remove_strays(mesh, spec)
     if 'even_sides' in spec:
         even_sides(mesh, spec)
     # Enemies without equipment (the wolf) have no sockets and export only their body.
@@ -1235,6 +1390,8 @@ def main():
         weapon, shield, sockets = split_equipment(mesh, spec)
         weapon.hide_render = shield.hide_render = True
         parts = [('weapon', weapon), ('shield', shield)]
+    if 'pitch' in spec:
+        mesh.data.transform(Matrix.Rotation(spec['pitch'], 4, 'X'))
     shift = center_on_feet(mesh, spec)
     rig = build_armature(spec['bones'], shift)
     skin(mesh, rig, spec, shift)
@@ -1249,7 +1406,9 @@ def main():
                 for part_id, entry in entries.items():
                     export_part(library_part(kind, part_id, entry), equipment / f'{kind}/{part_id}/model.glb')
     if args.preview:
-        preview(rig, mesh, args.id, args.preview)
+        for kind, part in parts:
+            hold(rig, part, sockets[kind + '_socket'], shift)
+        preview(rig, mesh, args.id, args.preview, args.columns)
 
 
 if __name__ == '__main__':
