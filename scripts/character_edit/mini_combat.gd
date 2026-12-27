@@ -54,6 +54,8 @@ const SHEATH_CLEARANCE := .18
 const HIP_SWORD_GRIP := Vector3(.128, .56, .23)
 const HIP_SWORD_DROP := .515
 const HIP_SWORD_LENGTH := .81
+# A shorter sword is worn further back, by this much of what it lacks, so that its hilt does not stand out in front.
+const HIP_SWORD_BACK := .45
 # The worn daggers, one on each hip (left; the right mirrors), measured as the worn sword.
 const HIP_DAGGER_GRIP := Vector3(.124, .42, .15)
 const HIP_DAGGER_DROP := .70
@@ -75,7 +77,9 @@ const NOT_WORN := ["", "none", "fists"]
 # How far down its length the spear hangs on the back.
 const BACK_SPEAR_DROP := .04
 # And the axe, whose head stands clear over the shoulder.
-const BACK_AXE_DROP := .30
+const BACK_AXE_DROP := .127
+# Its handle, a little more aslant than the others' to end above the ground: toward its foot.
+const BACK_AXE_FOOT := Vector3(.79, -1, 0)
 # Weapons put away on the hips, and the sides they hang on.
 const HIP_WORN := {"stowed_sword_only": ["L"], "stowed_sword_shield": ["L"], "stowed_katana": ["L"], "stowed_dual_daggers": ["R", "L"]}
 # How far the upper arm and the forearm hang out from the side (degrees): an empty arm as mini.gdshader's, and one
@@ -2109,7 +2113,7 @@ func _apply(pose: Dictionary) -> void:
 			back.y += BACK_SWORD_RISE
 		elif kind == "stowed_greataxe":
 			# Head up, over the shoulder.
-			tip = -tip
+			tip = -BACK_AXE_FOOT.normalized()
 			back -= tip * BACK_AXE_DROP
 		else:
 			tip = -tip
@@ -2127,7 +2131,7 @@ func _apply(pose: Dictionary) -> void:
 	elif kind in ["stowed_sword_only", "stowed_sword_shield"]:
 		var at := _pelvis() + HIP_SWORD_GRIP * _leg_length()
 		at.x = HIP_SWORD_GRIP.x
-		at.z = HIP_SWORD_GRIP.z
+		at.z = HIP_SWORD_GRIP.z - (TIPS.sword_only - tip()) * HIP_SWORD_BACK
 		hands.R.transform = pose.hips * _on_hip(at, HIP_SWORD_DROP, HIP_SWORD_LENGTH, HIP_SWORD_FLARE, 1.)
 		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, -.14)
 		back.x = 0.

@@ -71,6 +71,15 @@ func check_models() -> void:
 					var shield: AABB = meshes(rig.hands.L)[0].mesh.get_aabb()
 					check(absf(shield.position.y + rig.shield_foot()) < .002, at + ": shield's foot at %.3f" % shield.position.y)
 				check(box.position.y < -.1, at + ": no handle below the palm")
+	# The long ones on the back stay off the ground.
+	editor.sheathe_button.set_pressed_no_signal(true)
+	for id: String in ["greataxe", "staff", "spear"]:
+		pick(id, Arsenal.KINGDOM)
+		for i in 30: rig.animate(STEP, 0., 0)
+		var foot: float = {"greataxe": rig.Axe.FOOT, "staff": rig.staff_foot(), "spear": rig.Spear.Prop.FOOT}[id]
+		var low: float = (rig.hands.R.transform * Vector3(0, -foot, 0)).y
+		check(low > 0., "%s put away: its foot at %.3f" % [id, low])
+		print("  %s put away: foot %.3f above the ground" % [id, low])
 	editor.sheathe_button.set_pressed_no_signal(false)
 
 func check_gauntlets() -> void:
