@@ -7,6 +7,8 @@ extends Node
 ## is shot from the field at the start. Stats are placeholders until units carry real data.
 ## Leaving SRPG mode (finish) puts every unit back as it stood before the battle.
 
+## How fast (rad/s) a held key or full stick turns the camera.
+const TURN_SPEED := 2.0
 const Hud = preload("res://scripts/ui/srpg_hud.gd")
 const DamageNumber = preload("res://scripts/effect/damage_number_3d.gd")
 const SavedCharacter = preload("res://scripts/character_edit/saved_character.gd")
@@ -104,7 +106,6 @@ var ended := false
 var occupied_before := {}
 var tweens: Array[Tween] = []
 var pad := GamepadInput.new()
-var pad_turn_ready := true
 var mouse_moved := false
 var mouse_at := Vector2.ZERO
 
@@ -143,8 +144,6 @@ func begin(field: Node3D) -> void:
 	hud.name = "SrpgHud"
 	add_child(hud)
 	hud.command_pressed.connect(_on_command_pressed)
-	hud.angle_pressed.connect(_on_angle_pressed)
-	hud.set_angle(world.srpg_quarter())
 	world._set_grid_debug(true)
 	_start_player_phase()
 
@@ -903,9 +902,9 @@ func handle_input(event: InputEvent) -> void:
 			KEY_RIGHT, KEY_D: _direction(Vector2i.RIGHT)
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _decide()
 			KEY_ESCAPE, KEY_BACKSPACE: _cancel()
-			KEY_Q: _turn_camera(-1)
-			KEY_E: _turn_camera(1)
-			KEY_1, KEY_2, KEY_3, KEY_4: _on_angle_pressed(event.keycode - KEY_1)
+			KEY_1, KEY_2, KEY_3, KEY_4:
+				_center_turn()
+				world.set_srpg_quarter(event.keycode - KEY_1)
 			KEY_TAB:
 				danger = not danger
 				_paint()
@@ -930,14 +929,16 @@ func _process(delta: float) -> void:
 	if state == "intro" or ended: return
 	var step := pad.step(delta)
 	if step != Vector2i.ZERO: _direction(step)
-	# Right stick: left / right turns to the next quarter view, up / down raises and lowers the
-	# camera. LB / RB (and the triggers), R / F and - / = move it while held; the world eases it.
+	# Right stick or Q / E turn the camera, right stick or R / F raise and lower it, LB / RB (and
+	# the triggers) or - / = zoom, all while held; the world eases it. The stick does one at a time.
 	var look := GamepadInput.stick(true)
-	if absf(look.x) > 0.6 and absf(look.x) > absf(look.y) and pad_turn_ready:
-		pad_turn_ready = false
-		_turn_camera(1 if look.x > 0.0 else -1)
-	elif absf(look.x) < 0.3:
-		pad_turn_ready = true
+	var spin := look.x if absf(look.x) >= absf(look.y) else 0.0
+	spin += float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+	if spin != 0.0:
+		# The ground slides under a resting pointer: hovering would drag the pivot along with it.
+		mouse_moved = false
+		_center_turn()
+		world.turn_srpg_camera(spin * TURN_SPEED * delta)
 	var tilt := look.y if absf(look.y) > absf(look.x) else 0.0
 	tilt += float(Input.is_physical_key_pressed(KEY_R)) - float(Input.is_physical_key_pressed(KEY_F))
 	if tilt != 0.0: world.tilt_srpg_camera(tilt * 1.2 * delta)
@@ -950,13 +951,11 @@ func _process(delta: float) -> void:
 		if cell != NOWHERE and cell != cursor: _set_cursor(cell, false)
 	if state in ["menu", "spells"]: _place_menu()
 
-func _turn_camera(steps: int) -> void:
-	world.turn_srpg_camera(steps * PI * 0.5)
-	if hud: hud.set_angle(world.srpg_quarter())
-
-func _on_angle_pressed(index: int) -> void:
-	world.set_srpg_quarter(index)
-	if hud: hud.set_angle(world.srpg_quarter())
+## Turns go round the acting unit, or round the cursor while it roams the field.
+func _center_turn() -> void:
+	match state:
+		"menu", "spells", "move", "attack": focus_target = active.body.position + Vector3.UP
+		"free": focus_target = _block_center(cursor, 1) + Vector3.UP
 
 func _on_command_pressed(index: int) -> void:
 	if state == "spells":
@@ -967,9 +966,8 @@ func _on_command_pressed(index: int) -> void:
 	command = index
 	_decide()
 
-## A direction key: picks the menu row, or steps the cursor along the grid axis closest to the
-## pressed screen direction (turned 45 degrees clockwise, as the quarter view lays the grid's
-## axes on the screen diagonals).
+## A direction key: picks the menu row, or steps the cursor along the grid axis the
+## world matches to the pressed screen direction.
 func _direction(step: Vector2i) -> void:
 	match state:
 		"menu":
@@ -987,11 +985,7 @@ func _direction(step: Vector2i) -> void:
 			hud.highlight_command(spell_index)
 			_paint()
 		"move", "attack", "free":
-			var basis: Basis = world.camera.global_basis
-			var right := Vector2(basis.x.x, basis.x.z).normalized()
-			var up := -Vector2(basis.z.x, basis.z.z).normalized()
-			var ground := right * step.x - up * step.y + right * -step.y - up * step.x
-			_set_cursor(cursor + world._cardinal(ground), true)
+			_set_cursor(cursor + world.srpg_grid_step(step), true)
 
 func _set_cursor(cell: Vector2i, steer_camera: bool) -> void:
 	cursor = cell

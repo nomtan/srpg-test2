@@ -1,7 +1,7 @@
 extends SceneTree
 ## SRPG mode in JRPGWorldSample2 (F4): the explore HUD gives way to the battle screen, an ally moves
-## and strikes through the command menu, the enemies take their turn, the camera steps through its
-## four angles, and leaving puts everything back.
+## and strikes through the command menu, the enemies take their turn, the camera turns
+## freely with the direction keys following it, and leaving puts everything back.
 ## godot --headless --path . --script scripts/world_jrpg/verify_srpg.gd
 ## Rendered frames: drop --headless and append -- --capture-dir=<dir>.
 const SAMPLE = preload("res://samples/JRPGWorldSample2.tscn")
@@ -30,6 +30,25 @@ func wait_for(battle: Node, states: Array, seconds := 20.0) -> bool:
 		await process_frame
 		waited += 1.0 / 60.0
 	return battle.state in states
+
+func press(key: Key, battle: Node) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	battle.handle_input(event)
+
+## Holds `key` for 0.3 s; `now` flushes the press so that the very next frame sees it.
+func hold(key: Key, now := false) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.physical_keycode = key
+		event.pressed = down
+		Input.parse_input_event(event)
+		if now: Input.flush_buffered_events()
+		if down: await create_timer(0.3).timeout
+	await process_frame
+	await process_frame
 
 func run() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -104,12 +123,74 @@ func run() -> void:
 	check(battle.turn == 2 or battle.state == "over", "Turn 2 begins (%d)" % battle.turn)
 	await shot("turn2")
 
-	# Camera: four quarter angles, by key and by button.
+	# Camera: 1-4 look along the grid diagonals, where "up" steps to the upper right.
+	var ups := [Vector2i.UP, Vector2i.LEFT, Vector2i.DOWN, Vector2i.RIGHT]
 	for index in 4:
-		battle._on_angle_pressed(index)
-		check(world.srpg_quarter() == index, "Camera angle %d" % index)
-	battle._turn_camera(1)
-	check(world.srpg_quarter() == 0, "Q / E step round the four angles")
+		world.set_srpg_quarter(index)
+		check(absf(angle_difference(world.srpg_yaw, PI * (0.25 + 0.5 * index))) < 0.001 and world.srpg_grid_step(Vector2i.UP) == ups[index], "Camera angle %d" % index)
+	# Any angle, both ways round: four distinct steps, each within 55 degrees of the pressed direction.
+	var worst := 0.0
+	var distinct := true
+	for turn in [1.0, -1.0]:
+		for i in 720:
+			world.turn_srpg_camera(deg_to_rad(turn))
+			var steps := {}
+			for step: Vector2i in [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+				var cell: Vector2i = world.srpg_grid_step(step)
+				steps[cell] = true
+				worst = maxf(worst, absf(Vector2(step).rotated(-world.srpg_yaw).angle_to(Vector2(cell))))
+			distinct = distinct and steps.size() == 4
+	check(distinct and worst < deg_to_rad(55.1), "The direction keys follow the view all the way round (worst %.1f deg)" % rad_to_deg(worst))
+	# Wobbling about a diagonal does not flip them.
+	world.set_srpg_quarter(0)
+	var steady := true
+	for turn in [5.0, -10.0, 10.0, -5.0]:
+		world.turn_srpg_camera(deg_to_rad(turn))
+		steady = steady and world.srpg_grid_step(Vector2i.UP) == Vector2i.UP
+	check(steady, "Small turns about a diagonal keep the direction keys")
+	# Facing the grid squarely, up goes up and right goes right on the real camera.
+	world.turn_srpg_camera(-PI * 0.25)
+	await create_timer(1.5).timeout
+	check(absf(world.yaw - world.srpg_yaw) < 0.01, "The turn eases to its target")
+	battle.state = "free"
+	for step: Vector2i in [Vector2i.UP, Vector2i.RIGHT]:
+		var from: Vector2i = battle.cursor
+		battle._direction(step)
+		var moved := Vector2(battle.cursor - from)
+		var basis: Basis = world.camera.global_basis
+		var seen := Vector2(moved.dot(Vector2(basis.x.x, basis.x.z)), moved.dot(Vector2(basis.z.x, basis.z.z).normalized()))
+		check(seen.distance_to(Vector2(step)) < 0.05, "Squarely on, %s steps that way on screen" % step)
+	battle.state = "menu"
+	# E held turns the camera smoothly.
+	var turned: float = world.srpg_yaw
+	await hold(KEY_E)
+	check(world.srpg_yaw > turned + 0.2, "Holding E turns the camera (%.2f rad)" % (world.srpg_yaw - turned))
+	turned = world.srpg_yaw
+	await create_timer(0.2).timeout
+	check(is_equal_approx(world.srpg_yaw, turned), "Letting go stops it")
+	# Turns go round the acting unit while it is active, round the cursor while that roams.
+	var unit_at: Vector3 = battle.active.body.position + Vector3.UP
+	var far: Vector2i = battle.active.corner + Vector2i(3, 2)
+	var far_at: Vector3 = battle._block_center(far, 1) + Vector3.UP
+	for aiming in ["move", "attack"]:
+		battle.state = aiming
+		battle._set_cursor(far, true)
+		check(battle.focus_point().is_equal_approx(far_at), "%s: the view follows the cursor" % aiming)
+		await hold(KEY_E)
+		check(battle.focus_point().is_equal_approx(unit_at) and battle.cursor == far, "%s: turning goes round the acting unit, the cursor stays" % aiming)
+	battle._set_cursor(far, true)
+	press(KEY_2, battle)
+	check(battle.focus_point().is_equal_approx(unit_at), "1-4 go round the acting unit too")
+	battle.state = "free"
+	battle._set_cursor(far, false)
+	battle.mouse_at = Vector2(5, 5)
+	battle.mouse_moved = true
+	await hold(KEY_Q, true)
+	check(battle.cursor == far and battle.focus_point().is_equal_approx(far_at), "Roaming: turning goes round a cursor the mouse placed")
+	await create_timer(1.0).timeout
+	check(world.focus.distance_to(far_at) < 0.05, "The camera settles on that cursor")
+	battle._cancel()
+	check(battle.state == "menu" and battle.focus_point().is_equal_approx(unit_at), "Back in the menu the view returns to the unit")
 	var near: float = world.distance
 	world.zoom_srpg_camera(0.5)
 	world.tilt_srpg_camera(0.3)

@@ -14,17 +14,22 @@ const FPS := 30.
 ## Clip -> cues, times in the frames of enemy_boar.py, for the goblin in the seconds of enemy_goblin_attacks.py:
 ## dust [frame, bone, size], hit [frame, bone, offset, size],
 ## streaks [from, to], skill [frame].
+## Clips that run faster than their frames say (enemy_boar.py BOAR_PACE, enemy_golem.py PACE).
+const PACE := {"boar": {"attack_headbutt": 1.4, "attack_charge": 1.4},
+	"golem": {"walk": 1.4, "attack": 1.4, "attack_shockwave": 1.4, "attack_stomp": 1.4, "attack_skill": 1.4}}
 const CUES := {
 	"boar": {
 		"run": [],
 		"attack": [["dust", 6, "LeftFoot", .8], ["dust", 6, "RightFoot", .8], ["dust", 10, "LeftHand", .7], ["dust", 10, "RightHand", .7],
 			["hit", 10, "Head", Vector3(0, -.02, .26), .62]],
 		"attack_headbutt": [["dust", 14, "LeftFoot", 1.], ["dust", 14, "RightFoot", 1.], ["dust", 18, "RightHand", .8], ["dust", 21, "LeftFoot", .9],
-			["streaks", 16, 23], ["hit", 23, "Head", Vector3(0, .02, .25), .95], ["dust", 23, "RightHand", 1.], ["dust", 23, "LeftHand", 1.]],
+			["streaks", 16, 23], ["hit", 23, "Head", Vector3(0, .02, .25), .95], ["dust", 23, "RightHand", 1.], ["dust", 23, "LeftHand", 1.],
+			["dust", 42, "LeftFoot", .9], ["dust", 42, "RightFoot", .9], ["dust", 43, "LeftHand", .8], ["dust", 43, "RightHand", .8]],
 		"attack_charge": [["dust", 11, "RightHand", 1.], ["dust", 20, "RightHand", 1.2], ["dust", 41, "LeftFoot", 1.4], ["dust", 41, "RightFoot", 1.4],
 			["dust", 44, "RightHand", 1.], ["dust", 46, "LeftFoot", 1.2], ["dust", 48, "LeftHand", 1.], ["dust", 50, "RightFoot", 1.2],
 			["dust", 52, "RightHand", 1.], ["dust", 54, "LeftFoot", 1.2], ["dust", 56, "LeftHand", 1.], ["streaks", 43, 58],
-			["hit", 58, "Chest", Vector3(.02, -.02, .36), 1.55], ["dust", 58, "LeftHand", 1.6], ["dust", 58, "RightHand", 1.6], ["dust", 59, "LeftFoot", 1.4]],
+			["hit", 58, "Chest", Vector3(.02, -.02, .36), 1.55], ["dust", 58, "LeftHand", 1.6], ["dust", 58, "RightHand", 1.6], ["dust", 59, "LeftFoot", 1.4],
+			["dust", 86, "LeftFoot", 1.4], ["dust", 86, "RightFoot", 1.4], ["dust", 87, "LeftHand", 1.2], ["dust", 87, "RightHand", 1.2]],
 		"death": [["dust", 66, "LeftHand", 1.3], ["dust", 66, "RightHand", 1.3], ["dust", 66, "LeftFoot", 1.3], ["dust", 66, "RightFoot", 1.3]],
 	},
 	"goblin": {
@@ -69,8 +74,9 @@ func setup(monster: Node3D, id: String) -> void:
 	for clip: String in cues:
 		for cue: Array in cues[clip]:
 			if id != "goblin":
-				cue[1] = when(cue[1])
-				if cue[0] == "streaks": cue[2] = when(cue[2])
+				var pace: float = PACE.get(id, {}).get(clip, 1.)
+				cue[1] = when(cue[1]) / pace
+				if cue[0] == "streaks": cue[2] = when(cue[2]) / pace
 			if cue[0] == "skill": bursts[clip] = cue[1]
 	if id == "goblin":
 		_slashes = SlashPlayer.new()

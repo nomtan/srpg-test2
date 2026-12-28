@@ -1,11 +1,10 @@
 extends CanvasLayer
 ## SRPG battle screen (srpg_battle.gd): the turn order across the top, the phase / turn / victory
-## panel and the camera angles at the top right, the command menu beside the acting unit, the
+## panel at the top right, the command menu beside the acting unit, the
 ## acting ally's card at the bottom left, the targeted enemy's at the bottom right and the
 ## controls along the bottom. Parchment cards with navy headings and gold rims.
 
 signal command_pressed(index: int)
-signal angle_pressed(index: int)
 
 const PARCHMENT := Color("#f4ecd6")
 const PARCHMENT_DEEP := Color("#e6d8b4")
@@ -18,9 +17,6 @@ const ENEMY := Color("#9a2323")
 const HP_ALLY := Color("#4fcf5a")
 const HP_ENEMY := Color("#e34545")
 const MP := Color("#3f8de0")
-## Camera angle buttons in map layout (srpg_quarter: 0 south-east, 1 north-east, 2 north-west,
-## 3 south-west) with their keys.
-const ANGLES := [[2, "北西", "3"], [1, "北東", "2"], [3, "南西", "4"], [0, "南東", "1"]]
 
 var root: Control
 var order_row: HBoxContainer
@@ -28,7 +24,6 @@ var phase_label: Label
 var phase_band: PanelContainer
 var turn_label: Label
 var goal_label: Label
-var angle_buttons: Dictionary = {}
 var menu: PanelContainer
 var menu_rows: Array[Button] = []
 var menu_title: Label
@@ -142,26 +137,6 @@ func _build_phase() -> void:
 	goal_label = _label("勝利条件  ›  敵の全滅", 22)
 	goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(goal_label)
-	# Camera angles, laid out like the map; the lit one is the current view.
-	var angles := HBoxContainer.new()
-	angles.alignment = BoxContainer.ALIGNMENT_CENTER
-	angles.add_theme_constant_override("separation", 12)
-	column.add_child(angles)
-	angles.add_child(_label("カメラ", 18))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 4)
-	grid.add_theme_constant_override("v_separation", 4)
-	angles.add_child(grid)
-	for angle in ANGLES:
-		var button := Button.new()
-		button.text = "%s %s" % [angle[2], angle[1]]
-		button.custom_minimum_size = Vector2(96, 30)
-		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size", 16)
-		button.pressed.connect(func() -> void: angle_pressed.emit(angle[0]))
-		grid.add_child(button)
-		angle_buttons[angle[0]] = button
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 4)
 	column.add_child(spacer)
@@ -422,19 +397,6 @@ func set_phase(enemy_phase: bool, turn: int, limit: int) -> void:
 	phase_label.text = "ENEMY TURN" if enemy_phase else "PLAYER TURN"
 	(phase_band.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = Color("#5a1620") if enemy_phase else NAVY
 	turn_label.text = "ターン  %d / %d" % [turn, limit]
-
-func set_angle(index: int) -> void:
-	for key: int in angle_buttons:
-		var button: Button = angle_buttons[key]
-		var lit := key == index
-		var style := _style(NAVY if lit else PARCHMENT_DEEP, GOLD if lit else Color("#b9a77a"), 2, 5)
-		style.shadow_size = 0
-		for state in ["normal", "hover", "pressed"]:
-			button.add_theme_stylebox_override(state, style)
-		var text := GOLD_LIGHT if lit else INK
-		button.add_theme_color_override("font_color", text)
-		button.add_theme_color_override("font_hover_color", text)
-		button.add_theme_color_override("font_pressed_color", text)
 
 ## The turn order: each unit's portrait framed in its side's color with an HP bar under it;
 ## the acting unit's frame is gold, units done for the turn dim and fallen ones gray out.

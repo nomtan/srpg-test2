@@ -110,8 +110,8 @@ def mix(a, b, t):
     return track([(0, a), (1, b, 'line')], t)
 
 
-def hops_back(frame, start, frames, far, hops):
-    """Bounding backward from far ahead to its own place, facing front throughout."""
+def hops_back(frame, start, frames, far, hops, high=0.):
+    """Bounding backward from far ahead to its own place, facing front throughout; high: how much higher it leaps."""
     t = min(max((frame - start) / frames, 0), 1)
     whole = min(int(t * hops), hops - 1)
     part = t * hops - whole
@@ -119,11 +119,26 @@ def hops_back(frame, start, frames, far, hops):
     done = (whole + part * part * (3 - 2 * part)) / hops
     # Fore hooves push off first and land last.
     reach = .07 * math.sin(2 * math.pi * part)
-    pose = {'foot.' + f: (0, reach, .06 * air, .5 * air) for f in FORE}
-    pose.update({'foot.' + f: (0, -reach, .05 * air, .4 * air) for f in HIND})
-    pose.update({'travel': (0, -far * (1 - done), 0), 'loc': (0, 0, .055 * air - .025 * (1 - air) * math.sin(math.pi * t)),
+    pose = {'foot.' + f: (0, reach, (.06 + high) * air, .5 * air) for f in FORE}
+    pose.update({'foot.' + f: (0, -reach, (.05 + high) * air, .4 * air) for f in HIND})
+    pose.update({'travel': (0, -far * (1 - done), 0), 'loc': (0, 0, (.055 + high) * air - .025 * (1 - air) * math.sin(math.pi * t)),
                  'Hips': (-.10 * air, 0, 0), 'Neck': (-.04 * air, 0, 0), 'Jaw': (-.1, 0, 0), 'Tail': (.25 * air, 0, 0)})
     return pose
+
+
+LANDED = stand(loc=(0, .035, -.05), Hips=(-.03, 0, 0), Neck=(.08, 0, 0), Head=(.06, 0, 0), Jaw=(-.1, 0, 0), Tail=(.15, 0, 0))
+
+
+def leap_home(frame, frames, start, pose, air, far, high):
+    """From pose at start one leap back to its own place, air frames long, and the landing taken up in the legs."""
+    def leap(at):
+        return hops_back(at, start + 1, air, far, 1, high)
+    end = start + 1 + air
+    if frame < start + 3:
+        return track([(start, pose), (start + 3, leap(start + 3), 'line')], frame)
+    if frame <= end:
+        return leap(frame)
+    return track([(end, leap(end)), (end + 3, LANDED, 'out'), (frames, REST)], frame)
 
 
 # attack, the light one: a dip back onto the haunches, one bound forward behind the snout, a shove, and back.
@@ -174,11 +189,7 @@ def attack_headbutt(frame, frames):
         return mix(BUTT_DRAW, run_pose, min((frame - 13) / 3, 1))
     if frame <= 30:
         return track([(21, rush(21, 13, 23, BUTT_REACH, 1.5, BUTT_RAM)), (23, BUTT_RAM, 'line'), (24, BUTT_RAM), (27, BUTT_RIP, 'out'), (30, BUTT_RIP)], frame)
-    if frame < 33:
-        return track([(30, BUTT_RIP), (33, hops_back(33, 31, 14, BUTT_REACH, 2))], frame)
-    if frame <= 45:
-        return hops_back(frame, 31, 14, BUTT_REACH, 2)
-    return track([(45, hops_back(45, 31, 14, BUTT_REACH, 2)), (frames, REST)], frame)
+    return leap_home(frame, frames, 30, BUTT_RIP, 11, BUTT_REACH, .06)
 
 
 # attack_charge: glaring, it scrapes the ground twice and coils back on its haunches, then hurtles the length of the
@@ -205,11 +216,7 @@ def attack_charge(frame, frames):
         return mix(CHARGE_COIL, rush(frame, 40, 58, CHARGE_REACH, 3, CHARGE_RAM), min((frame - 40) / 3, 1))
     if frame <= 70:
         return track([(56, rush(56, 40, 58, CHARGE_REACH, 3, CHARGE_RAM)), (58, CHARGE_SLAM, 'line'), (62, CHARGE_SLAM), (70, CHARGE_BRACE)], frame)
-    if frame < 74:
-        return track([(70, CHARGE_BRACE), (74, hops_back(74, 71, 27, CHARGE_REACH, 3))], frame)
-    if frame <= 98:
-        return hops_back(frame, 71, 27, CHARGE_REACH, 3)
-    return track([(98, hops_back(98, 71, 27, CHARGE_REACH, 3)), (frames, REST)], frame)
+    return leap_home(frame, frames, 70, CHARGE_BRACE, 15, CHARGE_REACH, .16)
 
 
 GUARD = stand(loc=(0, .05, -.06), Neck=(.3, 0, 0), Head=(.3, 0, 0), Jaw=(-.28, 0, 0), Tail=(-.1, 0, 0),
@@ -235,13 +242,16 @@ def guard(frame, frames):
     return dict(braced, Spine=(.012 * math.sin(frame * .4), 0, 0))
 
 
+# Clips played faster than they are keyed here; monster_fx.gd PACE is the same.
+BOAR_PACE = 1.4
+BOAR_FAST = ('attack_headbutt', 'attack_charge')
 BOAR_CLIPS = [(name, frames, loops, lambda f, n, at=pose_at: solve(BOAR_BONES, at(f, n))) for name, frames, loops, pose_at in [
     ('idle', 54, True, idle),
     ('walk', 30, True, walk),
     ('run', 13, True, run),
     ('attack', 27, False, attack_step),
-    ('attack_headbutt', 50, False, attack_headbutt),
-    ('attack_charge', 104, False, attack_charge),
+    ('attack_headbutt', 52, False, attack_headbutt),
+    ('attack_charge', 98, False, attack_charge),
     ('guard', 30, False, guard),
     ('hit', 16, False, keyed((0, REST), (3, HIT, 'out'), (16, REST))),
     ('death', 84, False, keyed((0, REST), (9, SQUEAL, 'out'), (20, SQUEAL), (36, BUCKLE, 'in'), (54, SINK), (66, SLUMP, 'in'), (84, SLUMP))),

@@ -32,14 +32,28 @@ func _run() -> void:
 		await _capture(args.slice(args.find("--capture") + 1))
 		quit()
 		return
+	_check_field()
 	await _check_switch()
 	for id: String in Editor.MONSTERS: _check_clips(id)
 	editor.show_monster("bear_claude")
 	_check_paws()
+	editor.show_monster("golem")
+	_check_waves()
+	editor.show_monster("bear_claude")
 	await _check_slashes(false)
 	await _check_controls()
 	if not failed: print("Monster editor: the switch, the controls and every clip passed.")
 	quit(1 if failed else 0)
+
+
+## Every monster of this screen stands in the field sample.
+func _check_field() -> void:
+	var sample: SceneState = (load("res://samples/JRPGWorldSample2.tscn") as PackedScene).get_state()
+	var placed := []
+	for index in sample.get_node_property_count(0):
+		if sample.get_node_property_name(0, index) == &"field_enemies":
+			placed = sample.get_node_property_value(0, index).map(func(scene: PackedScene) -> String: return scene.resource_path)
+	for id: String in Editor.MONSTERS: _check(Editor.MONSTERS[id].scene in placed, "%s is not in JRPGWorldSample2's field_enemies" % id)
 
 
 func _check_switch() -> void:
@@ -68,12 +82,20 @@ func _check_clips(id: String) -> void:
 	var skeleton: Skeleton3D = editor.monster.skeleton
 	var fx: Node3D = editor.monster.get_node("Model/Fx")
 	var ends := skeleton.get_bone_count()
+	if id in ["boar", "bear_claude"]:
+		_check(editor.monster.footprint == 1, "%s takes up one cell" % id)
+		for mesh: MeshInstance3D in skeleton.find_children("*", "MeshInstance3D", true, false):
+			var box := mesh.get_aabb()
+			var size: float = editor.monster.get_node("Model").scale.x
+			# Within its cell from side to side; muzzle and tail a little over its edge.
+			for edge: Array in [[-box.position.x, 0.], [box.end.x, 0.], [-box.position.z, .3], [box.end.z, .3]]:
+				_check(edge[0] * size <= Editor.Floor.CELL * .5 + edge[1], "%s reaches too far out of its cell, %.2f m" % [id, edge[0] * size])
 	for clip: String in fx.cues: _check(player.has_animation(clip), "%s: effects for a clip it does not have, %s" % [id, clip])
 	var feet := ["LeftFoot", "RightFoot"] + (["LeftHand", "RightHand"] if id in ["boar", "bear_claude"] else [])
 	for entry: Array in Editor.MONSTERS[id].attacks + Editor.REACTIONS + Editor.MOVES:
 		var clip: String = entry[1]
 		if not player.has_animation(clip):
-			_check(id == "goblin" and clip == "run", "%s has no %s" % [id, clip])
+			_check(id in ["goblin", "golem"] and clip == "run", "%s has no %s" % [id, clip])
 			continue
 		player.play(clip, 0.)
 		var length := player.get_animation(clip).length
@@ -86,7 +108,7 @@ func _check_clips(id: String) -> void:
 		var sunk := ""
 		var ahead := 0.
 		var fine: bool = id == "goblin" and HUMAN.has(clip)
-		var rate := FPS * 4. if fine else FPS
+		var rate: float = FPS * 4. if fine else FPS * fx.PACE.get(id, {}).get(clip, 1.)
 		if fine:
 			var human: float = Sword.clips(false)[HUMAN[clip]][-1].t
 			_check(absf(length - human) < .02, "%s %s: %.2fs, the human's is %.2fs" % [id, clip, length, human])
@@ -135,6 +157,25 @@ func _check_paws() -> void:
 			_check(paw.y > fx._place("Head").origin.y, "bear_claude %s: the %s paw starts over the head" % [clip, blow[0]])
 			player.seek(fx.when(blow[2]), true)
 			_check(fx._place(blow[0] + "Hand").origin.y < paw.y * .5, "bear_claude %s: the %s paw comes down" % [clip, blow[0]])
+
+
+## The golem: every shockwave leaves when what sends it, raised high before, strikes the ground.
+func _check_waves() -> void:
+	var fx: Node3D = editor.monster.get_node("Model/Fx")
+	var player: AnimationPlayer = editor.monster.animation_player
+	for expected: Array in [["attack_shockwave", ["RightHand"], .5], ["attack_stomp", ["RightFoot", "RightFoot", "RightFoot"], .1]]:
+		var clip: String = expected[0]
+		var waves: Array = fx.cues[clip].filter(func(cue: Array) -> bool: return cue[0] == "wave")
+		_check(waves.map(func(cue: Array) -> String: return cue[2]) == expected[1], "golem %s: a wave per blow" % clip)
+		player.play(clip, 0.)
+		for wave: Array in waves:
+			var heights := []
+			for early: float in [5. / FPS, 1. / FPS, 0., -1. / FPS]:
+				player.seek(wave[1] - early / fx.PACE.golem[clip], true)
+				heights.append(fx._place(wave[2]).origin.y)
+			_check(heights[0] - heights[2] > expected[2], "golem %s: the %s comes down from high %s" % [clip, wave[2], heights])
+			_check(heights[1] > heights[2] + .01 and heights[3] > heights[2] - .01, "golem %s: the wave leaves as the %s lands %s" % [clip, wave[2], heights])
+	_check(fx.roar.bursts.has("attack_skill"), "golem: the skill's light")
 
 
 func _check_controls() -> void:

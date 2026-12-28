@@ -215,19 +215,20 @@ const REGION_NAMES := {
 ## origin; a unit stands at the tactical cell's center.
 const CELL_SIZE := 1.5
 const TACTICAL_SPAN := 1
-## SRPG mode (F4) quarter view: the explore camera looking down SRPG_PITCH (rad, ~35 deg) along a
-## grid diagonal from SRPG_DISTANCE m (zoomable within SRPG_ZOOM). It stays a perspective camera
+## SRPG mode (F4) view: the explore camera looking down SRPG_PITCH (rad, ~35 deg) from
+## SRPG_DISTANCE m (zoomable within SRPG_ZOOM), turning freely. It stays a perspective camera
 ## this near, since grass fade, shadow reach and fog are all measured from the camera.
-## Four angles (srpg_quarter 0..3: from the south-east, north-east, north-west, south-west).
 const SRPG_PITCH := 0.61
 const SRPG_DISTANCE := 22.0
 ## The near end lets the camera come up to a unit, close to exploration's MIN_CAMERA_DISTANCE.
 const SRPG_ZOOM := Vector2(3.0, 48.0)
-const SRPG_TURN_TIME := 0.35
 ## The SRPG camera's tilt range (rad) for raising and lowering it, and how quickly (1/s) its
-## tilt and distance ease toward where they were sent.
+## turn, tilt and distance ease toward where they were sent.
 const SRPG_TILT := Vector2(0.35, 1.25)
 const SRPG_EASE := 8.0
+## The direction keys keep to their grid axes until the view has turned this far (rad) from them.
+## Past 45 deg, so that small turns about a grid diagonal do not flip them back and forth.
+const SRPG_AXIS_HOLD := deg_to_rad(55.0)
 ## Grid view preview (--debug-grid outside SRPG mode): tactical cells the explorer could reach in
 ## this many steps over walkable cells, with grid lines only up to GRID_LINE_MARGIN cells (grid
 ## steps) beyond them (and beyond the SRPG battle's ranges), in a GRID_RANGE_SIZE square map
@@ -267,12 +268,13 @@ var grid_debug := false
 var srpg_saved := {}
 ## The battle SRPG mode runs (srpg_battle.gd).
 var srpg_battle: Node
-## The quarter-view yaw the SRPG camera is at or turning to.
+## The yaw the SRPG camera eases toward.
 var srpg_yaw := 0.0
+## The grid direction "up" steps in: quarter turns counterclockwise from north (-Z).
+var srpg_up := 0
 ## The tilt and distance the SRPG camera eases toward.
 var srpg_pitch := SRPG_PITCH
 var srpg_distance := SRPG_DISTANCE
-var srpg_tween: Tween
 var grid_range_image := Image.create(GRID_RANGE_SIZE, GRID_RANGE_SIZE, false, Image.FORMAT_RGB8)
 var grid_range_map := ImageTexture.create_from_image(grid_range_image)
 ## The tactical cell grid_range_map was last built around.
@@ -3241,12 +3243,11 @@ func _set_grid_debug(on: bool) -> void:
 		active_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if active_marker: active_marker.visible = on
 
-## Enters or leaves SRPG mode. Entering stops the explorer, hides the explore HUD, swings the
-## camera to the quarter view on the nearest grid diagonal and starts the battle (which turns
+## Enters or leaves SRPG mode. Entering stops the explorer, hides the explore HUD, tilts the
+## camera to the battle view (keeping its heading) and starts the battle (which turns
 ## the grid view on once it is set up); leaving ends the battle and restores the rest.
 func _set_srpg_mode(on: bool) -> void:
 	if on == not srpg_saved.is_empty(): return
-	if srpg_tween: srpg_tween.kill()
 	if on:
 		srpg_saved = {"yaw": yaw, "pitch": pitch, "distance": distance, "grid": grid_debug,
 			"hud": hud.visible, "controls": field_weather.controls.visible}
@@ -3261,8 +3262,8 @@ func _set_srpg_mode(on: bool) -> void:
 		srpg_pitch = SRPG_PITCH
 		srpg_distance = SRPG_DISTANCE
 		_focus_player()
-		srpg_yaw = PI * 0.25 + roundf((yaw - PI * 0.25) / (PI * 0.5)) * PI * 0.5
-		turn_srpg_camera(0.0)
+		srpg_yaw = yaw
+		srpg_up = _srpg_up_axis()
 		srpg_battle = SrpgBattle.new()
 		srpg_battle.name = "SrpgBattle"
 		add_child(srpg_battle)
@@ -3283,21 +3284,26 @@ func _set_srpg_mode(on: bool) -> void:
 		_focus_player()
 		_update_camera()
 
-## Swings the SRPG camera `turn` radians on from its quarter view.
+## Turns the SRPG camera by `turn` radians.
 func turn_srpg_camera(turn: float) -> void:
 	srpg_yaw += turn
-	if srpg_tween: srpg_tween.kill()
-	srpg_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	srpg_tween.tween_property(self, "yaw", srpg_yaw, SRPG_TURN_TIME)
+	if absf(angle_difference(srpg_up * PI * 0.5, srpg_yaw)) > SRPG_AXIS_HOLD: srpg_up = _srpg_up_axis()
 
-## The SRPG camera's angle, 0..3 (see SRPG_PITCH).
-func srpg_quarter() -> int:
-	return posmod(roundi((srpg_yaw - PI * 0.25) / (PI * 0.5)), 4)
-
-## Turns the SRPG camera the short way round to angle `index` (0..3).
+## Turns the SRPG camera the short way round to look along a grid diagonal: `index` 0..3 from the
+## south-east, north-east, north-west, south-west.
 func set_srpg_quarter(index: int) -> void:
-	var turn := posmod(index - srpg_quarter(), 4)
-	turn_srpg_camera((turn if turn < 3 else -1) * PI * 0.5)
+	srpg_yaw += angle_difference(srpg_yaw, PI * (0.25 + 0.5 * index))
+	srpg_up = _srpg_up_axis()
+
+## The grid axis nearest the view, taking the one clockwise on screen (up = upper right) about a
+## diagonal, as far as SRPG_AXIS_HOLD reaches.
+func _srpg_up_axis() -> int:
+	return posmod(roundi((srpg_yaw + PI * 0.25 - SRPG_AXIS_HOLD) / (PI * 0.5)), 4)
+
+## The grid step for a pressed screen direction. All four turn together, so they never coincide.
+func srpg_grid_step(step: Vector2i) -> Vector2i:
+	for i in srpg_up: step = Vector2i(step.y, -step.x)
+	return step
 
 func zoom_srpg_camera(factor: float) -> void:
 	srpg_distance = clampf(srpg_distance * factor, SRPG_ZOOM.x, SRPG_ZOOM.y)
@@ -3492,6 +3498,7 @@ func _process(delta: float) -> void:
 		var target: Vector3 = srpg_battle.focus_point() if srpg_battle else player.position + Vector3.UP
 		focus = focus.lerp(target, 1.0 - exp(-8.0 * delta))
 		var ease := 1.0 - exp(-SRPG_EASE * delta)
+		yaw = lerpf(yaw, srpg_yaw, ease)
 		pitch = lerpf(pitch, srpg_pitch, ease)
 		distance = lerpf(distance, srpg_distance, ease)
 		_update_camera()

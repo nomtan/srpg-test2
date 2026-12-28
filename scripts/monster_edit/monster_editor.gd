@@ -1,7 +1,8 @@
 extends Node3D
 ## The monster side of the edit screen (samples/JRPGCharacterEdit2.tscn): pick a monster, watch its moves and attacks,
 ## change its size and what it holds. Shares nothing with the character side (mini_editor.gd) but the switch between
-## them. Another monster is one more entry in MONSTERS, plus its effects in monster_fx.gd.
+## them. Another monster is one more entry in MONSTERS, plus its effects in monster_fx.gd and its scene in
+## field_enemies of samples/JRPGWorldSample2.tscn (check_monster_editor.gd holds the two together).
 signal leave
 
 const ModeSwitch := preload("res://scripts/character_edit/edit_mode_switch.gd")
@@ -13,7 +14,7 @@ const MUTED := Color("a9adb8")
 ## height to keep in sight and shadow: half its footprint (metres).
 ## attacks: [label, clip, note, how much wider the view opens]. fx: its own effects script, where monster_fx.gd is not it.
 const MONSTERS := {
-	"boar": {"label": "猪", "scene": "res://scenes/characters/enemies/boar.tscn", "yaw": 58., "view": Vector2(2.9, 1.75), "shadow": Vector2(.55, 1.05),
+	"boar": {"label": "猪", "scene": "res://scenes/characters/enemies/boar.tscn", "yaw": 58., "view": Vector2(2.5, 1.5), "shadow": Vector2(.45, .86),
 		"attacks": [["突進", "attack_charge", "地面を掻いて溜め、高速で駆けて体当たり", 1.8], ["頭突き攻撃", "attack_headbutt", "軽く溜めて踏み込み、頭突きから牙を振り上げる", 1.55],
 			["ステップ突進", "attack", "通常攻撃。ひと跳びして鼻先でぶつかる", 1.35]]},
 	"goblin": {"label": "ゴブリン", "scene": "res://scenes/characters/enemies/goblin.tscn", "yaw": 42., "view": Vector2(2.2, 1.75), "shadow": Vector2(.55, .45),
@@ -22,11 +23,17 @@ const MONSTERS := {
 		"weapons": {"scimitar": "曲刀", "hand_axe": "片手斧", "longsword": "ロングソード", "staff": "杖", "none": "なし"},
 		"shields": {"round": "円盾", "kite": "カイトシールド", "none": "なし"}},
 	"bear_claude": {"label": "熊", "scene": "res://scenes/characters/enemies/bear_claude.tscn", "fx": preload("res://scripts/monster_edit/bear_claude_fx.gd"),
-		"yaw": 48., "view": Vector2(3.3, 2.3), "shadow": Vector2(.7, 1.1),
+		"yaw": 48., "view": Vector2(2.6, 1.8), "shadow": Vector2(.53, .83),
 		"attacks": [["通常攻撃", "attack", "右手を振りかぶって振り下ろす", 1.5],
 			["両手叩きつけ", "attack_slam", "立ち上がって両手を振りかぶり、同時に振り下ろす", 1.95],
 			["２段攻撃", "attack_double", "両手を振りかぶり、右手、左手の順に振り下ろす", 1.95],
 			["スキル発動１", "attack_skill", "低く構えて溜め、立ち上がって両腕を広げ咆哮", 1.6]]},
+	"golem": {"label": "ゴーレム", "scene": "res://scenes/characters/enemies/golem.tscn", "fx": preload("res://scripts/monster_edit/golem_fx.gd"),
+		"yaw": 38., "view": Vector2(6.1, 4.6), "shadow": Vector2(1.6, 1.1),
+		"attacks": [["通常攻撃", "attack", "右の拳を引き、踏み込んで正面へ突き出す", 1.3],
+			["衝撃波", "attack_shockwave", "大きく振りかぶり、真下の地面へ拳を打ち込んで周囲へ衝撃波を放つ", 1.95],
+			["連続衝撃波", "attack_stomp", "右足を振り上げて３回踏みつけ、そのたびに衝撃波を放つ", 2.05],
+			["スキル発動１", "attack_skill", "身をかがめて溜め、胸を張って両腕を開く", 1.9]]},
 }
 const MOVES := [["待機", "idle"], ["歩く", "walk"], ["走る", "run"]]
 const REACTIONS := [["ガード", "guard"], ["被弾", "hit"], ["ダウン", "death"]]

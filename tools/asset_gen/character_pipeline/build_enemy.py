@@ -36,7 +36,8 @@ from mathutils.kdtree import KDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import enemy_bear_claude  # noqa: E402
-from enemy_boar import BOAR_BONES, BOAR_CLIPS, BOAR_PITCH  # noqa: E402
+import enemy_golem  # noqa: E402
+from enemy_boar import BOAR_BONES, BOAR_CLIPS, BOAR_FAST, BOAR_PACE, BOAR_PITCH  # noqa: E402
 from enemy_goblin_attacks import FINE_CLIPS, FINE_FPS, goblin_attacks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -232,6 +233,10 @@ ENEMIES = {
     },
     'bear_claude': {'source': 'bear', 'bones': enemy_bear_claude.BONES, 'clean': enemy_bear_claude.clean, 'keep_x': True,
                     'preview': {'scale': 1.75, 'target': (0, 0, .62), 'direction': (-1, -.55, .2)}},
+    # One closed mesh of boulders: weights that change over quickly, so that a rock turns rather than bends.
+    'golem': {'bones': enemy_golem.BONES, 'piece_gap': .015, 'remove_inside': [], 'keep_x': True, 'skin_power': 7, 'skin_smooth': enemy_golem.smoothing,
+              'rigid': enemy_golem.RIGID,
+              'preview': {'scale': 1.75, 'target': (0, -.1, .58), 'direction': (-.8, -1, .2)}},
     'boar': {
         'bones': BOAR_BONES,
         'piece_gap': .015,
@@ -658,7 +663,7 @@ def skin(mesh, rig, spec, shift):
         if side:
             dist += np.maximum(0, -side * (co[:, 0] - mid) + .02) * 4
         d[:, k] = np.maximum(dist - radius, .005)
-    w = d ** -4
+    w = d ** -spec.get('skin_power', 4)
     w[w < np.sort(w, axis=1)[:, -4:-3]] = 0
     w /= w.sum(1, keepdims=True)
 
@@ -685,7 +690,8 @@ def skin(mesh, rig, spec, shift):
     for i, p in enumerate(co):
         kd.insert(p, i)
     kd.balance()
-    near = [[j for _, j, _ in kd.find_range(p, .02)] for p in co]
+    reach = spec.get('skin_smooth', lambda p: .02)
+    near = [[j for _, j, _ in kd.find_range(p, reach(p - s))] for p in co]
     for _ in range(3):
         smoothed = np.array([w[n].mean(0) for n in near])
         w = smoothed
@@ -1163,6 +1169,7 @@ CLIPS = {
     ],
     'bear_claude': enemy_bear_claude.CLIPS,
     'boar': BOAR_CLIPS,
+    'golem': enemy_golem.CLIPS,
     'wolf': [
         ('idle', 48, True, wolf_idle),
         ('walk', 20, True, wolf_walk),
@@ -1195,9 +1202,11 @@ CLIPS = {
 # moment it has sunk to its knees / belly, so it slumps over along the ground rather than in the air.
 # Clips keyed at FINE_FPS. Blender writes one frame rate per file, so quicken() divides their times in the GLB;
 # the GLB's import setting animation/fps has to be as fine.
-FINE = {'goblin': FINE_CLIPS}
+# {enemy: (clips, how many times faster)}; the boar's and the golem's are quickened because they are to move faster.
+FINE = {'goblin': (FINE_CLIPS, FINE_FPS / FPS), 'boar': (BOAR_FAST, BOAR_PACE),
+        'golem': (enemy_golem.FAST, enemy_golem.PACE)}
 GROUNDED_FROM = {'goblin': {'death': death_frame(38)}, 'wolf': {'death': death_frame(38)}, 'grimm': {'death': death_frame(38)},
-                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}}
+                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}}
 
 
 def euler_quaternion(xyz):
@@ -1303,7 +1312,7 @@ def export(enemy_id, rig, mesh, sockets, shift):
         filepath=str(out), use_selection=True, export_animations=True, export_animation_mode='ACTIONS',
         export_force_sampling=True, export_frame_range=False, export_extras=True, export_yup=True)
     if enemy_id in FINE:
-        quicken(out, FINE[enemy_id], FINE_FPS / FPS)
+        quicken(out, *FINE[enemy_id])
     print('ENEMY_EXPORT', out)
 
 
