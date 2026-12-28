@@ -60,11 +60,11 @@ const HIP_SWORD_BACK := .45
 const HIP_DAGGER_GRIP := Vector3(.124, .42, .15)
 const HIP_DAGGER_DROP := .70
 const HIP_DAGGER_LENGTH := .53
-# The gauntlets, one on each hip as the daggers: the cuff's end, from which they hang fingers down, their backs outward.
-const HIP_GAUNTLET_CUFF := Vector3(.112, .50, .125)
-const HIP_GAUNTLET_DROP := .97
+# The gauntlets, one on each hip as the daggers: the cuff's end, from which they hang aslant, the fists down and back, their backs outward.
+const HIP_GAUNTLET_CUFF := Vector3(.120, .42, .085)
+const HIP_GAUNTLET_DROP := .86
 const HIP_GAUNTLET_LENGTH := .25
-const HIP_GAUNTLET_FLARE := 35.
+const HIP_GAUNTLET_FLARE := 15.
 # Smaller than on the arm, clear of the swinging hand.
 const HIP_GAUNTLET_SIZE := .82
 # The hilts sit close at the waist, out of the way of the swinging hand, the blades turned out past the thigh (degrees).

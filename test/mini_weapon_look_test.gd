@@ -83,7 +83,7 @@ func check_models() -> void:
 		print("  %s put away: foot %.3f above the ground" % [id, low])
 	editor.sheathe_button.set_pressed_no_signal(false)
 
-## Put away, a gauntlet hangs on either hip, fingers down; else none does.
+## Put away, a gauntlet hangs on either hip, aslant, fingers down and back; else none does.
 func check_worn_gauntlets(worn: bool, at: String) -> void:
 	for side: String in rig.hands:
 		var hung: Array = meshes(rig.hands[side])
@@ -91,8 +91,9 @@ func check_worn_gauntlets(worn: bool, at: String) -> void:
 		if hung.is_empty(): continue
 		var box: AABB = rig.hands[side].transform * hung[0].get_parent().transform * hung[0].mesh.get_aabb()
 		var outward := 1. if side == "L" else -1.
+		var hang: Vector3 = rig.hands[side].transform.basis.y
 		check(box.get_center().x * outward > .08 and absf(box.size.x) < .2, "%s: %s gauntlet at %s" % [at, side, box])
-		check(box.position.y > .1 and box.end.y < rig._pelvis().y + .3 and rig.hands[side].transform.basis.y.y < -.9, "%s: %s gauntlet does not hang: %s" % [at, side, box])
+		check(box.position.y > .1 and box.end.y < rig._pelvis().y + .3 and hang.y < -.8 and hang.z < -.3, "%s: %s gauntlet does not hang: %s" % [at, side, box])
 	if not rig.kind.begins_with("stowed_"): return
 	check(rig.gear.stowed and rig.gear.clip_for("slash_clip") == "", at + ": can still attack")
 

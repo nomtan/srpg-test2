@@ -34,10 +34,6 @@ const SLASH_HIT_TILT := -45.0
 const SPARRING_OFFSET := 2.5
 const MELEE_REACH := 3.0
 const BOW_REACH := 30.0
-# Field enemies stand in a row centred this far (m) ahead of the spawn, each on its footprint
-# square of tactical cells with ENEMY_GAP free cells between neighbours.
-const ENEMY_OFFSET := 7.5
-const ENEMY_GAP := 1
 ## Every tree is a low-poly, static anime tree (Vegetation.TOON_SWAP). Off falls back to
 ## card_trees.
 @export var toon_trees := true
@@ -54,6 +50,10 @@ const ENEMY_GAP := 1
 ## Enemies (scenes/characters/enemies) placed in a row ahead of the spawn. They stand idle, and
 ## flinch, guard and fall to the explorer's blows like the sparring partner.
 @export var field_enemies: Array[PackedScene] = []
+## How far (m) ahead of the spawn that row is centred; each enemy stands on its footprint square of tactical cells.
+@export var enemy_offset := 7.5
+## Free tactical cells between neighbours in that row.
+@export var enemy_gap := 1
 ## Character 001 stands ahead of the spawn as a practice target (and as the ally in SRPG mode).
 @export var place_sparring_partner := true
 ## The characters saved in the edit screens join character_roster (see _add_saved_characters).
@@ -2895,7 +2895,7 @@ func _spawn_sparring_partner(spawn: Vector2) -> void:
 	sparring_partner.name = "SparringPartner"
 	add_child(sparring_partner)
 	var forward := Vector2(player.world_facing.x, player.world_facing.z)
-	_place_on_block(sparring_partner, spawn + forward * SPARRING_OFFSET, 1, _cardinal(forward))
+	_place_on_block(sparring_partner, spawn + forward * SPARRING_OFFSET, Vector2i.ONE, _cardinal(forward))
 	_face_toward(sparring_partner, player.position)
 	var animation_player: AnimationPlayer = sparring_partner.animation_player
 	if animation_player:
@@ -2916,44 +2916,48 @@ func _spawn_enemies(spawn: Vector2) -> void:
 	var right := _cardinal(Vector2(-forward.y, forward.x))
 	var size := CELL_SIZE * TACTICAL_SPAN
 	var row: Array[Node3D] = []
-	var width := -ENEMY_GAP * size
+	var width := -enemy_gap * size
 	for scene in field_enemies:
 		var enemy := scene.instantiate() as Node3D
 		row.append(enemy)
-		width += (int(enemy.get("footprint")) + ENEMY_GAP) * size
-	# Left to right along the row, each enemy's square ENEMY_GAP cells clear of the last.
+		width += (int(enemy.get("footprint")) + enemy_gap) * size
+	# Left to right along the row, each enemy's square enemy_gap cells clear of the last.
 	var along := -width * 0.5
 	for index in row.size():
 		var enemy := row[index]
 		enemy.name = "Enemy%d" % index
 		var cells: int = enemy.get("footprint")
+		var tail: int = enemy.get("footprint_tail")
+		var stands := -_cardinal(forward)
+		enemy.set("stands", stands)
 		along += cells * size * 0.5
-		_place_on_block(enemy, spawn + forward * ENEMY_OFFSET + Vector2(right) * along, cells, right)
-		along += (cells * 0.5 + ENEMY_GAP) * size
+		_place_on_block(enemy, spawn + forward * enemy_offset + Vector2(right) * along, Vector2i.ONE * cells + stands.abs() * tail, right)
+		along += (cells * 0.5 + enemy_gap) * size
 		enemy.set("ground_height", _surface)
 		add_child(enemy)
-		_face_toward(enemy, player.position)
+		if tail > 0: enemy.rotation.y = atan2(stands.x, stands.y)
+		else: _face_toward(enemy, player.position)
 		enemies.append(enemy)
 
-## Stands a field unit in the middle of a `cells` x `cells` square of tactical cells centred as
-## near `at` as possible, moved along `step` until the square is clear of other units and the
-## explorer, and claims the square in occupied_cells.
-func _place_on_block(actor: Node3D, at: Vector2, cells: int, step: Vector2i) -> void:
+## Stands a field unit in the middle of a block of `cells` (x, z) tactical cells centred as
+## near `at` as possible, moved along `step` until the block is clear of other units and the
+## explorer, and claims the block in occupied_cells.
+func _place_on_block(actor: Node3D, at: Vector2, cells: Vector2i, step: Vector2i) -> void:
 	var size := CELL_SIZE * TACTICAL_SPAN
-	var corner := Vector2i(roundi(at.x / size - cells * 0.5), roundi(at.y / size - cells * 0.5))
+	var corner := Vector2i(roundi(at.x / size - cells.x * 0.5), roundi(at.y / size - cells.y * 0.5))
 	var player_cell := world_position_to_tactical_cell(player.position)
 	if step == Vector2i.ZERO: step = Vector2i.RIGHT
 	while _block_cells(corner, cells).any(func(cell: Vector2i) -> bool: return occupied_cells.has(cell) or cell == player_cell):
 		corner += step
 	for cell in _block_cells(corner, cells):
 		occupied_cells[cell] = actor
-	var center := (Vector2(corner) + Vector2.ONE * cells * 0.5) * size
+	var center := (Vector2(corner) + Vector2(cells) * 0.5) * size
 	actor.position = Vector3(center.x, _surface(center.x, center.y) + 0.05, center.y)
 
-func _block_cells(corner: Vector2i, cells: int) -> Array[Vector2i]:
+func _block_cells(corner: Vector2i, cells: Vector2i) -> Array[Vector2i]:
 	var block: Array[Vector2i] = []
-	for z in cells:
-		for x in cells:
+	for z in cells.y:
+		for x in cells.x:
 			block.append(corner + Vector2i(x, z))
 	return block
 
@@ -3035,7 +3039,7 @@ func _spell_struck(spell: Dictionary, at: Vector3, reach: float) -> Array[Node3D
 	for target in _spell_targets():
 		var to := target.position - at
 		to.y = 0.0
-		var size: int = target.get("footprint") if target.get("footprint") else 1
+		var size: int = target.get("footprint") + target.get("footprint_tail") if target.get("footprint") else 1
 		away[target] = to.length()
 		if to.length() <= reach + (size - 1) * SPELL_STEP * 0.5: struck.append(target)
 	struck.sort_custom(func(a: Node3D, b: Node3D) -> bool: return away[a] < away[b])

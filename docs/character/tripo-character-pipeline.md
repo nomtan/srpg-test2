@@ -164,6 +164,19 @@ Godotテストは4 Body×4 Face、単一Skeleton、4クリップ中のhead追従
 - クリップ: `idle` / `walk` / `attack`（右のパンチ）/ `attack_shockwave`（真下の地面へ拳を打ち込む）/ `attack_stomp`（右足で３回踏みつける）/ `attack_skill` / `guard` / `hit` / `death`。`run` は無い。歩きと攻撃は `quicken()` で1.4倍の速さにする（`PACE`、`monster_fx.gd` の `PACE` も同じ値。`golem/model.glb.import` の `animation/fps` は42の倍数の84。120だと着弾のコマが丸まり拳が浮く）。
 - エフェクトは `scripts/monster_edit/golem_fx.gd`。`wave` が衝撃波（土煙の壁、地割れ、岩）。叩きつけのコマを変えたら `BLOWS` / `BURST_FRAME` も合わせる。
 
+### キメラ（chimera）
+
+`--id chimera` で作る。原本は `tripo/enemy/chimera`、骨格とクリップは `enemy_chimera.py`。
+
+- 原本の掃除（`clean`）: ヤギの後ろに浮いた棒２本と、ヤギの首の後ろから針金のように伸びた手を外し、穴を閉じる。原本は上書きしない。
+- ヤギの口は原本では閉じた絵だけなので、`open_mouth` が口の線で切り開いて内側を張り、`GoatJaw` で開く。
+- 原本は獅子とヤギの顔が左を向いているので、`AHEAD` で全クリップとも正面へ向ける。体の中心線は `MID`。
+- 蛇（尻尾）は `snake`（骨ごとの方位と仰角）、翼は `wing.<Side>`（上げ、引き、たたみ）、前足は熊と同じ `arm.<Side>` で書く。
+- クリップ: `idle` / `walk` / `attack`（右手。右斜め上から左斜め下への薙ぎ払い）/ `attack_left`（左手。その左右反対）/ `attack_bite`（前ステップの噛みつき）/ `attack_roar`（ヤギの雄たけび）/ `attack_poison`（蛇の毒の霧）/ `attack_skill`（３つの頭の咆哮）/ `guard` / `hit` / `death`。`run` は無い。
+- エフェクトは `scripts/monster_edit/chimera_fx.gd`（熊の `bear_claude_fx.gd` を継ぐ）。物理攻撃３種は人間の片手剣の斬撃（`SLASH_ARC`）。攻撃のコマを変えたら `PAWS` / `STEPS` / `SNAP` も合わせる。
+- Godot: `scenes/characters/enemies/chimera.tscn`（Modelは7.2倍、`footprint` 2＋`footprint_tail` 1＝横2×縦3の6マス。マスは向きと一緒に回り、体はマス目に沿って立つ。翼と蛇はマスの外へ出る）。全クリップを `quicken()` で1.5倍の速さにする（`PACE`、`monster_fx.gd` の `PACE` も同じ値。`chimera/model.glb.import` の `animation/fps` は45）。
+- 瞬き：目は絵なので、`enemy_chimera.py` の `EYES`（6つの目の位置・向き・大きさ）を `eyelids()` が2つ目のUVに書き込み、`enemy_dissolve.gdshader` がその上にまぶたを描く。間隔と速さは `enemy_character.gd` の `BLINK_EVERY`（獅子・ヤギ・蛇、秒）と `LID_*`、色は `chimera.tscn` の `lid_colors`。空の敵は瞬きしない。ダウンでは閉じたままになる
+
 ## ガーディアン（guardian）
 
 ガーディアンはキャラクターが1体ずつ装備できるスタンドのような存在。将来は装備したガーディアンからステータスやスキルを得るが、現状はビジュアル（出現・返還）のみ。`assets/characters/tripo/guardian/<id>/model.glb` は原本で上書きしない。`tools/asset_gen/character_pipeline/build_guardian.py` が `build_enemy.py` のヘルパー（Armature生成・ポーズ合成・プレビュー）を使ってリグとクリップを付け、`assets/characters/guardian/<id>/model.glb` へ出力する。

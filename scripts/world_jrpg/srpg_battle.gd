@@ -42,12 +42,15 @@ const SKILL := 2
 const ITEM := 3
 const WAIT := 4
 const DIRECTIONS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+## Seconds a unit with a tail takes to come round onto its cells.
+const TURN_TIME := 0.18
 const NOWHERE := Vector2i(-100000, -100000)
 const PORTRAIT_SIZE := 256
 
 ## One unit on the grid: `body` is moved and turned, `visual` carries the clips, name label and
 ## HP gauge (the explorer's model; the node itself for everyone else). A unit takes the
-## `size` x `size` square of tactical cells from `corner`.
+## `size` x `size` square of tactical cells from `corner`, and with a `tail` one more row of cells
+## behind that square, away from `facing` (a grid direction): the tail follows as it walks and turns.
 class Unit:
 	var body: Node3D
 	var visual: Node3D
@@ -69,6 +72,8 @@ class Unit:
 	var enemy := false
 	var corner := Vector2i.ZERO
 	var size := 1
+	var tail := 0
+	var facing := Vector2i(0, 1)
 	var moved := false
 	var acted := false
 	var done := false
@@ -131,7 +136,7 @@ func begin(field: Node3D) -> void:
 		if partner.animation_player and partner.animation_player.has_animation("walk"):
 			partner.animation_player.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
 	for enemy: Node3D in world.enemies:
-		_add_unit(enemy, enemy, enemy.display_name, ENEMY_STATS.get(enemy.enemy_id, ENEMY_STATS.goblin), true, enemy.footprint)
+		_add_unit(enemy, enemy, enemy.display_name, ENEMY_STATS.get(enemy.enemy_id, ENEMY_STATS.goblin), true, enemy.footprint, enemy.footprint_tail)
 		enemy.revives = false
 		enemy.wake()
 	# The explorer may stand anywhere: it takes the nearest free cell, at its middle.
@@ -171,7 +176,7 @@ func finish() -> void:
 	world.occupied_cells = occupied_before
 	get_tree().create_timer(3.0).timeout.connect(queue_free)
 
-func _add_unit(body: Node3D, visual: Node3D, unit_name: String, stats: Array, enemy: bool, size: int) -> Unit:
+func _add_unit(body: Node3D, visual: Node3D, unit_name: String, stats: Array, enemy: bool, size: int, tail := 0) -> Unit:
 	var unit := Unit.new()
 	unit.body = body
 	unit.visual = visual
@@ -190,7 +195,12 @@ func _add_unit(body: Node3D, visual: Node3D, unit_name: String, stats: Array, en
 	unit.size = size
 	unit.start = body.transform
 	var span := _span()
-	unit.corner = Vector2i(roundi(body.position.x / span - size * 0.5), roundi(body.position.z / span - size * 0.5))
+	if tail > 0:
+		unit.tail = tail
+		unit.facing = visual.stands
+		body.rotation.y = atan2(unit.facing.x, unit.facing.y)
+	var area := _area(unit)
+	unit.corner = Vector2i(roundi(body.position.x / span - area.size.x * 0.5), roundi(body.position.z / span - area.size.y * 0.5)) - area.position
 	units.append(unit)
 	return unit
 
@@ -205,8 +215,23 @@ func _block_center(corner: Vector2i, size: int) -> Vector3:
 	var at := (Vector2(corner) + Vector2.ONE * size * 0.5) * _span()
 	return Vector3(at.x, world._surface(at.x, at.y) + 0.05, at.y)
 
+## The cells `unit` takes up, or would with its square on `corner` and facing `facing`.
+func _area(unit: Unit, corner := unit.corner, facing := unit.facing) -> Rect2i:
+	return Rect2i(corner - facing.max(Vector2i.ZERO) * unit.tail, Vector2i.ONE * unit.size + facing.abs() * unit.tail)
+
+func _area_center(area: Rect2i) -> Vector3:
+	var at := (Vector2(area.position) + Vector2(area.size) * 0.5) * _span()
+	return Vector3(at.x, world._surface(at.x, at.y) + 0.05, at.y)
+
+func _area_cells(area: Rect2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for z in area.size.y:
+		for x in area.size.x:
+			cells.append(area.position + Vector2i(x, z))
+	return cells
+
 func _place(unit: Unit) -> void:
-	unit.body.position = _block_center(unit.corner, unit.size)
+	unit.body.position = _area_center(_area(unit))
 
 func _cells(corner: Vector2i, size: int) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
@@ -217,14 +242,18 @@ func _cells(corner: Vector2i, size: int) -> Array[Vector2i]:
 
 ## Grid steps between two squares of cells (0 when they overlap, 1 when side by side).
 func _distance(a: Vector2i, a_size: int, b: Vector2i, b_size: int) -> int:
-	var gap_x := maxi(maxi(b.x - (a.x + a_size - 1), a.x - (b.x + b_size - 1)), 0)
-	var gap_z := maxi(maxi(b.y - (a.y + a_size - 1), a.y - (b.y + b_size - 1)), 0)
+	return _gap(Rect2i(a, Vector2i.ONE * a_size), Rect2i(b, Vector2i.ONE * b_size))
+
+## The same between any two blocks of cells.
+func _gap(a: Rect2i, b: Rect2i) -> int:
+	var gap_x := maxi(maxi(b.position.x - (a.end.x - 1), a.position.x - (b.end.x - 1)), 0)
+	var gap_z := maxi(maxi(b.position.y - (a.end.y - 1), a.position.y - (b.end.y - 1)), 0)
 	return gap_x + gap_z
 
 ## The living unit on `cell`, other than `except`.
 func _occupant(cell: Vector2i, except: Unit = null) -> Unit:
 	for unit in units:
-		if unit != except and unit.alive() and _distance(unit.corner, unit.size, cell, 1) == 0:
+		if unit != except and unit.alive() and _area(unit).has_point(cell):
 			return unit
 	return null
 
@@ -233,7 +262,7 @@ func _height(corner: Vector2i, size: int) -> float:
 	return world.get_logical_height(at.x, at.z)
 
 ## Whether `unit` can step from `from` to `to`: every cell walkable, no foe in the way and a
-## height change within its jump. Friends may be passed through.
+## height change within its jump. Friends may be passed through. A tail comes over the cells just left.
 func _can_enter(unit: Unit, from: Vector2i, to: Vector2i) -> bool:
 	for cell in _cells(to, unit.size):
 		var at: Vector3 = world.tactical_cell_to_world_position(cell)
@@ -242,9 +271,9 @@ func _can_enter(unit: Unit, from: Vector2i, to: Vector2i) -> bool:
 		if other and other.enemy != unit.enemy: return false
 	return absf(_height(to, unit.size) - _height(from, unit.size)) <= unit.jump
 
-## Whether `unit` can stop with its corner on `corner`.
-func _free_for(unit: Unit, corner: Vector2i) -> bool:
-	for cell in _cells(corner, unit.size):
+## Whether `unit` can stop with its corner on `corner`, facing `facing`.
+func _free_for(unit: Unit, corner: Vector2i, facing := unit.facing) -> bool:
+	for cell in _area_cells(_area(unit, corner, facing)):
 		if _occupant(cell, unit): return false
 	return true
 
@@ -264,6 +293,10 @@ func _reachable(unit: Unit) -> Dictionary:
 			frontier.append(next)
 	return came
 
+## Which way `unit` faces having walked to `corner`: along its last step.
+func _facing_at(unit: Unit, came: Dictionary, corner: Vector2i) -> Vector2i:
+	return unit.facing if came[corner] == corner else corner - came[corner]
+
 func _path(came: Dictionary, to: Vector2i) -> Array[Vector2i]:
 	var path: Array[Vector2i] = [to]
 	while came[path[0]] != path[0]:
@@ -274,18 +307,18 @@ func _path(came: Dictionary, to: Vector2i) -> Array[Vector2i]:
 func _move_cells(unit: Unit, came: Dictionary) -> Dictionary:
 	var cells := {}
 	for corner: Vector2i in came:
-		if corner == unit.corner or _free_for(unit, corner):
-			for cell in _cells(corner, unit.size): cells[cell] = true
+		var facing := _facing_at(unit, came, corner)
+		if corner == unit.corner or _free_for(unit, corner, facing):
+			for cell in _area_cells(_area(unit, corner, facing)): cells[cell] = true
 	return cells
 
 ## The cells `unit` strikes from `corner`, keyed by cell.
-func _attack_cells(unit: Unit, corner: Vector2i) -> Dictionary:
+func _attack_cells(unit: Unit, corner: Vector2i, facing := unit.facing) -> Dictionary:
 	var cells := {}
-	for z in range(-unit.reach, unit.size + unit.reach):
-		for x in range(-unit.reach, unit.size + unit.reach):
-			var cell := corner + Vector2i(x, z)
-			var steps := _distance(corner, unit.size, cell, 1)
-			if steps >= 1 and steps <= unit.reach: cells[cell] = true
+	var area := _area(unit, corner, facing)
+	for cell in _area_cells(area.grow(unit.reach)):
+		var steps := _gap(area, Rect2i(cell, Vector2i.ONE))
+		if steps >= 1 and steps <= unit.reach: cells[cell] = true
 	return cells
 
 ## The cells `cast` can be aimed at from where `unit` stands; its own only for healing
@@ -310,7 +343,7 @@ func _spell_area(cast: Dictionary, cell: Vector2i) -> Dictionary:
 func _spell_targets(unit: Unit, cast: Dictionary, cell: Vector2i) -> Array[Unit]:
 	var found: Array[Unit] = []
 	for other in units:
-		if other.alive() and (other.enemy == unit.enemy) == SpellBook.heals(cast) and _distance(cell, 1, other.corner, other.size) <= cast.radius:
+		if other.alive() and (other.enemy == unit.enemy) == SpellBook.heals(cast) and _gap(Rect2i(cell, Vector2i.ONE), _area(other)) <= cast.radius:
 			found.append(other)
 	return found
 
@@ -326,7 +359,7 @@ func _spell_start(unit: Unit, cast: Dictionary) -> Vector2i:
 	for cell: Vector2i in _spell_cells(unit, cast):
 		var other := _occupant(cell)
 		if other == null or (other.enemy == unit.enemy) != SpellBook.heals(cast): continue
-		var steps := _distance(unit.corner, unit.size, cell, 1)
+		var steps := _gap(_area(unit), Rect2i(cell, Vector2i.ONE))
 		var score := float(other.hp) / other.max_hp * 100.0 + steps * 0.01 if SpellBook.heals(cast) else float(steps)
 		if score < best_score:
 			best_score = score
@@ -338,7 +371,7 @@ func _targets(unit: Unit) -> Array[Unit]:
 	var found: Array[Unit] = []
 	for other in units:
 		if other.alive() and other.enemy != unit.enemy:
-			var steps := _distance(unit.corner, unit.size, other.corner, other.size)
+			var steps := _gap(_area(unit), _area(other))
 			if steps >= 1 and steps <= unit.reach: found.append(other)
 	return found
 
@@ -349,8 +382,9 @@ func _danger_cells() -> Dictionary:
 		if not unit.enemy or not unit.alive(): continue
 		var came := _reachable(unit)
 		for corner: Vector2i in came:
-			if corner == unit.corner or _free_for(unit, corner):
-				cells.merge(_attack_cells(unit, corner))
+			var facing := _facing_at(unit, came, corner)
+			if corner == unit.corner or _free_for(unit, corner, facing):
+				cells.merge(_attack_cells(unit, corner, facing))
 	return cells
 
 func _free_cell_near(start: Vector2i, unit: Unit) -> Vector2i:
@@ -640,11 +674,12 @@ func _enemy_act(unit: Unit) -> void:
 	var best := unit.corner
 	var best_score := INF
 	for corner: Vector2i in came:
-		if corner != unit.corner and not _free_for(unit, corner): continue
+		var facing := _facing_at(unit, came, corner)
+		if corner != unit.corner and not _free_for(unit, corner, facing): continue
 		var nearest := INF
 		for other in units:
 			if not other.enemy and other.alive():
-				nearest = minf(nearest, _distance(corner, unit.size, other.corner, other.size))
+				nearest = minf(nearest, _gap(_area(unit, corner, facing), _area(other)))
 		var score := nearest * 100.0 + _path(came, corner).size()
 		if score < best_score:
 			best_score = score
@@ -677,12 +712,39 @@ func _face(unit: Unit, toward: Vector3) -> void:
 	var to := toward - unit.body.position
 	to.y = 0.0
 	if to.is_zero_approx(): return
+	if unit.tail > 0 and _turn(unit, toward): return
 	if unit.body == world.player:
 		# world_facing is where the explorer turns its model's +X; read off the model itself, which
 		# only follows world_facing on the next frame.
 		var offset := _front(unit).signed_angle_to(unit.visual.global_basis.x, Vector3.UP)
 		world.player.world_facing = to.normalized().rotated(Vector3.UP, offset)
 	else: unit.body.rotation.y = atan2(to.x, to.z)
+
+## Turns a unit with a tail along the grid toward `toward`, its cells with it: its square comes to whichever end of
+## its cells is nearer. False where the cells it would take are not free.
+func _turn(unit: Unit, toward: Vector3) -> bool:
+	var to := toward - unit.body.position
+	var facing: Vector2i = world._cardinal(Vector2(to.x, to.z))
+	if facing == unit.facing:
+		unit.body.rotation.y = atan2(facing.x, facing.y)
+		return true
+	var best := NOWHERE
+	var best_away := INF
+	for back in unit.tail + 1:
+		var corner := unit.corner - unit.facing * back
+		var fits := _area_cells(_area(unit, corner, facing)).all(func(cell: Vector2i) -> bool:
+			var at: Vector3 = world.tactical_cell_to_world_position(cell)
+			return world.is_walkable_at(at.x, at.z) and _occupant(cell, unit) == null)
+		var away := _block_center(corner, unit.size).distance_to(toward)
+		if fits and away < best_away:
+			best = corner
+			best_away = away
+	if best == NOWHERE: return false
+	unit.corner = best
+	unit.facing = facing
+	unit.body.rotation.y = atan2(facing.x, facing.y)
+	_tween().tween_method(_step_along.bind(unit.body, unit.body.position, _area_center(_area(unit))), 0.0, 1.0, TURN_TIME)
+	return true
 
 ## Where `unit`'s model faces on the ground: every model looks along its Model node's +Z (an edit
 ## screen's character along its inner model's).
@@ -700,8 +762,10 @@ func _walk(unit: Unit, path: Array[Vector2i]) -> void:
 	if not explorer: unit.visual.play_animation("walk")
 	for index in range(1, path.size()):
 		var from := unit.body.position
-		var to := _block_center(path[index], unit.size)
-		_face(unit, to)
+		var facing := path[index] - path[index - 1] if unit.tail > 0 else unit.facing
+		var to := _area_center(_area(unit, path[index], facing))
+		if unit.tail > 0: unit.body.rotation.y = atan2(facing.x, facing.y)
+		else: _face(unit, to)
 		if explorer:
 			world.player.walking = true
 			world.player.locomotion_speed = _span() / STEP_TIME
@@ -710,6 +774,7 @@ func _walk(unit: Unit, path: Array[Vector2i]) -> void:
 		await tween.finished
 		if ended: return
 		unit.corner = path[index]
+		unit.facing = facing
 	if explorer:
 		world.player.walking = false
 		world.player.locomotion_speed = 0.0
@@ -787,7 +852,7 @@ func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
 	var at := _block_center(cell, 1)
 	var targets := _spell_targets(caster, cast, cell)
 	if SpellBook.is_arrow(cast):
-		targets.sort_custom(func(a: Unit, b: Unit) -> bool: return _distance(cell, 1, a.corner, a.size) < _distance(cell, 1, b.corner, b.size))
+		targets.sort_custom(func(a: Unit, b: Unit) -> bool: return _gap(Rect2i(cell, Vector2i.ONE), _area(a)) < _gap(Rect2i(cell, Vector2i.ONE), _area(b)))
 		targets = targets.slice(0, cast.arrows)
 	# A single spell goes for the middle of whoever stands there, however big.
 	if cast.radius == 0: at = targets[0].body.position
@@ -951,11 +1016,11 @@ func _process(delta: float) -> void:
 		if cell != NOWHERE and cell != cursor: _set_cursor(cell, false)
 	if state in ["menu", "spells"]: _place_menu()
 
-## Turns go round the acting unit, or round the cursor while it roams the field.
+## Turns go round the acting unit, or round the cursor while it picks a destination or roams the field.
 func _center_turn() -> void:
 	match state:
-		"menu", "spells", "move", "attack": focus_target = active.body.position + Vector3.UP
-		"free": focus_target = _block_center(cursor, 1) + Vector3.UP
+		"menu", "spells", "attack": focus_target = active.body.position + Vector3.UP
+		"move", "free": focus_target = _block_center(cursor, 1) + Vector3.UP
 
 func _on_command_pressed(index: int) -> void:
 	if state == "spells":

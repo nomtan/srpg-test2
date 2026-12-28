@@ -21,9 +21,9 @@ func _init(field_scale := 1., shadow := 0.) -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## A unit stands in the middle of its square of cells: inside a cell for 1, on a crossing for 2.
-func stand(footprint: int) -> void:
-	paint.set_shader_parameter("offset", footprint % 2 * .5)
+## A unit stands in the middle of its cells: inside a cell for 1, on a crossing for 2. tail: how many more it is long than wide.
+func stand(footprint: int, tail := 0) -> void:
+	paint.set_shader_parameter("offset", Vector2(footprint % 2, (footprint + tail) % 2) * .5)
 
 
 func look(center: Vector3, view_height: float) -> void:

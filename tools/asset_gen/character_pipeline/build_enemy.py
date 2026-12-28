@@ -15,7 +15,7 @@ The cut-out weapon and shield, plus project weapons re-posed into the same frame
 assets/characters/enemy/equipment/{weapon,shield}/<id>/model.glb.
 
     blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_enemy.py -- --id goblin
-    (--id wolf for the wolf, --id boar for the boar; add --preview <dir> to render a contact sheet of every clip)
+    (--id wolf for the wolf, --id boar for the boar, --id chimera for the chimera; add --preview <dir> to render a contact sheet of every clip)
 
 Blender is metres and Z-up, the model faces -Y (glTF/Godot +Z). Bone rotations below are given in
 armature axes: +X pitches an upward bone forward and swings a downward bone back, +Z turns toward
@@ -36,6 +36,7 @@ from mathutils.kdtree import KDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import enemy_bear_claude  # noqa: E402
+import enemy_chimera  # noqa: E402
 import enemy_golem  # noqa: E402
 from enemy_boar import BOAR_BONES, BOAR_CLIPS, BOAR_FAST, BOAR_PACE, BOAR_PITCH  # noqa: E402
 from enemy_goblin_attacks import FINE_CLIPS, FINE_FPS, goblin_attacks  # noqa: E402
@@ -237,6 +238,9 @@ ENEMIES = {
     'golem': {'bones': enemy_golem.BONES, 'piece_gap': .015, 'remove_inside': [], 'keep_x': True, 'skin_power': 7, 'skin_smooth': enemy_golem.smoothing,
               'rigid': enemy_golem.RIGID,
               'preview': {'scale': 1.75, 'target': (0, -.1, .58), 'direction': (-.8, -1, .2)}},
+    'chimera': {'bones': enemy_chimera.BONES, 'clean': enemy_chimera.clean, 'midline': ((-.2, enemy_chimera.MID), (.2, enemy_chimera.MID)),
+                'skin_smooth': enemy_chimera.smoothing, 'rigid': enemy_chimera.RIGID, 'weights': enemy_chimera.weights, 'finish': enemy_chimera.eyelids,
+                'preview': {'scale': 1.45, 'target': (0, 0, .36), 'direction': (1, -1, .35)}},
     'boar': {
         'bones': BOAR_BONES,
         'piece_gap': .015,
@@ -720,6 +724,8 @@ def skin(mesh, rig, spec, shift):
             hit = (np.linalg.norm(p - np.array(shape['sphere']), axis=1) < shape['radius']) & (p[:, 0] > shape.get('min_x', -np.inf))
         w[hit] = one_hot(bone)
         print('Rigid', bone, int(hit.sum()), 'vertices')
+    if 'weights' in spec:
+        w = spec['weights'](mesh, co - s, names, w)
     w[w < .01] = 0
     w /= w.sum(1, keepdims=True)
     for k, name in enumerate(names):
@@ -1170,6 +1176,7 @@ CLIPS = {
     'bear_claude': enemy_bear_claude.CLIPS,
     'boar': BOAR_CLIPS,
     'golem': enemy_golem.CLIPS,
+    'chimera': enemy_chimera.CLIPS,
     'wolf': [
         ('idle', 48, True, wolf_idle),
         ('walk', 20, True, wolf_walk),
@@ -1202,11 +1209,11 @@ CLIPS = {
 # moment it has sunk to its knees / belly, so it slumps over along the ground rather than in the air.
 # Clips keyed at FINE_FPS. Blender writes one frame rate per file, so quicken() divides their times in the GLB;
 # the GLB's import setting animation/fps has to be as fine.
-# {enemy: (clips, how many times faster)}; the boar's and the golem's are quickened because they are to move faster.
+# {enemy: (clips, how many times faster)}; the boar's, the golem's and the chimera's are quickened because they are to move faster.
 FINE = {'goblin': (FINE_CLIPS, FINE_FPS / FPS), 'boar': (BOAR_FAST, BOAR_PACE),
-        'golem': (enemy_golem.FAST, enemy_golem.PACE)}
+        'golem': (enemy_golem.FAST, enemy_golem.PACE), 'chimera': (enemy_chimera.FAST, enemy_chimera.PACE)}
 GROUNDED_FROM = {'goblin': {'death': death_frame(38)}, 'wolf': {'death': death_frame(38)}, 'grimm': {'death': death_frame(38)},
-                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}}
+                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}, 'chimera': {}}
 
 
 def euler_quaternion(xyz):
@@ -1404,6 +1411,8 @@ def main():
     shift = center_on_feet(mesh, spec)
     rig = build_armature(spec['bones'], shift)
     skin(mesh, rig, spec, shift)
+    if 'finish' in spec:
+        spec['finish'](mesh)
     create_animations(rig, mesh, args.id)
     if not args.no_export:
         export(args.id, rig, mesh, sockets, shift)

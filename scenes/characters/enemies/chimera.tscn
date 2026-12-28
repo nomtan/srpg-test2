@@ -1,0 +1,28 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/character/enemy_character.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/characters/enemy/chimera/model.glb" id="2"]
+
+[node name="Chimera" type="Node3D"]
+script = ExtResource("1")
+enemy_id = "chimera"
+display_name = "キメラ"
+model_scene = ExtResource("2")
+weapon_id = "none"
+shield_id = "none"
+max_hp = 4
+footprint = 2
+footprint_tail = 1
+lid_colors = PackedColorArray(0.62, 0.455, 0.31, 1, 0.31, 0.275, 0.275, 1, 0.215, 0.205, 0.21, 1)
+
+[node name="Model" type="Node3D" parent="."]
+scale = Vector3(7.2, 7.2, 7.2)
+
+[node name="NameLabel" type="Label3D" parent="."]
+position = Vector3(0, 5.85, 0)
+billboard = 1
+text = "キメラ"
+font_size = 24
+pixel_size = 0.010
+modulate = Color(1, 0.72, 0.62, 1)
+no_depth_test = false

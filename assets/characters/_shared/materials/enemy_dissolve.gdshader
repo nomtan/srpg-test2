@@ -15,6 +15,10 @@ global uniform vec3 night_tint;
 // 0 = whole, 1 = gone. Set per mesh with set_instance_shader_parameter, so instances sharing
 // this material dissolve independently.
 instance uniform float dissolve = 0.0;
+// Eyelids over painted eyes, for models that record their eyes in UV2 (enemy_chimera.py eyelids):
+// 40 x head + across, up, -1 to 1 within the eye. How far each head's lids are shut, 0 to 1.
+instance uniform vec3 lids = vec3(0.0);
+uniform vec3 lid_colors[3] : source_color;
 
 varying vec3 model_position;
 
@@ -37,8 +41,30 @@ void vertex() {
 	model_position = VERTEX;
 }
 
+// The upper lid comes down over the eye as far as its lower rim, with a dark lash line along its edge.
+vec3 with_lids(vec3 color, vec2 at) {
+	int head = int(round(at.x / 40.0));
+	if (head < 1 || head > 3) {
+		return color;
+	}
+	float shut = lids[head - 1];
+	vec2 eye = vec2(at.x - 40.0 * float(head), 1.0 - at.y);
+	float reach = length(eye);
+	if (shut <= 0.0 || reach > 1.2) {
+		return color;
+	}
+	float rim = sqrt(max(1.0 - eye.x * eye.x, 0.0));
+	float edge = mix(rim * 1.1, -rim * 0.72, shut);
+	vec3 lid = lid_colors[head - 1] * (0.86 + 0.22 * smoothstep(-0.7, 0.5, eye.y - edge * 0.5));
+	lid = mix(lid, lid_colors[head - 1] * 0.12, 1.0 - smoothstep(0.10, 0.30, eye.y - edge));
+	float cover = smoothstep(-0.12, 0.0, eye.y - edge) * (1.0 - smoothstep(1.0, 1.2, reach));
+	// Shut, what is left of the eye below the lash line is skin as well.
+	vec3 below = mix(color, lid_colors[head - 1] * 0.8, smoothstep(0.75, 1.0, shut) * (1.0 - smoothstep(1.0, 1.2, reach)));
+	return mix(below, lid, cover);
+}
+
 void fragment() {
-	vec3 color = texture(base_color_texture, UV).rgb * night_tint;
+	vec3 color = with_lids(texture(base_color_texture, UV).rgb, UV2) * night_tint;
 	if (dissolve > 0.0) {
 		float n = noise(model_position * noise_scale) * 0.65 + noise(model_position * noise_scale * 2.7) * 0.35;
 		float threshold = dissolve * (1.0 + ember_width) - ember_width * 0.5;

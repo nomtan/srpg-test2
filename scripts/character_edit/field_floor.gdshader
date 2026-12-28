@@ -5,7 +5,7 @@ render_mode unshaded, cull_back, shadows_disabled;
 
 uniform float cell = 1.5;
 // Where the lines run, in cells: 0.5 puts the origin in the middle of a cell, 0 on a crossing.
-uniform float offset = 0.5;
+uniform vec2 offset = vec2(0.5);
 uniform vec2 center;
 uniform float fade_radius = 4.0;
 uniform vec2 body;

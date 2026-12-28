@@ -17,7 +17,6 @@ const WAVE_TIME := .55
 const CRACK_TIME := .72
 const ROCK_TIME := .75
 const ROCK := Color(.42, .45, .38)
-const WALL := 48
 ## The frame the skill breaks out (SKILL_BURST); the human's burst is drawn for a body one unit tall, as this one is.
 const BURST_FRAME := 24
 const ROAR_SCALE := 1.1
@@ -65,31 +64,6 @@ func _wave(at: Vector3, age: float, far: float, seed_value: int, glow: bool) -> 
 		if way > .22: _wall(at, (way - .22) / .78, far * .62, seed_value + 50, glow, .55)
 	if age < .16 and glow: _puff(at + Vector3.UP * .05, .34 * far * (1. - age / .32), Color(LIGHT, 1. - age / .16))
 	_rocks(at, age, far, seed_value, glow)
-
-
-## The ring of ground and dust the shock lifts as it runs outward, jagged along its top.
-func _wall(at: Vector3, way: float, far: float, seed_value: int, glow: bool, height := 1.) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var open := 1. - pow(1. - way, 2.4)
-	var fade := 1. - way * way
-	var radius := lerpf(.10, far, open)
-	var width := .22 * (1. - way * .7) * far
-	_ring(at + Vector3.UP * .012, Vector3.RIGHT, Vector3.BACK, radius, width, fade, glow)
-	var tops: Array[float] = []
-	for i in WALL: tops.append(rng.randf_range(.45, 1.) * (1. if i % 2 else .6))
-	tops.append(tops[0])
-	var rise := .30 * far * sin(PI * pow(way, .55)) * height
-	for i in WALL:
-		var a := Vector3.BACK.rotated(Vector3.UP, i * TAU / WALL)
-		var b := Vector3.BACK.rotated(Vector3.UP, (i + 1) * TAU / WALL)
-		var low_a := at + a * radius
-		var low_b := at + b * radius
-		# Leaning outward.
-		var high_a := at + a * (radius + rise * .35) + Vector3.UP * rise * tops[i]
-		var high_b := at + b * (radius + rise * .35) + Vector3.UP * rise * tops[i + 1]
-		if glow: _quad(low_a, high_a, low_b, high_b, Color(LIGHT, .85 * fade), Color(DUST, 0.), Color(LIGHT, .85 * fade), Color(DUST, 0.))
-		else: _quad(low_a, high_a, low_b, high_b, Color(DUST.darkened(.25), .75 * fade), Color(DUST, .12 * fade), Color(DUST.darkened(.25), .75 * fade), Color(DUST, .12 * fade))
 
 
 ## Jagged cracks shooting out from the blow; they stay a moment after the wave has gone.

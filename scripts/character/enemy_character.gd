@@ -34,6 +34,12 @@ const StunFx := preload("res://scripts/world_jrpg/stun_fx.gd")
 ## Stunned: the idle slowed to this, the body reeling this far (degrees) round its feet.
 const DAZED_PACE := 0.35
 const REEL := 6.0
+## Blinking: the seconds from one blink of a head to its next, for up to three heads, and how long the lids take to
+## fall, stay shut and rise.
+const BLINK_EVERY: Array[float] = [3.2, 3.8, 4.4]
+const LID_FALL := 0.07
+const LID_SHUT := 0.05
+const LID_RISE := 0.12
 
 @export var enemy_id := "goblin"
 @export var display_name := "ゴブリン"
@@ -43,6 +49,11 @@ const REEL := 6.0
 @export var max_hp := 3
 ## Tactical cells (2 m) per side of the square the enemy takes up on the battle grid.
 @export_range(1, 4) var footprint := 1
+## 1: a row of cells more behind that square, so the enemy is one cell longer than it is wide. It then stands along the grid.
+@export_range(0, 1) var footprint_tail := 0
+## The colour of each head's eyelids, for a model that records where its eyes are (enemy_dissolve.gdshader lids).
+## Empty: it does not blink.
+@export var lid_colors: PackedColorArray = []
 ## Cycles through every clip on its own so the motions can be watched in the field.
 @export var demo := false
 ## Shows the current clip under the name.
@@ -50,6 +61,8 @@ const REEL := 6.0
 ## Comes back at its first spot once it has crumbled away. Off (the SRPG battle), it stays gone
 ## until revive.
 var revives := true
+## The grid direction (x, z) an enemy with a footprint_tail stands along; set by the world as it places it.
+var stands := Vector2i(0, 1)
 
 static var _materials: Dictionary = {}
 var animation_player: AnimationPlayer
@@ -72,6 +85,9 @@ var _hold := 0.0
 # Seconds left of a stun (see stun) and its stars.
 var _stun := 0.0
 var _stars: StunFx
+# Seconds the eyes have been blinking for, and the meshes with eyelids.
+var _awake := 0.0
+var _lidded: Array[MeshInstance3D] = []
 
 
 func _ready() -> void:
@@ -178,7 +194,7 @@ func stun(seconds: float) -> void:
 	if not is_instance_valid(_stars):
 		_stars = StunFx.new()
 		_stars.name = "StunStars"
-		_stars.radius = 0.3 + 0.2 * footprint
+		_stars.radius = 0.3 + 0.2 * (footprint + footprint_tail)
 		_stars.head = _over_head
 		add_child(_stars)
 	# The stun waits for the hit-stop, the stars do not.
@@ -203,7 +219,7 @@ func _end_stun() -> void:
 func _over_head() -> Vector3:
 	var bone := skeleton.find_bone("Head") if skeleton else -1
 	if bone < 0: return $NameLabel.global_position
-	return skeleton.to_global(skeleton.get_bone_global_pose(bone).origin) + Vector3.UP * (0.35 + 0.15 * footprint)
+	return skeleton.to_global(skeleton.get_bone_global_pose(bone).origin) + Vector3.UP * (0.35 + 0.15 * (footprint + footprint_tail))
 
 
 ## Falls at once, whatever its hit points (an SRPG blow worked out elsewhere).
@@ -371,8 +387,10 @@ func _apply_materials(root: Node) -> void:
 				var material := ShaderMaterial.new()
 				material.shader = DISSOLVE_SHADER
 				material.set_shader_parameter("base_color_texture", source.albedo_texture)
+				if not lid_colors.is_empty(): material.set_shader_parameter("lid_colors", lid_colors)
 				_materials[key] = material
 			mesh.set_surface_override_material(surface, _materials[key])
+			if not lid_colors.is_empty() and mesh not in _lidded: _lidded.append(mesh)
 
 
 func _process(delta: float) -> void:
@@ -380,6 +398,10 @@ func _process(delta: float) -> void:
 		_hold -= delta
 		if _hold > 0.0: return
 		if animation_player: animation_player.speed_scale = 1.0
+	if not _lidded.is_empty():
+		_awake += delta
+		var shut := eyes_shut()
+		for mesh in _lidded: mesh.set_instance_shader_parameter("lids", shut)
 	if _stun > 0.0:
 		_stun -= delta
 		if _stun <= 0.0:
@@ -393,6 +415,19 @@ func _process(delta: float) -> void:
 		_timer -= delta
 		if _timer <= 0.0:
 			_step_done()
+
+
+## How far the lids of each head are down, 0 to 1. Fallen, they close for good.
+func eyes_shut() -> Vector3:
+	var shut := Vector3.ZERO
+	for head in 3:
+		var time: float = fposmod(_awake, BLINK_EVERY[head]) - (BLINK_EVERY[head] - LID_FALL - LID_SHUT - LID_RISE)
+		shut[head] = smoothstep(0.0, LID_FALL, time) * (1.0 - smoothstep(LID_FALL + LID_SHUT, LID_FALL + LID_SHUT + LID_RISE, time))
+	if animation_player and animation_player.assigned_animation == "death":
+		var fallen := 1.0
+		if animation_player.is_playing(): fallen = smoothstep(0.5, 0.75, animation_player.current_animation_position / animation_player.current_animation_length)
+		shut = shut.max(Vector3.ONE * fallen)
+	return shut
 
 
 func _on_clip_finished(_clip: StringName) -> void:

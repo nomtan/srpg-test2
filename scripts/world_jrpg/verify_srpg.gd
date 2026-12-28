@@ -168,7 +168,7 @@ func run() -> void:
 	turned = world.srpg_yaw
 	await create_timer(0.2).timeout
 	check(is_equal_approx(world.srpg_yaw, turned), "Letting go stops it")
-	# Turns go round the acting unit while it is active, round the cursor while that roams.
+	# Turns go round the acting unit while it aims, round the cursor while that picks a destination or roams.
 	var unit_at: Vector3 = battle.active.body.position + Vector3.UP
 	var far: Vector2i = battle.active.corner + Vector2i(3, 2)
 	var far_at: Vector3 = battle._block_center(far, 1) + Vector3.UP
@@ -177,16 +177,19 @@ func run() -> void:
 		battle._set_cursor(far, true)
 		check(battle.focus_point().is_equal_approx(far_at), "%s: the view follows the cursor" % aiming)
 		await hold(KEY_E)
-		check(battle.focus_point().is_equal_approx(unit_at) and battle.cursor == far, "%s: turning goes round the acting unit, the cursor stays" % aiming)
+		var pivot := far_at if aiming == "move" else unit_at
+		check(battle.focus_point().is_equal_approx(pivot) and battle.cursor == far, "%s: turning goes round the %s, the cursor stays" % [aiming, "cursor" if aiming == "move" else "acting unit"])
 	battle._set_cursor(far, true)
 	press(KEY_2, battle)
 	check(battle.focus_point().is_equal_approx(unit_at), "1-4 go round the acting unit too")
-	battle.state = "free"
-	battle._set_cursor(far, false)
-	battle.mouse_at = Vector2(5, 5)
-	battle.mouse_moved = true
-	await hold(KEY_Q, true)
-	check(battle.cursor == far and battle.focus_point().is_equal_approx(far_at), "Roaming: turning goes round a cursor the mouse placed")
+	for roaming in ["move", "free"]:
+		battle.state = roaming
+		battle.focus_target = unit_at
+		battle._set_cursor(far, false)
+		battle.mouse_at = Vector2(5, 5)
+		battle.mouse_moved = true
+		await hold(KEY_Q, true)
+		check(battle.cursor == far and battle.focus_point().is_equal_approx(far_at), "%s: turning goes round a cursor the mouse placed" % roaming)
 	await create_timer(1.0).timeout
 	check(world.focus.distance_to(far_at) < 0.05, "The camera settles on that cursor")
 	battle._cancel()

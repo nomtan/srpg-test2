@@ -1,10 +1,11 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/world_jrpg/lumiere_world.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/goblin.tscn" id="goblin"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/boar.tscn" id="boar"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/bear_claude.tscn" id="bear_claude"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/golem.tscn" id="golem"]
+[ext_resource type="PackedScene" path="res://scenes/characters/enemies/chimera.tscn" id="chimera"]
 [ext_resource type="PackedScene" path="res://assets/characters/tripo/assets/rock1/model.glb" id="rock1"]
 [ext_resource type="PackedScene" path="res://assets/characters/tripo/assets/rock2/model.glb" id="rock2"]
 [ext_resource type="PackedScene" path="res://assets/characters/tripo/assets/rock3/model.glb" id="rock3"]
@@ -21,13 +22,15 @@
 script = ExtResource("1")
 player_spawn_position = Vector3(150, 0, 300)
 seed_trees = true
-field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("boar"), ExtResource("golem"), ExtResource("bear_claude")])
+field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("boar"), ExtResource("golem"), ExtResource("chimera"), ExtResource("bear_claude")])
+enemy_offset = 9.0
+enemy_gap = 2
 place_sparring_partner = false
 rock_models = Array[PackedScene]([ExtResource("rock1"), ExtResource("rock2"), ExtResource("rock3"), ExtResource("rock4"), ExtResource("rock5"), ExtResource("rock6"), ExtResource("rock7"), ExtResource("rock8"), ExtResource("rock9"), ExtResource("rock10")])
 include_saved_characters = true
 
 [node name="SavedLineup" type="Node3D" parent="."]
-position = Vector3(157.4, 0, 290.7)
+position = Vector3(165, 0, 301)
 script = ExtResource("saved_lineup")
-spacing = 1.3
+spacing = 1.6
 face_toward = Vector2(150, 300)

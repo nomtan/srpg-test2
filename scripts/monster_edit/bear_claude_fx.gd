@@ -23,13 +23,24 @@ const ROAR_SCALE := 1.45
 const ROAR_AT := Vector3(0, 0, -.12)
 
 var roar: Node3D
+# What another beast on four paws has its own of (chimera_fx.gd).
+var blows := BLOWS
+var landings := LANDINGS
+var edge := EDGE
+## Moves the slash's inner edge: tips the band out of the plane of the swing, where a view along that plane would see a line.
+var tip := Vector3.ZERO
+var roar_frame := ROAR
+## How many times faster than their frames say all its clips run.
+var pace := 1.
+var roar_scale := ROAR_SCALE
+var roar_at := ROAR_AT
 
 
 func setup(monster: Node3D, id: String) -> void:
 	super.setup(monster, id)
-	cues = LANDINGS.duplicate(true)
+	cues = landings.duplicate(true)
 	for clip: String in cues:
-		for cue: Array in cues[clip]: cue[1] = when(cue[1])
+		for cue: Array in cues[clip]: cue[1] = at(cue[1])
 	_slashes = SlashPlayer.new()
 	_slashes.name = "Slashes"
 	add_child(_slashes)
@@ -38,33 +49,39 @@ func setup(monster: Node3D, id: String) -> void:
 	roar.name = "Roar"
 	roar.player = player
 	roar.sword = sword
-	roar.bursts = {"attack_skill": when(ROAR)}
-	roar.scale = Vector3.ONE * ROAR_SCALE
-	roar.position = ROAR_AT
+	roar.bursts = {"attack_skill": at(roar_frame)}
+	roar.scale = Vector3.ONE * roar_scale
+	roar.position = roar_at
 	add_child(roar)
+
+
+## When the clip shows this frame.
+func at(frame: float) -> float:
+	return when(frame) / pace
 
 
 ## The human sword's slash, its band laid along the arm through each blow.
 func _paw_slashes() -> Dictionary:
 	var profiles := {}
-	for clip: String in BLOWS:
+	for clip: String in blows:
 		player.play(clip, 0.)
 		profiles[clip] = []
-		for blow: Array in BLOWS[clip]:
+		for blow: Array in blows[clip]:
 			var slash: SwordSlashProfile = Sword.SLASH_ARC.duplicate()
 			slash.offset = Vector3.ZERO
 			slash.rotation_degrees = Vector3.ZERO
-			slash.start_time = when(blow[1])
+			slash.start_time = at(blow[1])
 			slash.swing_time = (blow[2] - blow[1]) / FPS
+			slash.speed = pace
 			# The arm at every frame of the blow, and one to each side of it for the curve through them.
 			var inner := PackedVector3Array()
 			var outer := PackedVector3Array()
 			for frame in range(blow[1] - 1, blow[2] + 2):
-				player.seek(when(frame), true)
+				player.seek(at(frame), true)
 				var shoulder := _place(blow[0] + "Arm").origin
 				var arm := _place(blow[0] + "Hand") * Vector3(0, .08, 0) - shoulder
-				inner.append(shoulder + arm * EDGE[0])
-				outer.append(shoulder + arm * EDGE[1])
+				inner.append(shoulder + arm * edge[0] + tip)
+				outer.append(shoulder + arm * edge[1])
 			slash.mesh = _ribbon(_along(inner), _along(outer))
 			profiles[clip].append(slash)
 	player.seek(0., true)

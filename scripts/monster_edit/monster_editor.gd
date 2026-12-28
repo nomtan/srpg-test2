@@ -34,6 +34,14 @@ const MONSTERS := {
 			["衝撃波", "attack_shockwave", "大きく振りかぶり、真下の地面へ拳を打ち込んで周囲へ衝撃波を放つ", 1.95],
 			["連続衝撃波", "attack_stomp", "右足を振り上げて３回踏みつけ、そのたびに衝撃波を放つ", 2.05],
 			["スキル発動１", "attack_skill", "身をかがめて溜め、胸を張って両腕を開く", 1.9]]},
+	"chimera": {"label": "キメラ", "scene": "res://scenes/characters/enemies/chimera.tscn", "fx": preload("res://scripts/monster_edit/chimera_fx.gd"),
+		"yaw": -22., "view": Vector2(9.1, 5.85), "shadow": Vector2(1.65, 2.8),
+		"attacks": [["右手の攻撃", "attack", "通常攻撃。右手で右斜め上から左斜め下へ薙ぎ払い、右前方をまとめて攻撃する", 1.2],
+			["左手の攻撃", "attack_left", "通常攻撃。左手で左斜め上から右斜め下へ薙ぎ払い、左前方をまとめて攻撃する", 1.2],
+			["噛みつき", "attack_bite", "前へ踏み込み、獅子の口で噛みつく", 1.2],
+			["ヤギの雄たけび", "attack_roar", "ヤギが首を引いて溜め、大きく叫んで周囲へ衝撃波を放つ", 1.65],
+			["毒の霧", "attack_poison", "蛇が鎌首をもたげ、口から前方へ毒の霧を吐き出す", 1.65],
+			["スキル発動１", "attack_skill", "低く構えて溜め、立ち上がって翼を広げ、３つの頭で咆哮", 1.4]]},
 }
 const MOVES := [["待機", "idle"], ["歩く", "walk"], ["走る", "run"]]
 const REACTIONS := [["ガード", "guard"], ["被弾", "hit"], ["ダウン", "death"]]
@@ -101,7 +109,7 @@ func show_monster(next: String) -> void:
 	monster.show()
 	monster.process_mode = Node.PROCESS_MODE_INHERIT
 	for key: String in list_buttons: list_buttons[key].set_pressed_no_signal(key == id)
-	ground.stand(monster.footprint)
+	ground.stand(monster.footprint, monster.footprint_tail)
 	_fill_details()
 	if not has_clip(move): move = "idle"
 	for entry: Array in MOVES: move_buttons[entry[1]].visible = has_clip(entry[1])

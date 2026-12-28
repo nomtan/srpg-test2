@@ -39,6 +39,9 @@ func _run() -> void:
 	_check_paws()
 	editor.show_monster("golem")
 	_check_waves()
+	editor.show_monster("chimera")
+	_check_chimera()
+	await _check_slashes(false)
 	editor.show_monster("bear_claude")
 	await _check_slashes(false)
 	await _check_controls()
@@ -91,11 +94,11 @@ func _check_clips(id: String) -> void:
 			for edge: Array in [[-box.position.x, 0.], [box.end.x, 0.], [-box.position.z, .3], [box.end.z, .3]]:
 				_check(edge[0] * size <= Editor.Floor.CELL * .5 + edge[1], "%s reaches too far out of its cell, %.2f m" % [id, edge[0] * size])
 	for clip: String in fx.cues: _check(player.has_animation(clip), "%s: effects for a clip it does not have, %s" % [id, clip])
-	var feet := ["LeftFoot", "RightFoot"] + (["LeftHand", "RightHand"] if id in ["boar", "bear_claude"] else [])
+	var feet := ["LeftFoot", "RightFoot"] + (["LeftHand", "RightHand"] if id in ["boar", "bear_claude", "chimera"] else [])
 	for entry: Array in Editor.MONSTERS[id].attacks + Editor.REACTIONS + Editor.MOVES:
 		var clip: String = entry[1]
 		if not player.has_animation(clip):
-			_check(id in ["goblin", "golem"] and clip == "run", "%s has no %s" % [id, clip])
+			_check(id in ["goblin", "golem", "chimera"] and clip == "run", "%s has no %s" % [id, clip])
 			continue
 		player.play(clip, 0.)
 		var length := player.get_animation(clip).length
@@ -176,6 +179,52 @@ func _check_waves() -> void:
 			_check(heights[0] - heights[2] > expected[2], "golem %s: the %s comes down from high %s" % [clip, wave[2], heights])
 			_check(heights[1] > heights[2] + .01 and heights[3] > heights[2] - .01, "golem %s: the wave leaves as the %s lands %s" % [clip, wave[2], heights])
 	_check(fx.roar.bursts.has("attack_skill"), "golem: the skill's light")
+
+
+## The chimera: each paw rakes from high on its own side down across to the other, the bite goes forward, the goat's shout and the snake's breath leave open mouths.
+func _check_chimera() -> void:
+	var fx: Node3D = editor.monster.get_node("Model/Fx")
+	var player: AnimationPlayer = editor.monster.animation_player
+	for expected: Array in [["attack", "Right"], ["attack_left", "Left"]]:
+		var blow: Array = fx.blows[expected[0]][0]
+		_check(fx.blows[expected[0]].size() == 1 and blow[0] == expected[1], "chimera %s: the %s paw" % expected)
+		player.play(expected[0], 0.)
+		player.seek(fx.at(blow[1]), true)
+		var own := 1. if blow[0] == "Left" else -1.
+		var from_paw: Vector3 = fx._place(blow[0] + "Hand").origin
+		_check(from_paw.y > fx._place(blow[0] + "Arm").origin.y and from_paw.x * own > .2, "chimera %s: the paw is drawn out to its side, %s" % [expected[0], from_paw])
+		player.seek(fx.at(blow[2]), true)
+		var to_paw: Vector3 = fx._place(blow[0] + "Hand").origin
+		_check(to_paw.y < from_paw.y * .5 and to_paw.x * own < 0., "chimera %s: the paw rakes down across, %s" % [expected[0], to_paw])
+	_check(fx._slashes._slashes.attack_bite.size() == 2, "chimera: a slash for each jaw")
+	player.play("attack_bite", 0.)
+	player.seek(0., true)
+	var from: float = fx._place("Head").origin.z
+	player.seek(fx.at(fx.SNAP), true)
+	_check(fx._place("Head").origin.z > from + .35, "chimera: the bite steps forward")
+	for expected: Array in [["attack_roar", "shout", "GoatJaw"], ["attack_poison", "poison", "SnakeJaw"]]:
+		var cue: Array = fx.cues[expected[0]].filter(func(c: Array) -> bool: return c[0] == expected[1])[0]
+		var bone: int = editor.monster.skeleton.find_bone(expected[2])
+		player.play(expected[0], 0.)
+		player.seek(0., true)
+		var shut: Quaternion = editor.monster.skeleton.get_bone_pose_rotation(bone)
+		player.seek((cue[1] + cue[2]) * .5, true)
+		_check(rad_to_deg(shut.angle_to(editor.monster.skeleton.get_bone_pose_rotation(bone))) > 10., "chimera %s: the mouth opens" % expected[0])
+	_check(editor.monster.footprint == 2 and editor.monster.footprint_tail == 1, "chimera: takes up two cells across and three along")
+	# Each head blinks once in its own time, the lids going all the way down and up again.
+	for head in 3:
+		var every: float = editor.monster.BLINK_EVERY[head]
+		var blinks := 0
+		var was := 0.
+		for step in int(every * 3. * 120.):
+			editor.monster._awake = step / 120.
+			var shut: float = editor.monster.eyes_shut()[head]
+			if shut > .99 and was <= .99: blinks += 1
+			was = shut
+		_check(blinks == 3, "chimera: head %d blinks %d times in three turns" % [head, blinks])
+	_check(editor.monster._lidded.size() == 1 and editor.monster._lidded[0].mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null, "chimera: the model records its eyes")
+	_check(is_equal_approx(player.get_animation("walk").length, 35. / FPS / 1.5), "chimera: its clips run at 150%%, %.3f" % player.get_animation("walk").length)
+	_check(fx.roar.bursts.has("attack_skill"), "chimera: the skill's light")
 
 
 func _check_controls() -> void:
