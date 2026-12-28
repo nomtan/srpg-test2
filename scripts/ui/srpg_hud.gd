@@ -1,5 +1,5 @@
 extends CanvasLayer
-## SRPG battle screen (srpg_battle.gd): the turn order across the top, the phase / turn / victory
+## SRPG battle screen (srpg_battle.gd): the turns to come from the top left, the acting unit / turns taken / victory
 ## panel at the top right, the command menu beside the acting unit, the
 ## acting ally's card at the bottom left, the targeted enemy's at the bottom right and the
 ## controls along the bottom. Parchment cards with navy headings and gold rims.
@@ -17,6 +17,8 @@ const ENEMY := Color("#9a2323")
 const HP_ALLY := Color("#4fcf5a")
 const HP_ENEMY := Color("#e34545")
 const MP := Color("#3f8de0")
+const AP := Color("#e0a93f")
+const BLOW := Color("#ff8a1f")
 
 var root: Control
 var order_row: HBoxContainer
@@ -96,9 +98,9 @@ func _ignore_mouse(node: Node) -> void:
 func _build_order() -> void:
 	order_row = HBoxContainer.new()
 	order_row.add_theme_constant_override("separation", 10)
-	order_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	order_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	order_row.offset_top = 24
+	order_row.offset_left = 24
 	order_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(order_row)
 
@@ -124,10 +126,10 @@ func _build_phase() -> void:
 	band.set_content_margin_all(8)
 	phase_band.add_theme_stylebox_override("panel", band)
 	column.add_child(phase_band)
-	phase_label = _label("PLAYER TURN", 32, GOLD_LIGHT, 4)
+	phase_label = _label("", 32, GOLD_LIGHT, 4)
 	phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	phase_band.add_child(phase_label)
-	turn_label = _label("ターン 1 / 12", 28)
+	turn_label = _label("", 28)
 	turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(turn_label)
 	var rule := ColorRect.new()
@@ -331,11 +333,21 @@ func _build_card(enemy: bool) -> Dictionary:
 	mp_text.custom_minimum_size = Vector2(130, 0)
 	mp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mp_row.add_child(mp_text)
+	var ap_row := HBoxContainer.new()
+	ap_row.add_theme_constant_override("separation", 10)
+	column.add_child(ap_row)
+	ap_row.add_child(_label("AP", 22))
+	var ap_bar := _bar(AP, 18)
+	ap_row.add_child(ap_bar)
+	var ap_text := _label("", 26)
+	ap_text.custom_minimum_size = Vector2(130, 0)
+	ap_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ap_row.add_child(ap_text)
 	var footer := _label("", 20)
 	column.add_child(footer)
 	_ignore_mouse(panel)
 	return {"panel": panel, "portrait": portrait, "job": job, "name": name_label, "level": level,
-		"hp_bar": hp_bar, "hp_text": hp_text, "mp_bar": mp_bar, "mp_text": mp_text, "footer": footer}
+		"hp_bar": hp_bar, "hp_text": hp_text, "mp_bar": mp_bar, "mp_text": mp_text, "ap_bar": ap_bar, "ap_text": ap_text, "footer": footer}
 
 func _build_hints() -> void:
 	var strip := PanelContainer.new()
@@ -356,7 +368,7 @@ func _build_hints() -> void:
 	row.add_theme_constant_override("separation", 22)
 	strip.add_child(row)
 	for hint in [["Enter / Ⓐ", "決定"], ["Esc / Ⓑ", "キャンセル"], ["Q・E / Ⓡ←→", "カメラ回転"], ["R・F / Ⓡ↑↓", "カメラの高さ"], ["1-4", "視点切替"],
-			["ホイール / LR", "カメラズーム"], ["Tab / Ⓧ", "危険範囲の表示"], ["T / ≡", "ターン終了"], ["F4", "探索に戻る"]]:
+			["ホイール / LR", "カメラズーム"], ["Tab / Ⓧ", "危険範囲の表示"], ["T / ≡", "待機"], ["F4", "探索に戻る"]]:
 		var pair := HBoxContainer.new()
 		pair.add_theme_constant_override("separation", 6)
 		var key := PanelContainer.new()
@@ -393,40 +405,52 @@ func _build_banner() -> void:
 
 # --- Updating ------------------------------------------------------------------
 
-func set_phase(enemy_phase: bool, turn: int, limit: int) -> void:
-	phase_label.text = "ENEMY TURN" if enemy_phase else "PLAYER TURN"
-	(phase_band.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = Color("#5a1620") if enemy_phase else NAVY
-	turn_label.text = "ターン  %d / %d" % [turn, limit]
+## Whose turn it is, and the how manieth of the battle.
+func set_actor(unit, actions: int) -> void:
+	phase_label.text = "%s の番" % unit.name
+	(phase_band.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = Color("#5a1620") if unit.enemy else NAVY
+	turn_label.text = "行動  %d" % actions
 
-## The turn order: each unit's portrait framed in its side's color with an HP bar under it;
-## the acting unit's frame is gold, units done for the turn dim and fallen ones gray out.
-func set_order(units: Array, active) -> void:
+## The turns to come (srpg_battle.gd upcoming): each unit's portrait framed in its side's color with an HP bar under it, the
+## acting unit's first in gold. Where an announced blow falls, its name is across the portrait, in orange.
+func set_order(order: Array, active) -> void:
 	for child in order_row.get_children(): child.free()
-	for unit in units:
+	for index in order.size():
+		var unit = order[index].unit
+		var blow: Dictionary = order[index].blow
 		var column := VBoxContainer.new()
 		column.add_theme_constant_override("separation", 4)
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var frame := PanelContainer.new()
-		var lit: bool = unit == active
-		var style := _style(PARCHMENT_DEEP, GOLD_LIGHT if lit else (ENEMY if unit.enemy else ALLY), 4 if lit else 3, 6)
-		style.set_content_margin_all(0)
+		var lit: bool = index == 0 and unit == active
+		var rim := ENEMY if unit.enemy else ALLY
+		if lit: rim = GOLD_LIGHT
+		elif not blow.is_empty(): rim = BLOW
+		var style := _style(PARCHMENT_DEEP, rim, 4 if lit or not blow.is_empty() else 3, 6)
+		style.set_content_margin_all(0 if blow.is_empty() else 4)
 		frame.add_theme_stylebox_override("panel", style)
 		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var portrait := TextureRect.new()
 		portrait.texture = unit.portrait
 		var side := 86 if lit else 72
-		portrait.custom_minimum_size = Vector2(side, side)
+		portrait.custom_minimum_size = Vector2(side if blow.is_empty() else 112, side)
 		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		frame.add_child(portrait)
+		if not blow.is_empty():
+			portrait.self_modulate = Color(0.55, 0.4, 0.35)
+			var title := _label("%s\n発動" % blow.name, 17, Color.WHITE, 6)
+			title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			title.size_flags_vertical = Control.SIZE_FILL
+			frame.add_child(title)
 		column.add_child(frame)
-		var bar := _bar(HP_ENEMY if unit.enemy else HP_ALLY, 10)
-		bar.max_value = unit.max_hp
-		bar.value = unit.hp
-		column.add_child(bar)
-		if not unit.alive(): column.modulate = Color(0.35, 0.35, 0.35, 0.8)
-		elif unit.done and not lit: column.modulate = Color(0.75, 0.75, 0.75)
+		if blow.is_empty():
+			var bar := _bar(HP_ENEMY if unit.enemy else HP_ALLY, 10)
+			bar.max_value = unit.max_hp
+			bar.value = unit.hp
+			column.add_child(bar)
 		column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		order_row.add_child(column)
 
@@ -445,10 +469,14 @@ func show_unit(enemy_side: bool, unit) -> void:
 	card.mp_bar.max_value = maxi(unit.max_mp, 1)
 	card.mp_bar.value = unit.mp
 	card.mp_text.text = "%d / %d" % [unit.mp, unit.max_mp]
-	if unit.enemy:
-		card.footer.text = "属性  %s　　移動 %dマス　　跳躍 %d" % [unit.element, unit.move, unit.jump]
+	card.ap_bar.value = unit.ap
+	card.ap_text.text = "%d / 100" % unit.ap
+	if not unit.charge.is_empty():
+		card.footer.text = "%s　あと%d行動で発動" % [unit.charge.blow.name, unit.charge.count]
+	elif unit.enemy:
+		card.footer.text = "属性  %s　　移動 %dマス　　跳躍 %d　　素早さ %d" % [unit.element, unit.move, unit.jump, unit.speed]
 	else:
-		card.footer.text = "移動 %dマス　　跳躍 %d　　攻撃力 %d" % [unit.move, unit.jump, unit.power]
+		card.footer.text = "移動 %dマス　　跳躍 %d　　攻撃力 %d　　素早さ %d" % [unit.move, unit.jump, unit.power, unit.speed]
 
 ## A heading across the middle of the screen that fades in and out.
 func show_banner(text: String, color := GOLD_LIGHT, hold := 0.9) -> void:

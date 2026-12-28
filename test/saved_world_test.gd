@@ -32,10 +32,11 @@ func run() -> void:
 	world.startup_radius = 32.0
 	assert(world.character_roster.is_empty() and world.player_model == null)
 	root.add_child(world)
+	# Before any check: a failed one stops here and would leave them among the saved characters.
+	for path in paths: DirAccess.remove_absolute(path)
 	assert(world.enemies.size() == 1 and world.enemies[0].enemy_id == "goblin")
 	assert(world.sparring_partner == null and world.npcs.is_empty())
 	assert(world.player.model is Saved)
-	for path in paths: DirAccess.remove_absolute(path)
 	var event := InputEventKey.new()
 	event.keycode = KEY_V
 	event.pressed = true

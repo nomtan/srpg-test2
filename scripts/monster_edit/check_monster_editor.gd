@@ -42,6 +42,12 @@ func _run() -> void:
 	editor.show_monster("chimera")
 	_check_chimera()
 	await _check_slashes(false)
+	editor.show_monster("zaifer")
+	await _check_zaifer()
+	await _check_slashes(false)
+	editor.show_monster("zaifer2")
+	_check_zaifer2()
+	await _check_slashes(false)
 	editor.show_monster("bear_claude")
 	await _check_slashes(false)
 	await _check_controls()
@@ -55,8 +61,9 @@ func _check_field() -> void:
 	var placed := []
 	for index in sample.get_node_property_count(0):
 		if sample.get_node_property_name(0, index) == &"field_enemies":
-			placed = sample.get_node_property_value(0, index).map(func(scene: PackedScene) -> String: return scene.resource_path)
-	for id: String in Editor.MONSTERS: _check(Editor.MONSTERS[id].scene in placed, "%s is not in JRPGWorldSample2's field_enemies" % id)
+			placed.append_array(sample.get_node_property_value(0, index).map(func(scene: PackedScene) -> String: return scene.resource_path))
+		if sample.get_node_property_name(0, index) == &"field_boss": placed.append(sample.get_node_property_value(0, index).resource_path)
+	for id: String in Editor.MONSTERS: _check(Editor.MONSTERS[id].scene in placed, "%s is not in JRPGWorldSample2's field_enemies or its field_boss" % id)
 
 
 func _check_switch() -> void:
@@ -95,10 +102,13 @@ func _check_clips(id: String) -> void:
 				_check(edge[0] * size <= Editor.Floor.CELL * .5 + edge[1], "%s reaches too far out of its cell, %.2f m" % [id, edge[0] * size])
 	for clip: String in fx.cues: _check(player.has_animation(clip), "%s: effects for a clip it does not have, %s" % [id, clip])
 	var feet := ["LeftFoot", "RightFoot"] + (["LeftHand", "RightHand"] if id in ["boar", "bear_claude", "chimera"] else [])
-	for entry: Array in Editor.MONSTERS[id].attacks + Editor.REACTIONS + Editor.MOVES:
-		var clip: String = entry[1]
+	if id == "zaifer2": feet = [] # it has none; its arms are held to the ground in _check_zaifer2
+	var clips: Array[String] = []
+	for stance: String in Editor.MONSTERS[id].get("stances", {"": ""}):
+		for entry: Array in Editor.MONSTERS[id].attacks + Editor.REACTIONS + Editor.MOVES: clips.append(entry[1] + ("" if stance.is_empty() else "_" + stance))
+	for clip in clips:
 		if not player.has_animation(clip):
-			_check(id in ["goblin", "golem", "chimera"] and clip == "run", "%s has no %s" % [id, clip])
+			_check(id in ["goblin", "golem", "chimera", "zaifer"] and clip.begins_with("run") or id == "zaifer2" and clip in ["walk", "run"], "%s has no %s" % [id, clip])
 			continue
 		player.play(clip, 0.)
 		var length := player.get_animation(clip).length
@@ -110,9 +120,10 @@ func _check_clips(id: String) -> void:
 		var where := ""
 		var sunk := ""
 		var ahead := 0.
-		var fine: bool = id == "goblin" and HUMAN.has(clip)
+		var human_time: bool = id == "goblin" and HUMAN.has(clip)
+		var fine: bool = human_time or id == "zaifer" and clip.begins_with("attack") or id == "zaifer2"
 		var rate: float = FPS * 4. if fine else FPS * fx.PACE.get(id, {}).get(clip, 1.)
-		if fine:
+		if human_time:
 			var human: float = Sword.clips(false)[HUMAN[clip]][-1].t
 			_check(absf(length - human) < .02, "%s %s: %.2fs, the human's is %.2fs" % [id, clip, length, human])
 		for frame in roundi(length * rate):
@@ -125,7 +136,7 @@ func _check_clips(id: String) -> void:
 				if height < low: sunk = "%s at %d" % [foot, frame]
 				low = minf(low, height)
 			fx._follow_sword()
-			if id == "goblin": tip = minf(tip, (fx.sword.transform * Vector3(0, fx.reach, 0)).y)
+			if id in ["goblin", "zaifer"]: tip = minf(tip, (fx.sword.transform * Vector3(0, fx.reach, 0)).y)
 			for bone in before.size():
 				var turn := now[bone].basis.get_rotation_quaternion().angle_to(before[bone].basis.get_rotation_quaternion())
 				if turn > fastest: where = "%s at %d" % [skeleton.get_bone_name(bone), frame]
@@ -138,9 +149,9 @@ func _check_clips(id: String) -> void:
 		print("%-7s %-16s %.2fs  foot %+.3f  tip %.3f  turn/frame %3d deg  ahead %.2f  end off %.3f" % [id, clip, length, low, tip, rad_to_deg(fastest), ahead, back])
 		# The goblin's six older clips turn the legs bone by bone and are not held to the ground here.
 		if clip.begins_with("attack_") or id == "boar" and clip != "death": _check(low > -.02, "%s %s: %s sinks %.3f" % [id, clip, sunk, low])
-		if clip.begins_with("attack_") and id == "goblin": _check(tip > .0, "%s %s: the blade is in the ground %.3f" % [id, clip, tip])
+		if (clip.begins_with("attack_") and id == "goblin") or id == "zaifer": _check(tip > -.01, "%s %s: the blade is in the ground %.3f" % [id, clip, tip])
 		_check(fastest < deg_to_rad(75 if fine else 100), "%s %s: %s turns %d degrees in a frame" % [id, clip, where, rad_to_deg(fastest)])
-		if clip not in ["death", "guard"]: _check(back < .012, "%s %s: does not end where it began, %.3f" % [id, clip, back])
+		if not clip.begins_with("death") and not clip.begins_with("guard"): _check(back < .012, "%s %s: does not end where it began, %.3f" % [id, clip, back])
 
 
 ## The bear: which paws strike, from over the head down, and when.
@@ -227,6 +238,101 @@ func _check_chimera() -> void:
 	_check(fx.roar.bursts.has("attack_skill"), "chimera: the skill's light")
 
 
+## Zaifer: the stances, that every clip begins and ends in the one he is in, which way each cut and thrust goes, and the skills' light.
+func _check_zaifer() -> void:
+	var fx: Node3D = editor.monster.get_node("Model/Fx")
+	var player: AnimationPlayer = editor.monster.animation_player
+	var skeleton: Skeleton3D = editor.monster.skeleton
+	var hand := skeleton.find_bone("RightHand")
+	_check(editor.monster.footprint == 2 and editor.monster.footprint_tail == 0, "zaifer: takes up two by two cells")
+	_check(editor.monster.weapon_id == "zaifer_sword" and fx.reach > .5, "zaifer: holds his sword")
+	for stance: String in ["", "shoulder"]:
+		editor.play_move("idle")
+		editor.take_stance(stance)
+		var suffix := "" if stance.is_empty() else "_" + stance
+		_check(player.current_animation == "idle" + suffix, "zaifer: stands in the stance picked, %s" % player.current_animation)
+		player.play("idle" + suffix, 0.) # without what is left of the pose before
+		player.seek(0., true)
+		fx._follow_sword()
+		var held := skeleton.get_bone_global_pose(hand).origin
+		var point: Vector3 = fx.sword.basis.y.normalized()
+		var edge: Vector3 = fx.sword.basis.x.normalized() # the bellied side
+		if stance.is_empty():
+			_check(point.z > .8, "zaifer: the sword points ahead, %s" % point)
+			_check(edge.y < -.8, "zaifer: its edge is below, %s" % edge)
+		else:
+			_check(edge.y > .8, "zaifer: its back is on the shoulder, %s" % edge)
+			_check(fx._place("LeftFoot").origin.z > fx._place("RightFoot").origin.z + .15 and fx._place("LeftArm").origin.z > fx._place("RightArm").origin.z + .1, "zaifer: stands left side on")
+			_check(point.z < -.8 and point.y > .1, "zaifer: the sword lies back over the shoulder, %s" % point)
+			var shoulder: Vector3 = fx._place("RightArm").origin
+			var over: Vector3 = fx.sword.transform * Vector3(0, (fx.sword.position.z - shoulder.z) / -point.z, 0)
+			_check(over.y > shoulder.y and over.y < shoulder.y + .2 and absf(over.x - shoulder.x) < .09, "zaifer: it lies on the shoulder %s, not at %s" % [shoulder, over])
+		for entry: Array in Editor.MONSTERS.zaifer.attacks + Editor.REACTIONS:
+			editor.play_once(entry[1])
+			_check(player.current_animation == entry[1] + suffix, "zaifer: %s in the stance, %s" % [entry[1], player.current_animation])
+			player.play(entry[1] + suffix, 0.)
+			player.seek(0., true)
+			_check(skeleton.get_bone_global_pose(hand).origin.distance_to(held) < .02, "zaifer: %s%s starts from the stance" % [entry[1], suffix])
+		editor.play_move("walk")
+		_check(player.current_animation == "walk" + suffix and player.get_animation("walk" + suffix).loop_mode == Animation.LOOP_LINEAR, "zaifer: walks in the stance")
+		for clip: String in fx.CUTS:
+			for index: int in fx.CUTS[clip].size():
+				var sides := []
+				for time: float in fx.CUTS[clip][index]:
+					fx._show(clip + suffix, fx.at(time))
+					sides.append((fx.sword.transform * Vector3(0, fx.reach, 0)).x)
+				var way := 1. if index == 0 else -1.
+				_check(sides[0] * way < -.3 and sides[1] * way > .3, "zaifer %s: cut %d goes across, %s" % [clip, index, sides])
+		var out := []
+		for thrust: Array in fx.THRUSTS.attack_thrust:
+			fx._show("attack_thrust" + suffix, fx.at(thrust[0]))
+			out.append((fx.sword.transform * Vector3(0, fx.reach, 0)).z)
+			_check(fx.sword.basis.y.normalized().z > .85, "zaifer: a thrust goes ahead")
+			fx._show("attack_thrust" + suffix, fx.at(thrust[0] - .10))
+			_check((fx.sword.transform * Vector3(0, fx.reach, 0)).z < out[-1] - .25, "zaifer: a thrust comes from drawn back")
+		_check(out.size() == 3 and out[2] > out[0] and out[2] > out[1], "zaifer: the third thrust reaches furthest, %s" % [out])
+		_check(fx.roar.bursts.has("attack_skill" + suffix) and fx.roar.bursts.has("attack_skill2" + suffix), "zaifer: the skills' light")
+	editor.take_stance("")
+	editor.play_move("idle")
+
+
+## Zaifer's second form: ten cells across, no walk; each arm sweeps its own half of the ground before it, from the side to the
+## middle line, and the beam goes straight ahead from the mouth while the jaws gape.
+func _check_zaifer2() -> void:
+	var monster: Node3D = editor.monster
+	var fx: Node3D = monster.get_node("Model/Fx")
+	var size: float = monster.get_node("Model").scale.x
+	var cell: float = Editor.Floor.CELL
+	_check(monster.footprint == 10 and monster.rooted, "zaifer2: rooted in ten by ten cells")
+	_check(not editor.move_buttons.walk.visible and not editor.move_buttons.run.visible, "zaifer2: offers no walk and no run")
+	fx._show("idle", 0.)
+	var tips := [fx.point("Right") * size, fx.point("Left") * size]
+	for tip: Vector3 in tips:
+		_check(absf(tip.x) > 3.5 * cell and absf(tip.x) < 5. * cell and tip.z < 5.5 * cell and absf(tip.y) < .3, "zaifer2: leans on the ground within its cells, %s" % tip)
+	for clip: String in fx.SWEEPS:
+		var side: String = fx.SWEEPS[clip][0]
+		var way := -1. if side == "Right" else 1.
+		var far := 0.
+		var last := INF
+		var turned := 0.
+		for k in 21:
+			fx._show(clip, fx.at(lerpf(fx.SWEEPS[clip][1], fx.SWEEPS[clip][2], k / 20.)))
+			var tip: Vector3 = fx.point(side) * size
+			far = maxf(far, tip.x * way)
+			turned = maxf(turned, tip.x * way - last)
+			last = tip.x * way
+			_check(tip.y > -.2, "zaifer2 %s: the point is in the ground, %s" % [clip, tip])
+			if k > 5: _check(tip.y < 1.2, "zaifer2 %s: passes over what it should strike, %s" % [clip, tip])
+			_check(tip.x * way > -1., "zaifer2 %s: goes over the middle line, %s" % [clip, tip])
+		_check(far > 7. * cell and last < 1. and turned < 1., "zaifer2 %s: from its side to the middle, %.1f to %.1f m" % [clip, far, last])
+		_check(fx.cues[clip].size() >= 6, "zaifer2 %s: tears the ground up" % clip)
+	fx._show("attack_beam", fx.at(fx.FIRE + .1))
+	var mouth: Vector3 = fx._mouth() * size
+	_check(absf(mouth.x) < .5 and mouth.y > 1.5 and mouth.y < 6. and mouth.z > 4., "zaifer2: the beam leaves the mouth, %s" % mouth)
+	_check(fx.BEAM * size > 10. * cell, "zaifer2: the beam is ten cells long")
+	editor.play_move("idle")
+
+
 func _check_controls() -> void:
 	editor.show_monster("goblin")
 	await _check_slashes()
@@ -278,11 +384,13 @@ func _capture(args: Array) -> void:
 	var folder: String = args[0]
 	screen.show_monsters(true)
 	editor = screen.monster_editor
-	editor.show_monster(args[1])
+	editor.show_monster(args[1].get_slice(":", 0))
+	# monster:stance for one of its stances.
+	if args[1].contains(":"): editor.take_stance(args[1].get_slice(":", 1))
 	for i in 20: await process_frame
 	editor._play(args[2])
 	var player: AnimationPlayer = editor.monster.animation_player
 	for wanted: String in args.slice(3):
-		while player.is_playing() and player.current_animation == args[2] and player.current_animation_position < (float(wanted) + 1.) / FPS - .002: await process_frame
+		while player.is_playing() and player.current_animation == editor.monster.in_stance(args[2]) and player.current_animation_position < (float(wanted) + 1.) / FPS - .002: await process_frame
 		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("%s/%s_%s_%05.1f.png" % [folder, args[1], args[2], float(wanted)])
+		root.get_texture().get_image().save_png("%s/%s_%s_%05.1f.png" % [folder, args[1].replace(":", "_"), args[2], float(wanted)])

@@ -12,6 +12,7 @@ const ACCENT := Color("f2cd99")
 const MUTED := Color("a9adb8")
 ## scene: an enemy_character.gd scene, as placed on the field. yaw: how it first stands (degrees). view: width and
 ## height to keep in sight and shadow: half its footprint (metres).
+## stances: how it can hold its weapon (enemy_character.gd stance), where there is more than one.
 ## attacks: [label, clip, note, how much wider the view opens]. fx: its own effects script, where monster_fx.gd is not it.
 const MONSTERS := {
 	"boar": {"label": "猪", "scene": "res://scenes/characters/enemies/boar.tscn", "yaw": 58., "view": Vector2(2.5, 1.5), "shadow": Vector2(.45, .86),
@@ -42,6 +43,18 @@ const MONSTERS := {
 			["ヤギの雄たけび", "attack_roar", "ヤギが首を引いて溜め、大きく叫んで周囲へ衝撃波を放つ", 1.65],
 			["毒の霧", "attack_poison", "蛇が鎌首をもたげ、口から前方へ毒の霧を吐き出す", 1.65],
 			["スキル発動１", "attack_skill", "低く構えて溜め、立ち上がって翼を広げ、３つの頭で咆哮", 1.4]]},
+	"zaifer": {"label": "Zaifer", "scene": "res://scenes/characters/enemies/zaifer.tscn", "fx": preload("res://scripts/monster_edit/zaifer_fx.gd"),
+		"yaw": 32., "view": Vector2(7.6, 6.0), "shadow": Vector2(1.25, .95), "stances": {"": "標準", "shoulder": "肩に担ぐ"},
+		"attacks": [["横薙ぎ", "attack", "右へ大きく振りかぶり、踏み込んで正面を左へ薙ぎ払う", 1.45],
+			["横２段薙ぎ", "attack_sweep", "右から左へ薙ぎ払い、返す刀で踏み込みながら左から右へ", 1.45],
+			["三連突き", "attack_thrust", "素早く２回突き、大きく引いて深く踏み込み突き", 1.3],
+			["スキル発動１", "attack_skill", "剣を抱えて身をかがめ、胸を張って両腕を広げ咆哮", 1.35],
+			["スキル発動２", "attack_skill2", "低く溜め、剣を振り上げて天へ掲げる", 2.15]]},
+	"zaifer2": {"label": "Zaifer 第２形態", "scene": "res://scenes/characters/enemies/zaifer2.tscn", "fx": preload("res://scripts/monster_edit/zaifer2_fx.gd"),
+		"yaw": 28., "view": Vector2(22.5, 11.5), "shadow": Vector2(3.4, 3.2),
+		"attacks": [["右手の薙ぎ払い", "attack", "右の爪を大きく振りかぶり、右側から中心線まで地面を薙ぎ払う。右半分の範囲攻撃", 1.5],
+			["左手の薙ぎ払い", "attack_left", "左の大鎌を大きく振りかぶり、左側から中心線まで地面を薙ぎ払う。左半分の範囲攻撃", 1.5],
+			["ギャリック砲", "attack_beam", "のけぞって口に力を溜め、正面へ極太の光線を放つ。直線の範囲攻撃", 1.75]]},
 }
 const MOVES := [["待機", "idle"], ["歩く", "walk"], ["走る", "run"]]
 const REACTIONS := [["ガード", "guard"], ["被弾", "hit"], ["ダウン", "death"]]
@@ -110,6 +123,7 @@ func show_monster(next: String) -> void:
 	monster.process_mode = Node.PROCESS_MODE_INHERIT
 	for key: String in list_buttons: list_buttons[key].set_pressed_no_signal(key == id)
 	ground.stand(monster.footprint, monster.footprint_tail)
+	ground.bury(monster.rooted)
 	_fill_details()
 	if not has_clip(move): move = "idle"
 	for entry: Array in MOVES: move_buttons[entry[1]].visible = has_clip(entry[1])
@@ -122,10 +136,12 @@ func _bring(which: String) -> Node3D:
 	pivot.add_child(made)
 	made.get_node("NameLabel").hide()
 	for entry: Array in MOVES:
-		if made.animation_player.has_animation(entry[1]): made.animation_player.get_animation(entry[1]).loop_mode = Animation.LOOP_LINEAR
+		for stance: String in MONSTERS[which].get("stances", {"": ""}):
+			var kept: String = entry[1] + ("" if stance.is_empty() else "_" + stance)
+			if made.animation_player.has_animation(kept): made.animation_player.get_animation(kept).loop_mode = Animation.LOOP_LINEAR
 	var player: AnimationPlayer = made.animation_player
 	player.animation_finished.connect(func(done: StringName) -> void:
-		if monster == made: _wait = LIE if done == &"death" else REST)
+		if monster == made: _wait = LIE if String(done).begins_with("death") else REST)
 	var fx: Node3D = MONSTERS[which].get("fx", MonsterFx).new()
 	fx.name = "Fx"
 	made.get_node("Model").add_child(fx)
@@ -140,6 +156,12 @@ func has_clip(which: String) -> bool:
 func play_move(which: String) -> void:
 	move = which
 	_play(which)
+
+
+## Holds its weapon that way from here on, in every clip.
+func take_stance(which: String) -> void:
+	monster.stance = which
+	_play(move)
 
 
 ## An attack or a reaction: once, then back to the move (again and again with くり返し).
@@ -211,7 +233,10 @@ func _frame() -> void:
 	camera.size = maxf((view.y + .35) * size.y / maxf(size.y - 100., 1.), view.x * size.y / maxf(size.x - sidebar, 1.)) * room / zoom
 	camera.rotation = Vector3(pitch, 0, 0)
 	var target := pivot.basis * follow + Vector3.UP * view.y * .42
-	camera.position = target + camera.basis * Vector3(-sidebar * .5 * camera.size / size.y, -30. * camera.size / size.y, 20.)
+	# Behind everything in sight, also where a giant's attack comes toward it.
+	var back := maxf(20., view.x * 2.6)
+	camera.far = back * 3.
+	camera.position = target + camera.basis * Vector3(-sidebar * .5 * camera.size / size.y, -30. * camera.size / size.y, back)
 	ground.look(follow, camera.size)
 
 
@@ -347,6 +372,15 @@ func _fill_details() -> void:
 	clip_buttons.clear()
 	var info: Dictionary = MONSTERS[id]
 	_label(column, info.label, 23, ACCENT)
+	if info.has("stances"):
+		_section("構え")
+		var ways := HBoxContainer.new()
+		column.add_child(ways)
+		var only := ButtonGroup.new()
+		for key: String in info.stances:
+			var way := _button(ways, info.stances[key], 40, take_stance.bind(key))
+			way.button_group = only
+			way.set_pressed_no_signal(key == monster.stance)
 	_section("攻撃アニメーション")
 	for entry: Array in info.attacks: clip_buttons[entry[1]] = _button(column, entry[0], 44, play_once.bind(entry[1]))
 	now_playing = _label(column, "", 13, MUTED)

@@ -54,6 +54,11 @@ const BOW_REACH := 30.0
 @export var enemy_offset := 7.5
 ## Free tactical cells between neighbours in that row.
 @export var enemy_gap := 1
+## An enemy too large for that row (Zaifer's second form), with its middle near this spot (x, z), in a clearing of its own.
+@export var field_boss: PackedScene
+@export var boss_position := Vector2.ZERO
+## Radius (m) of that clearing.
+@export var boss_clearing := 26.0
 ## Character 001 stands ahead of the spawn as a practice target (and as the ally in SRPG mode).
 @export var place_sparring_partner := true
 ## The characters saved in the edit screens join character_roster (see _add_saved_characters).
@@ -235,7 +240,7 @@ const SRPG_AXIS_HOLD := deg_to_rad(55.0)
 ## around it.
 const MOVE_PREVIEW := 4
 const GRID_LINE_MARGIN := 5
-const GRID_RANGE_SIZE := 32
+const GRID_RANGE_SIZE := 64
 const HEIGHT_STEP := 1.0
 ## Visual-only micro relief amplitude at ground_roughness 1.0.
 const MICRO_RELIEF := 0.18
@@ -275,7 +280,7 @@ var srpg_up := 0
 ## The tilt and distance the SRPG camera eases toward.
 var srpg_pitch := SRPG_PITCH
 var srpg_distance := SRPG_DISTANCE
-var grid_range_image := Image.create(GRID_RANGE_SIZE, GRID_RANGE_SIZE, false, Image.FORMAT_RGB8)
+var grid_range_image := Image.create(GRID_RANGE_SIZE, GRID_RANGE_SIZE, false, Image.FORMAT_RGBA8)
 var grid_range_map := ImageTexture.create_from_image(grid_range_image)
 ## The tactical cell grid_range_map was last built around.
 var grid_range_focus := Vector2i(-100000, -100000)
@@ -391,6 +396,7 @@ func _ready() -> void:
 		var radius = child.get("clear_radius")
 		if child is Node3D and radius is float and radius > 0.0:
 			open_rows.append_array([child.position.x, child.position.z, radius])
+	if field_boss: open_rows.append_array([boss_position.x, boss_position.y, boss_clearing])
 	noise.seed = world_seed
 	noise.frequency = 0.025
 	noise.fractal_octaves = 3
@@ -1137,6 +1143,8 @@ func _can_walk(p: Vector3, from: Vector3) -> bool:
 	if _obstacle_at(Vector2(p.x, p.z)): return false
 	for npc in npcs:
 		if p.distance_to(npc.actor.position) < 0.7: return false
+	for enemy in enemies:
+		if enemy.girth > 0.0 and enemy.can_take_hit() and Vector2(p.x - enemy.position.x, p.z - enemy.position.z).length() < enemy.girth: return false
 	return true
 
 ## Building, wall, trunk and boulder bounds at p.
@@ -2938,6 +2946,19 @@ func _spawn_enemies(spawn: Vector2) -> void:
 		if tail > 0: enemy.rotation.y = atan2(stands.x, stands.y)
 		else: _face_toward(enemy, player.position)
 		enemies.append(enemy)
+	if field_boss: _spawn_boss()
+
+## The boss on its own ground, looking along the grid toward the explorer.
+func _spawn_boss() -> void:
+	var boss := field_boss.instantiate() as Node3D
+	boss.name = "Boss"
+	var stands := _cardinal(Vector2(player.position.x, player.position.z) - boss_position)
+	boss.set("stands", stands)
+	boss.set("ground_height", _surface)
+	_place_on_block(boss, boss_position, Vector2i.ONE * int(boss.get("footprint")), Vector2i(stands.y, stands.x))
+	add_child(boss)
+	boss.rotation.y = atan2(stands.x, stands.y)
+	enemies.append(boss)
 
 ## Stands a field unit in the middle of a block of `cells` (x, z) tactical cells centred as
 ## near `at` as possible, moved along `step` until the block is clear of other units and the
@@ -2966,8 +2987,16 @@ func _cardinal(v: Vector2) -> Vector2i:
 	if absf(v.x) >= absf(v.y): return Vector2i(int(signf(v.x)), 0)
 	return Vector2i(0, int(signf(v.y)))
 
-## Roster visuals face +Z.
+## Where the explorer's blows and spells meet `target`: its middle, but for a rooted giant the part of its cells nearest
+## the explorer.
+func _struck_spot(target: Node3D) -> Vector3:
+	if not target.get("rooted"): return target.position
+	var half := Vector3(1, 0, 1) * int(target.get("footprint")) * CELL_SIZE * TACTICAL_SPAN * 0.5
+	return Vector3(player.position.x, target.position.y, player.position.z).clamp(target.position - half, target.position + half)
+
+## Roster visuals face +Z. What is rooted does not turn.
 func _face_toward(actor: Node3D, target: Vector3) -> void:
+	if actor.get("rooted"): return
 	var to := Vector2(target.x - actor.position.x, target.z - actor.position.z)
 	if not to.is_zero_approx(): actor.rotation.y = atan2(to.x, to.y)
 
@@ -3016,13 +3045,13 @@ func _spell_aim(spell: Dictionary) -> Vector3:
 	var best: Node3D = null
 	var nearest: float = (spell.range + 0.5) * SPELL_STEP
 	for target in _spell_targets():
-		var to := target.position - player.position
+		var to := _struck_spot(target) - player.position
 		to.y = 0.0
 		var away := to.length()
 		if away > nearest or (away > 0.3 and to.normalized().dot(player.world_facing.normalized()) < 0.2): continue
 		nearest = away
 		best = target
-	return best.position if best else super._spell_aim(spell)
+	return _struck_spot(best) if best else super._spell_aim(spell)
 
 ## Everything a spell can strike in the field: the living enemies and the sparring partner.
 func _spell_targets() -> Array[Node3D]:
@@ -3085,14 +3114,15 @@ func _show_hits(targets: Array[Node3D], clip: String, hold := -1.0) -> void:
 	for target in targets:
 		var toward := player.position - target.position
 		toward.y = 0.0
+		# Inside a giant's cells: on what the blade reaches of it.
+		var struck_at: Vector3 = player.position - toward.limit_length(1.2) if target.get("rooted") else target.position + toward.limit_length(HIT_FX_INSET)
 		var fx := HitFx.new()
 		fx.name = "SwordHitFx"
 		fx.hold = hold
 		fx.tilt_degrees = tilt
 		fx.size_scale = combat.hit_scale(clip)
 		add_child(fx)
-		var at := target.position + toward.limit_length(HIT_FX_INSET)
-		fx.global_position = Vector3(at.x, height, at.z)
+		fx.global_position = Vector3(struck_at.x, height, struck_at.z)
 	player.hold_attack(hold)
 
 ## The damage number pops up just below where the unit's name label (or HP gauge) floats.
@@ -3101,7 +3131,10 @@ func _show_damage(target: Node3D, amount: int) -> DamageNumber:
 	var number := DamageNumber.new()
 	number.name = "DamageNumber"
 	add_child(number)
-	number.play(amount, (label.global_position if label else target.global_position + Vector3.UP * 1.6) + Vector3.DOWN * 0.3)
+	var over: Vector3 = label.global_position if label else target.global_position + Vector3.UP * 1.6
+	# A giant's label is out of sight from its foot.
+	if target.get("rooted"): over = _struck_spot(target).lerp(target.position, 0.15) + Vector3.UP * 3.0
+	number.play(amount, over + Vector3.DOWN * 0.3)
 	return number
 
 ## HP restored, in green.
@@ -3144,10 +3177,11 @@ func _sync_hp_gauges(on: bool) -> void:
 		elif max_hp: gauge.set_ratio(float(unit.get("hp")) / max_hp)
 
 func _within_strike(target: Node3D) -> bool:
-	var to := target.position - player.position
+	var to := _struck_spot(target) - player.position
 	to.y = 0.0
 	var reach := BOW_REACH if player.sword_combat.is_ranged() else MELEE_REACH
 	if to.length() > reach: return false
+	if target.get("rooted"): return Vector3(target.position.x - player.position.x, 0, target.position.z - player.position.z).normalized().dot(player.world_facing.normalized()) >= 0.2
 	# A wide cone up close, a narrow one for arrows at range.
 	var cone := 0.9 if reach == BOW_REACH and to.length() > MELEE_REACH else 0.2
 	return to.length() <= 0.3 or to.normalized().dot(player.world_facing.normalized()) >= cone
@@ -3368,14 +3402,15 @@ func _update_grid_preview() -> void:
 
 ## Paints the grid view around tactical cell `center`: `move` cells as blue tiles, `attack` cells
 ## as red ones (dictionaries keyed by cell), `current` a little brighter, and faint outlines up
-## to GRID_LINE_MARGIN cells beyond them all.
-func paint_grid(center: Vector2i, current: Vector2i, move: Dictionary, attack: Dictionary) -> void:
+## to GRID_LINE_MARGIN cells beyond them all. `warned` cells are striped orange over whatever else they are.
+func paint_grid(center: Vector2i, current: Vector2i, move: Dictionary, attack: Dictionary, warned := {}) -> void:
 	var origin := center - Vector2i.ONE * (GRID_RANGE_SIZE / 2)
-	grid_range_image.fill(Color.BLACK)
+	grid_range_image.fill(Color(0, 0, 0, 0))
 	# The line band: every cell within GRID_LINE_MARGIN grid steps of a range, walkable or not.
 	var band := {current: 0}
 	for cell: Vector2i in move: band[cell] = 0
 	for cell: Vector2i in attack: band[cell] = 0
+	for cell: Vector2i in warned: band[cell] = 0
 	var frontier: Array[Vector2i] = []
 	frontier.assign(band.keys())
 	while not frontier.is_empty():
@@ -3388,7 +3423,7 @@ func paint_grid(center: Vector2i, current: Vector2i, move: Dictionary, attack: D
 	var bounds := Rect2i(Vector2i.ZERO, Vector2i.ONE * GRID_RANGE_SIZE)
 	for cell: Vector2i in band:
 		if bounds.has_point(cell - origin):
-			grid_range_image.set_pixelv(cell - origin, Color(1.0 if move.has(cell) else 0.0, 1.0, 1.0 if attack.has(cell) else 0.0))
+			grid_range_image.set_pixelv(cell - origin, Color(1.0 if move.has(cell) else 0.0, 1.0, 1.0 if attack.has(cell) else 0.0, 1.0 if warned.has(cell) else 0.0))
 	grid_range_map.update(grid_range_image)
 	for material in _field_materials():
 		material.set_shader_parameter("grid_range_origin", Vector2(origin))

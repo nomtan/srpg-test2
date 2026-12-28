@@ -44,16 +44,24 @@ const LID_RISE := 0.12
 @export var enemy_id := "goblin"
 @export var display_name := "ゴブリン"
 @export var model_scene: PackedScene
-@export_enum("none", "scimitar", "hand_axe", "longsword", "staff") var weapon_id := "scimitar"
+@export_enum("none", "scimitar", "hand_axe", "longsword", "staff", "zaifer_sword") var weapon_id := "scimitar"
 @export_enum("none", "round", "kite") var shield_id := "round"
 @export var max_hp := 3
 ## Tactical cells (2 m) per side of the square the enemy takes up on the battle grid.
-@export_range(1, 4) var footprint := 1
+@export_range(1, 12) var footprint := 1
 ## 1: a row of cells more behind that square, so the enemy is one cell longer than it is wide. It then stands along the grid.
 @export_range(0, 1) var footprint_tail := 0
+## Grown out of its place (Zaifer's second form): it neither walks nor turns, stands along the grid, and is struck at whichever
+## part of its cells is nearest.
+@export var rooted := false
+## How near its middle the explorer can walk (m); 0 lets it through, as with the smaller ones.
+@export var girth := 0.0
 ## The colour of each head's eyelids, for a model that records where its eyes are (enemy_dissolve.gdshader lids).
 ## Empty: it does not blink.
 @export var lid_colors: PackedColorArray = []
+## How it holds its weapon, for a model with its clips made for more than one stance (Zaifer): "" its own, or the ending of
+## the other one's clips ("shoulder" plays idle_shoulder for idle, and so on). A clip without one is played as it is.
+@export var stance := ""
 ## Cycles through every clip on its own so the motions can be watched in the field.
 @export var demo := false
 ## Shows the current clip under the name.
@@ -105,6 +113,8 @@ func _ready() -> void:
 		for clip in CLIPS + EXTRA_ATTACKS:
 			if animation_player.has_animation(clip):
 				animation_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR if clip in LOOPING else Animation.LOOP_NONE
+		if not stance.is_empty():
+			for clip: String in LOOPING: animation_player.get_animation(in_stance(clip)).loop_mode = Animation.LOOP_LINEAR
 		animation_player.animation_finished.connect(_on_clip_finished)
 	$NameLabel.text = display_name
 	play_animation("idle")
@@ -121,7 +131,14 @@ func set_shield(id: String) -> void:
 	_equip("shield", id)
 
 
+## The clip as it is done in the present stance.
+func in_stance(clip: String) -> String:
+	var own := "%s_%s" % [clip, stance]
+	return own if not stance.is_empty() and animation_player and animation_player.has_animation(own) else clip
+
+
 func play_animation(clip: String, blend := 0.15) -> bool:
+	clip = in_stance(clip)
 	if animation_player == null or not animation_player.has_animation(clip):
 		return false
 	animation_player.play(clip, blend)
@@ -138,6 +155,13 @@ func attack_clips() -> Array:
 		if animation_player and animation_player.has_animation(clip):
 			clips.append(clip)
 	return clips
+
+
+## Its attack for a target at `at` (global): one of attack_clips(), but the arm of that side for one that cannot turn round.
+func attack_toward(at: Vector3) -> String:
+	if rooted and animation_player and animation_player.has_animation("attack_left") and to_local(at).x > 0.0: return "attack_left"
+	var clips := attack_clips()
+	return clips[randi() % clips.size()]
 
 
 func is_dead() -> bool:
@@ -163,7 +187,7 @@ func take_hit() -> void:
 	_reacting = true
 	_timer = 0.0
 	_await_clip = false
-	if _stun <= 0.0 and animation_player and animation_player.current_animation != "guard" and randf() < 0.25:
+	if _stun <= 0.0 and animation_player and animation_player.current_animation != in_stance("guard") and randf() < 0.25:
 		play_animation("guard", 0.05)
 		_timer = 0.8
 		return
@@ -239,7 +263,7 @@ func _defeat() -> void:
 	_await_clip = false
 	hp = 0
 	play_animation("death", 0.05)
-	await get_tree().create_timer(_hold + animation_player.get_animation("death").length + LIE_STILL).timeout
+	await get_tree().create_timer(_hold + animation_player.get_animation(in_stance("death")).length + LIE_STILL).timeout
 	$NameLabel.visible = false
 	_spawn_dust()
 	await _fade_dissolve(0.0, 1.0, CRUMBLE)
@@ -281,8 +305,9 @@ func _set_dissolve(amount: float) -> void:
 		mesh.set_instance_shader_parameter("dissolve", amount)
 
 
-## Ash and embers rising from along the bones, wherever the body lies.
+## Ash and embers rising from along the bones, wherever the body lies; larger from a giant.
 func _spawn_dust() -> void:
+	var size := maxf(1.0, footprint * 0.3)
 	var points := PackedVector3Array()
 	for bone in skeleton.get_bone_count():
 		var parent := skeleton.get_bone_parent(bone)
@@ -290,7 +315,7 @@ func _spawn_dust() -> void:
 		var a := to_local(skeleton.to_global(skeleton.get_bone_global_pose(parent).origin))
 		var b := to_local(skeleton.to_global(skeleton.get_bone_global_pose(bone).origin))
 		for k in 12:
-			points.append(a.lerp(b, randf()) + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.12)
+			points.append(a.lerp(b, randf()) + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.12 * size)
 	var dust := CPUParticles3D.new()
 	dust.name = "Dust"
 	dust.amount = 220
@@ -302,8 +327,8 @@ func _spawn_dust() -> void:
 	dust.emission_points = points
 	dust.direction = Vector3.UP
 	dust.spread = 40.0
-	dust.initial_velocity_min = 0.3
-	dust.initial_velocity_max = 1.1
+	dust.initial_velocity_min = 0.3 * size
+	dust.initial_velocity_max = 1.1 * size
 	dust.gravity = Vector3(0, 0.9, 0)
 	dust.damping_min = 0.6
 	dust.damping_max = 1.2
@@ -319,7 +344,7 @@ func _spawn_dust() -> void:
 	ramp.add_point(0.25, Color(0.55, 0.48, 0.46, 0.9))
 	dust.color_ramp = ramp
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.07, 0.07)
+	quad.size = Vector2(0.07, 0.07) * size
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -423,7 +448,7 @@ func eyes_shut() -> Vector3:
 	for head in 3:
 		var time: float = fposmod(_awake, BLINK_EVERY[head]) - (BLINK_EVERY[head] - LID_FALL - LID_SHUT - LID_RISE)
 		shut[head] = smoothstep(0.0, LID_FALL, time) * (1.0 - smoothstep(LID_FALL + LID_SHUT, LID_FALL + LID_SHUT + LID_RISE, time))
-	if animation_player and animation_player.assigned_animation == "death":
+	if animation_player and animation_player.assigned_animation == in_stance("death"):
 		var fallen := 1.0
 		if animation_player.is_playing(): fallen = smoothstep(0.5, 0.75, animation_player.current_animation_position / animation_player.current_animation_length)
 		shut = shut.max(Vector3.ONE * fallen)

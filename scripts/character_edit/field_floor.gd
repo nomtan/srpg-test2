@@ -15,7 +15,7 @@ func _init(field_scale := 1., shadow := 0.) -> void:
 	paint.set_shader_parameter("cell", CELL / field_scale)
 	paint.set_shader_parameter("shadow", shadow)
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(60, 60)
+	plane.size = Vector2(140, 140)
 	plane.material = paint
 	mesh = plane
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -24,6 +24,11 @@ func _init(field_scale := 1., shadow := 0.) -> void:
 ## A unit stands in the middle of its cells: inside a cell for 1, on a crossing for 2. tail: how many more it is long than wide.
 func stand(footprint: int, tail := 0) -> void:
 	paint.set_shader_parameter("offset", Vector2(footprint % 2, (footprint + tail) % 2) * .5)
+
+
+## solid: hides what is under the ground, for a monster that stands in it.
+func bury(solid: bool) -> void:
+	paint.set_shader_parameter("solid", 1. if solid else 0.)
 
 
 func look(center: Vector3, view_height: float) -> void:

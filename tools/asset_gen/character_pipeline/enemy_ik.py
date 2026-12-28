@@ -6,6 +6,7 @@ A pose is build_enemy's {bone: (x, y, z) turn in armature axes, 'loc': offset of
                                    Armature space: a planted foot stays put however the body moves.
     'hand.<bone>': (x, y, z)       where the wrist is, in the rest space of the bone the arm hangs from
     'grip.<bone>': Quaternion      turn of the hand away from rest, in armature space
+    'pole.<bone>': (x, y, z)       which way the joint of that limb points, in armature space (else as it bends at rest)
 solve() turns those into Quaternion turns of the three bones of the limb.
 """
 import math
@@ -126,6 +127,10 @@ def solve(bones, pose):
         line = (a0 - s0).normalized()
         bend = (k0 - s0) - line * (k0 - s0).dot(line)
         bend = ((base @ line).rotation_difference(way) @ (base @ bend)).normalized()
+        if 'pole.' + end in pose:
+            pole = Vector(pose['pole.' + end])
+            pole -= way * pole.dot(way)
+            bend = pole.normalized() if pole.length > 1e-4 else bend
         along = (l1 * l1 + reach * reach - l2 * l2) / (2 * reach)
         joint = start + way * along + bend * max(l1 * l1 - along * along, 0) ** .5
         ankle = start + way * reach

@@ -177,6 +177,32 @@ Godotテストは4 Body×4 Face、単一Skeleton、4クリップ中のhead追従
 - Godot: `scenes/characters/enemies/chimera.tscn`（Modelは7.2倍、`footprint` 2＋`footprint_tail` 1＝横2×縦3の6マス。マスは向きと一緒に回り、体はマス目に沿って立つ。翼と蛇はマスの外へ出る）。全クリップを `quicken()` で1.5倍の速さにする（`PACE`、`monster_fx.gd` の `PACE` も同じ値。`chimera/model.glb.import` の `animation/fps` は45）。
 - 瞬き：目は絵なので、`enemy_chimera.py` の `EYES`（6つの目の位置・向き・大きさ）を `eyelids()` が2つ目のUVに書き込み、`enemy_dissolve.gdshader` がその上にまぶたを描く。間隔と速さは `enemy_character.gd` の `BLINK_EVERY`（獅子・ヤギ・蛇、秒）と `LID_*`、色は `chimera.tscn` の `lid_colors`。空の敵は瞬きしない。ダウンでは閉じたままになる
 
+### Zaifer（zaifer、第１形態）
+
+`--id zaifer` で作る。原本は `tripo/enemy/devil/0001_zaifer`（`model.glb` が体、`sword_model.glb` が片手剣。どちらも上書きしない）、骨格とクリップは `enemy_zaifer.py`。
+
+- 剣は `SWORD`（握る高さ、大きさ、手の中での向き。刃は反りのある赤い側＝握りの +X、欠けたまっすぐな側が峰）で `equipment/weapon/zaifer_sword/model.glb` に書き出し、`weapon_socket` で右手に持つ。原本の右手は開いているので、`CLOSED` で指を閉じて柄を握らせる。
+- 構えは2つ。`idle` などが標準、末尾に `_shoulder` が付くクリップが肩に担ぐ構え。全クリップが両方にあり、その構えから始まってその構えに戻る（ガードとダウンは戻らない）。`enemy_character.gd` の `stance`（`""` / `"shoulder"`）で選ぶと `play_animation()` が読み替える（フィールドの既定は標準）。肩に担ぐ構え（`CARRY`）は左足・左肩が前の左半身で、剣は右肩、顔は正面。攻撃は `stepping()` が右足の位置を構えに合わせ、終わりに片足ずつ戻す。スキル・ガード・被弾は `braced()` で足を動かさない。
+- クリップ: `idle` / `walk` / `attack`（横薙ぎ）/ `attack_sweep`（横２段薙ぎ）/ `attack_thrust`（三連突き）/ `attack_skill`（スキル発動１、咆哮）/ `attack_skill2`（スキル発動２、剣を天へ掲げる）/ `guard` / `hit` / `death`。`run` は無い。
+- ポーズは `pose()`（両手首の位置＝肩から腕の長さ単位、刃の向き、足の置き場所、体の傾き）で書く。攻撃は秒で書いて120fpsで焼く（`zaifer/model.glb.import` の `animation/fps` は120のままにする）。
+- 腰布は骨（`FrontCloth` / `BackCloth` / `LeftSkirt` / `RightSkirt`、各2節）で動く。`dress()` が脚・腰の動き・地面から自動で決めるので、クリップごとのキーは要らない。
+- スキン（`weights`）: 腕は脇より下で独立した塊かどうかで体と分け、腰布は脚の筒の外側かどうかで脚と分ける。近さだけで決めると、手と腰布、布と脚が引っ張り合う。頭蓋・角・顎は `Head` だけで動かし、首は `throat()` が皮膚に沿って頭→首→胸へなめらかに渡す。UVの継ぎ目の両側の頂点は最後に必ず同じ重みにそろえる（違うと継ぎ目が裂けて穴になる）。
+- エフェクトは `scripts/monster_edit/zaifer_fx.gd`。斬撃は人間の片手剣の墨（`SLASH_ARC`）を剣の通り道に敷く。攻撃の秒を変えたら `CUTS` / `THRUSTS` / `ROAR` / `RAISE` も合わせる。
+- Godot: `scenes/characters/enemies/zaifer.tscn`（Modelは4.5倍＝身長約4.5m、`footprint` 2＝2×2の4マス）。
+
+### Zaifer（zaifer2、第２形態）
+
+`--id zaifer2` で作る。原本は `tripo/enemy/devil/0001_zaifer/2nd_model.glb`（Tripoのスマートメッシュ、約1.1万面。上書きしない）、骨格とクリップは `enemy_zaifer2.py`。ボス戦専用で、脚が無く、腰から上だけを地面から出して戦う。移動しない。
+
+- 地面の高さは `GROUND`（原本の高さ0.20）。腰と尾の付け根はその下に埋まる。原本の宙に浮いた小片3つは `clean()` が外す。
+- 骨格: `Hips → Spine → Chest → Head / Jaw`、尾4節、腕は `Shoulder → Arm → ForeArm → Hand`。右は爪、左は前腕ごと1枚の大鎌（曲がらない）。口は原本では開ききっているので、`jaw` は閉じる角度。
+- ポーズは `pose()`（爪と鎌の先端の位置 x, y, 地面からの高さ、体の傾きとひねり、頭、顎、尾）で書き、`resolve()` が腕を解く。右が -X、正面が -Y。
+- クリップ: `idle` / `attack`（右手の薙ぎ払い。右側から中心線まで）/ `attack_left`（左手。その左右反対）/ `attack_beam`（ギャリック砲。口から正面への直線）/ `guard` / `hit` / `death`。`walk` と `run` は無い。すべて60fpsで焼く（`zaifer2/model.glb.import` の `animation/fps` は60のままにする）。
+- エフェクトは `scripts/monster_edit/zaifer2_fx.gd`。攻撃の秒を変えたら `SWEEPS` / `FIRE` / `CEASE` も合わせる。光線の長さは `BEAM`（14倍で約21m＝14マス）。
+- Godot: `scenes/characters/enemies/zaifer2.tscn`（Modelは14倍、`footprint` 10＝10×10マス＝15m四方、高さ約10m）。`rooted` の敵は歩かず向きも変えず、近接攻撃と魔法は体の中心ではなくマスのいちばん近い所で当たる。`girth` は探索中に通れない胴の半径（m）。
+- フィールドでは敵の列に入れず、`open_field_world.gd` の `field_boss` / `boss_position` で1体だけ置く（`JRPGWorldSample2` は出現位置の南東）。SRPG戦闘のステータスは `srpg_battle.gd` の `ENEMY_STATS.zaifer2`（移動0）。
+- 戦闘での範囲攻撃は `srpg_battle.gd` の `AREA_ATTACKS.zaifer2`（マスの範囲、威力、MP、当たる秒）。薙ぎ払いは前方の左右半分（中心から横8×前8マス）、ギャリック砲は正面の幅4マス・中心から18マス先まで（威力1.5倍、MP20）。当たる人数×威力の大きい技を選んでオレンジの縞のマスで予告し、敵味方を問わず `after` 回（薙ぎ払い3、ギャリック砲5）ほかの誰かが行動したあと、そのときマスにいる全員に当てる。予告中のボスは行動せず、倒されれば不発。どれも届かない後ろ側では、隣の1人への通常攻撃。エフェクトは戦闘中だけ付ける（`AREA_FX`）。`SWEEPS` / `FIRE` / `BEAM` を変えたら `struck` と `cells` も合わせる。確認は `verify_srpg_boss.gd`。
+
 ## ガーディアン（guardian）
 
 ガーディアンはキャラクターが1体ずつ装備できるスタンドのような存在。将来は装備したガーディアンからステータスやスキルを得るが、現状はビジュアル（出現・返還）のみ。`assets/characters/tripo/guardian/<id>/model.glb` は原本で上書きしない。`tools/asset_gen/character_pipeline/build_guardian.py` が `build_enemy.py` のヘルパー（Armature生成・ポーズ合成・プレビュー）を使ってリグとクリップを付け、`assets/characters/guardian/<id>/model.glb` へ出力する。

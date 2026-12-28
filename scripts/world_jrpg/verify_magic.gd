@@ -62,6 +62,7 @@ func run() -> void:
 	var lineup: Array[PackedScene] = []
 	for kind in ["goblin", "wolf", "skeleton"]: lineup.append(load("res://scenes/characters/enemies/%s.tscn" % kind))
 	world.field_enemies = lineup
+	world.field_boss = null
 	world.place_sparring_partner = true
 	world.player_model = load("res://scenes/characters/tripo_roster/charcter003.tscn")
 	root.add_child(world)
@@ -193,7 +194,6 @@ func _check_battle(world: Node3D, spells: Array[Dictionary]) -> void:
 		var heals := SpellBook.heals(spell)
 		hero.acted = false
 		hero.moved = false
-		hero.done = false
 		hero.mp = hero.max_mp
 		hero.hp = 50
 		hero.corner = battle._free_cell_near(foe.corner + Vector2i(-2 if SpellBook.is_centered(spell) else -3, 0), hero)

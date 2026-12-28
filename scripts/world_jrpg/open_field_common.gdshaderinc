@@ -101,7 +101,8 @@ uniform float biome_cell = 1.5;
 // its own tile: blue glowing tiles for the move range, red ones for the attack range, thin faint
 // outlines for a band of cells around them, and a yellow cursor cell with corner brackets.
 // grid_range_map holds one texel per tactical cell (texel (0, 0) at cell grid_range_origin):
-// R = 1 in the move range, B = 1 in the attack range, G = 1 in either and the band. The terrain
+// R = 1 in the move range, B = 1 in the attack range, G = 1 in any and the band,
+// A = 1 where an announced blow will fall (orange stripes, over the other colors). The terrain
 // and the grass blades both draw it, so it lies over the turf.
 uniform float grid_debug = 0.0;
 uniform float grid_span = 2.0;
@@ -112,15 +113,15 @@ uniform vec2 grid_cursor = vec2(-100000.0);
 // The explorer's cell: a slightly more opaque fill with a wider inner glow.
 uniform vec2 grid_current = vec2(-100000.0);
 
-vec3 of_grid_cell(vec2 cell) {
+vec4 of_grid_cell(vec2 cell) {
     vec2 uv = (cell - grid_range_origin + 0.5) / vec2(textureSize(grid_range_map, 0));
-    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
-    return texture(grid_range_map, uv).rgb;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+    return texture(grid_range_map, uv);
 }
 
 float of_grid_in_range(vec2 cell) {
-    vec3 cells = of_grid_cell(cell);
-    return max(cells.r, cells.b);
+    vec4 cells = of_grid_cell(cell);
+    return max(max(cells.r, cells.b), cells.a);
 }
 
 // Grass blade height scale at ground point p: blades in the move range are cut to grid_mow
@@ -145,7 +146,7 @@ void of_grid_overlay(vec2 p, vec2 px, inout vec3 color, inout vec3 glow) {
     vec2 cell = floor(t);
     vec2 f = t - cell;
     vec2 step_t = max(px / grid_span, vec2(1e-5));
-    vec3 cells = of_grid_cell(cell);
+    vec4 cells = of_grid_cell(cell);
     bool cursor = length(cell - grid_cursor) < 0.5;
     bool current = length(cell - grid_current) < 0.5;
     if (cells.g < 0.5 && !cursor) return;
@@ -182,6 +183,16 @@ void of_grid_overlay(vec2 p, vec2 px, inout vec3 color, inout vec3 glow) {
         float rim = (1.0 - smoothstep(0.4, 1.4, abs(to_rim))) * visible;
         color = mix(color, LINE, rim * 0.6);
         glow += LINE * rim * 0.5;
+    }
+    if (cells.a > 0.5 && !cursor) {
+        // An announced blow: orange stripes across the cells, on a tile of their own where there is no other.
+        const vec3 WARN = vec3(1.0, 0.5, 0.05);
+        bool alone = cells.r < 0.5 && cells.b < 0.5;
+        float stripe = step(0.5, fract((t.x + t.y) * 1.5));
+        float amount = to_rim > 0.0 ? (alone ? mix(0.4, 0.8, stripe) : stripe * 0.75) : 0.0;
+        float rim = alone ? 1.0 - smoothstep(0.8, 2.2, abs(to_rim)) : 0.0;
+        color = mix(mix(color, WARN, amount), vec3(1.0, 0.8, 0.45), rim);
+        glow = mix(glow, WARN * 0.6, amount) + WARN * rim;
     }
     if (cursor) {
         // Corner brackets: L-shaped arms along each corner's two edges, thicker than the outline.

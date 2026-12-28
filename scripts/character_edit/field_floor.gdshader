@@ -11,6 +11,9 @@ uniform float fade_radius = 4.0;
 uniform vec2 body;
 uniform vec2 body_size = vec2(0.5);
 uniform float shadow = 0.34;
+// 1: the ground hides what is under it, as a plain floor of the screen's own background.
+uniform float solid = 0.0;
+uniform vec3 ground_color : source_color = vec3(0.851, 0.855, 0.871);
 uniform vec4 line_color : source_color = vec4(0.27, 0.27, 0.33, 0.34);
 
 varying vec2 at;
@@ -27,4 +30,8 @@ void fragment() {
 	float shade = (1.0 - smoothstep(0.1, 1.0, length((at - body) / body_size))) * shadow;
 	ALBEDO = mix(line_color.rgb, vec3(0.1, 0.09, 0.12), shade / max(shade + grid, 1e-4));
 	ALPHA = max(grid, shade);
+	if (solid > 0.5) {
+		ALBEDO = mix(ground_color, ALBEDO, ALPHA);
+		ALPHA = 1.0;
+	}
 }

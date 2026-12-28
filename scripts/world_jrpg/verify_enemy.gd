@@ -94,6 +94,7 @@ func run() -> void:
 	for path: String in PATTERNS: lineup.append(load(path))
 	lineup.append_array([WOLF, GRIMM, SKELETON])
 	world.field_enemies = lineup
+	world.field_boss = null
 	world.player_model = load("res://scenes/characters/standalone/test.tscn")
 	root.add_child(world)
 	await process_frame

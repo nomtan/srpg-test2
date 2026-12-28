@@ -1,11 +1,18 @@
 extends Node
 ## SRPG battle on the open field (SRPG mode, F4): the explorer and the sparring partner against the
-## field enemies, on the world's tactical cells. Player turn: each ally picks commands from the
-## menu (移動 / 攻撃 / スキル / アイテム / 待機), moving once and acting once; with a staff in hand スキル is 魔法,
-## a list of the SpellBook's spells aimed at a cell within their range (blue) and striking those in red. Enemy turn: each
-## enemy walks toward the nearest ally and strikes when it ends beside one. Every unit's portrait
+## field enemies, on the world's tactical cells. No sides taking turns: every unit's AP fills up by its speed, and whoever
+## has AP_FULL first acts, the AP of all standing still meanwhile. Its turn costs AP by what it did (AP_COST), so a unit that
+## only waited is back sooner. An ally picks commands from the menu (移動 / 攻撃 / スキル / アイテム / 待機), moving once and
+## acting once; with a staff in hand スキル is 魔法, a list of the SpellBook's spells aimed at a cell within their range (blue)
+## and striking those in red. An enemy walks toward the nearest ally and strikes when it ends beside one; a boss with
+## AREA_ATTACKS announces one of them instead: its cells stay marked in orange, and after so many turns of anyone else's it
+## falls on whoever stands there then. Every unit's portrait
 ## is shot from the field at the start. Stats are placeholders until units carry real data.
 ## Leaving SRPG mode (finish) puts every unit back as it stood before the battle.
+
+## Every frame, and once more as the battle leaves the tree: what waits for it then sees `ended` and returns. Closing the
+## game with a function still waiting for SceneTree.process_frame (or a tween's finished) crashes Godot as it exits.
+signal frame
 
 ## How fast (rad/s) a held key or full stick turns the camera.
 const TURN_SPEED := 2.0
@@ -14,7 +21,11 @@ const DamageNumber = preload("res://scripts/effect/damage_number_3d.gd")
 const SavedCharacter = preload("res://scripts/character_edit/saved_character.gd")
 const SpellBook = preload("res://scripts/magic/spell_book.gd")
 const MagicFx = preload("res://scripts/magic/magic_fx.gd")
-const TURN_LIMIT := 12
+const AP_FULL := 100.0
+## What a turn costs, by how much of moving and acting was done in it.
+const AP_COST := [40.0, 70.0, 100.0]
+## How many turns ahead the order along the top shows.
+const ORDER_SHOWN := 10
 ## Seconds per tactical cell walked.
 const STEP_TIME := 0.4
 const SKILL_COST := 12
@@ -23,18 +34,36 @@ const POTION_HEAL := 100
 const POTIONS := 3
 ## Bow reach in tactical cells (other weapons strike the cells beside the unit).
 const BOW_RANGE := 4
-## Placeholder stats: [job, level, hp, mp, power, defense, move, jump (m)].
-const EXPLORER_STATS := ["剣士 / 戦士", 12, 280, 48, 64, 18, 4, 2]
+## Placeholder stats: [job, level, hp, mp, power, defense, move, jump (m), speed].
+const EXPLORER_STATS := ["剣士 / 戦士", 12, 280, 48, 64, 18, 4, 2, 12]
 const ARCHER_JOB := "弓使い / 狩人"
 const MAGE_JOB := "魔法使い / 術士"
 const MAGE_MP := 90
-const PARTNER_STATS := ["見習い / 戦士", 10, 220, 30, 52, 14, 4, 2]
+const PARTNER_STATS := ["見習い / 戦士", 10, 220, 30, 52, 14, 4, 2, 10]
 const ENEMY_STATS := {
-	"goblin": ["戦士 / ゴブリン", 8, 120, 12, 46, 10, 3, 1],
-	"wolf": ["獣 / ウルフ", 9, 150, 0, 50, 8, 5, 2],
-	"grimm": ["魔獣 / グリム", 14, 320, 24, 70, 20, 3, 1],
-	"skeleton": ["不死 / スケルトン", 11, 180, 0, 58, 12, 3, 1],
+	"goblin": ["戦士 / ゴブリン", 8, 120, 12, 46, 10, 3, 1, 9],
+	"wolf": ["獣 / ウルフ", 9, 150, 0, 50, 8, 5, 2, 14],
+	"grimm": ["魔獣 / グリム", 14, 320, 24, 70, 20, 3, 1, 7],
+	"skeleton": ["不死 / スケルトン", 11, 180, 0, 58, 12, 3, 1, 8],
+	# Rooted: it never moves.
+	"zaifer2": ["魔王 / 第２形態", 20, 420, 60, 74, 22, 0, 0, 9],
 }
+## Blows that strike every foe on their cells, by enemy_id. cells: how far to its left (its right is negative) and ahead,
+## in cells from the middle of its own. struck: seconds into the clip the damage falls (zaifer2_fx.gd SWEEPS and FIRE).
+## after: how many turns of others pass between its announcement and the blow.
+const AREA_ATTACKS := {
+	"zaifer2": [
+		{"name": "右薙ぎ払い", "clip": "attack", "cells": Rect2i(-8, 0, 8, 8), "power": 1.0, "mp": 0, "struck": 0.97, "after": 3},
+		{"name": "左薙ぎ払い", "clip": "attack_left", "cells": Rect2i(0, 0, 8, 8), "power": 1.0, "mp": 0, "struck": 0.97, "after": 3},
+		{"name": "ギャリック砲", "clip": "attack_beam", "cells": Rect2i(-2, 0, 4, 18), "power": 1.5, "mp": 20, "struck": 1.57, "after": 5},
+	],
+}
+## What those attacks throw off, shown in battle only.
+const AREA_FX := {"zaifer2": "res://scripts/monster_edit/zaifer2_fx.gd"}
+## Seconds the view stays on the cells as they are announced and before the blow falls, and how far (m) the view draws back for it at least.
+const AREA_WARNING := 1.9
+const AREA_LEAD := 0.8
+const AREA_VIEW := 38.0
 const COMMANDS := [["移動", "➜"], ["攻撃", "⚔"], ["スキル", "✦"], ["アイテム", "⚗"], ["待機", "⌛"]]
 const MOVE := 0
 const ATTACK := 1
@@ -76,9 +105,15 @@ class Unit:
 	var facing := Vector2i(0, 1)
 	var moved := false
 	var acted := false
-	var done := false
+	var speed := 1
+	var ap := 0.0
+	## The AREA_ATTACKS entry it has announced: {blow, cells, count (turns of others left)}, or {}.
+	var charge := {}
 	var portrait: Texture2D
 	var start: Transform3D
+	## AREA_ATTACKS entries, and the node that draws their effects.
+	var areas: Array = []
+	var fx: Node3D
 
 	func alive() -> bool:
 		return hp > 0
@@ -89,8 +124,10 @@ var units: Array[Unit] = []
 var active: Unit
 ## intro (shooting portraits), menu, spells (the 魔法 list), move, attack, free (cursor roams), busy, enemy, over.
 var state := "intro"
-var turn := 1
-var enemy_phase := false
+## Turns taken so far, by anyone.
+var actions := 0
+## The active unit's announced blow is falling now.
+var releasing := false
 var command := MOVE
 var cursor := NOWHERE
 ## The active unit's move: corner -> the corner it is entered from.
@@ -107,6 +144,8 @@ var potions := POTIONS
 ## What the camera looks at: a moving or striking unit's body, else focus_target.
 var follow: Node3D
 var focus_target := Vector3.ZERO
+## How far beside the followed body the camera looks.
+var follow_offset := Vector3.ZERO
 var ended := false
 var occupied_before := {}
 var tweens: Array[Tween] = []
@@ -136,7 +175,8 @@ func begin(field: Node3D) -> void:
 		if partner.animation_player and partner.animation_player.has_animation("walk"):
 			partner.animation_player.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
 	for enemy: Node3D in world.enemies:
-		_add_unit(enemy, enemy, enemy.display_name, ENEMY_STATS.get(enemy.enemy_id, ENEMY_STATS.goblin), true, enemy.footprint, enemy.footprint_tail)
+		var unit := _add_unit(enemy, enemy, enemy.display_name, ENEMY_STATS.get(enemy.enemy_id, ENEMY_STATS.goblin), true, enemy.footprint, enemy.footprint_tail)
+		if AREA_ATTACKS.has(enemy.enemy_id): _give_areas(unit, enemy)
 		enemy.revives = false
 		enemy.wake()
 	# The explorer may stand anywhere: it takes the nearest free cell, at its middle.
@@ -150,7 +190,8 @@ func begin(field: Node3D) -> void:
 	add_child(hud)
 	hud.command_pressed.connect(_on_command_pressed)
 	world._set_grid_debug(true)
-	_start_player_phase()
+	hud.show_banner("BATTLE START")
+	_next_turn()
 
 ## Puts every unit back as it stood before the battle; the node frees itself once anything
 ## still running has had time to notice.
@@ -160,6 +201,7 @@ func finish() -> void:
 		if tween.is_valid(): tween.kill()
 	if hud: hud.queue_free()
 	for unit in units:
+		if unit.fx: unit.fx.queue_free()
 		unit.body.visible = true
 		if unit.enemy:
 			unit.visual.revives = true
@@ -176,6 +218,16 @@ func finish() -> void:
 	world.occupied_cells = occupied_before
 	get_tree().create_timer(3.0).timeout.connect(queue_free)
 
+func _give_areas(unit: Unit, enemy: Node3D) -> void:
+	unit.areas = AREA_ATTACKS[enemy.enemy_id]
+	unit.facing = enemy.stands
+	unit.fx = load(AREA_FX[enemy.enemy_id]).new()
+	unit.fx.name = "BattleFx"
+	enemy.get_node("Model").add_child(unit.fx)
+	# It steps through the clips to read them.
+	unit.fx.setup(enemy, enemy.enemy_id)
+	enemy.play_animation("idle", 0.0)
+
 func _add_unit(body: Node3D, visual: Node3D, unit_name: String, stats: Array, enemy: bool, size: int, tail := 0) -> Unit:
 	var unit := Unit.new()
 	unit.body = body
@@ -191,6 +243,7 @@ func _add_unit(body: Node3D, visual: Node3D, unit_name: String, stats: Array, en
 	unit.defense = stats[5]
 	unit.move = stats[6]
 	unit.jump = stats[7]
+	unit.speed = stats[8]
 	unit.enemy = enemy
 	unit.size = size
 	unit.start = body.transform
@@ -321,6 +374,39 @@ func _attack_cells(unit: Unit, corner: Vector2i, facing := unit.facing) -> Dicti
 		if steps >= 1 and steps <= unit.reach: cells[cell] = true
 	return cells
 
+## The cells `blow` (an AREA_ATTACKS entry) of `unit` strikes, keyed by cell; those it stands on itself are left out.
+func _blow_cells(unit: Unit, blow: Dictionary) -> Dictionary:
+	var cells := {}
+	var own := _area(unit)
+	var ahead := Vector2(unit.facing)
+	var left := Vector2(ahead.y, -ahead.x)
+	var middle := Vector2(own.position) + Vector2(own.size) * 0.5
+	for cell in _area_cells(Rect2i(blow.cells.position, blow.cells.size)):
+		var at := Vector2i((middle + left * (cell.x + 0.5) + ahead * (cell.y + 0.5)).floor())
+		if not own.has_point(at): cells[at] = true
+	return cells
+
+## The foes of `unit` with a cell of theirs in `cells`.
+func _foes_on(unit: Unit, cells: Dictionary) -> Array[Unit]:
+	var found: Array[Unit] = []
+	for other in units:
+		if other.alive() and other.enemy != unit.enemy and _area_cells(_area(other)).any(func(cell: Vector2i) -> bool: return cells.has(cell)):
+			found.append(other)
+	return found
+
+## The blow of `unit` that does the most now, any of them on a tie; {} when none reaches a foe.
+func _best_blow(unit: Unit) -> Dictionary:
+	var best := []
+	var most := 0.0
+	for blow: Dictionary in unit.areas:
+		if blow.mp > unit.mp: continue
+		var worth: float = _foes_on(unit, _blow_cells(unit, blow)).size() * blow.power
+		if worth > most:
+			most = worth
+			best.clear()
+		if worth > 0.0 and worth == most: best.append(blow)
+	return best.pick_random() if not best.is_empty() else {}
+
 ## The cells `cast` can be aimed at from where `unit` stands; its own only for healing
 ## and for the domain that opens round it.
 func _spell_cells(unit: Unit, cast: Dictionary) -> Dictionary:
@@ -375,16 +461,18 @@ func _targets(unit: Unit) -> Array[Unit]:
 			if steps >= 1 and steps <= unit.reach: found.append(other)
 	return found
 
-## Every cell some enemy could strike this coming turn.
+## Every cell some enemy could strike on its next turn (or announce a blow on); one with a blow announced does nothing else.
 func _danger_cells() -> Dictionary:
 	var cells := {}
 	for unit in units:
-		if not unit.enemy or not unit.alive(): continue
+		if not unit.enemy or not unit.alive() or not unit.charge.is_empty(): continue
 		var came := _reachable(unit)
 		for corner: Vector2i in came:
 			var facing := _facing_at(unit, came, corner)
 			if corner == unit.corner or _free_for(unit, corner, facing):
 				cells.merge(_attack_cells(unit, corner, facing))
+		for blow: Dictionary in unit.areas:
+			if blow.mp <= unit.mp: cells.merge(_blow_cells(unit, blow))
 	return cells
 
 func _free_cell_near(start: Vector2i, unit: Unit) -> Vector2i:
@@ -400,6 +488,13 @@ func _free_cell_near(start: Vector2i, unit: Unit) -> Vector2i:
 				seen[cell + direction] = true
 				frontier.append(cell + direction)
 	return start
+
+## Paints the grid view, the cells of every announced blow with it.
+func _show_cells(center: Vector2i, current: Vector2i, move: Dictionary, attack: Dictionary) -> void:
+	var warned := {}
+	for unit in units:
+		if unit.alive() and not unit.charge.is_empty(): warned.merge(unit.charge.cells)
+	world.paint_grid(center, current, move, attack, warned)
 
 ## Repaints the grid view for the current state: the move range in blue, attack ranges (and
 ## the danger view) in red, the cursor in yellow.
@@ -421,30 +516,106 @@ func _paint() -> void:
 				attack = _spell_area(spell, cursor) if move.has(cursor) else {}
 		"spells":
 			move = _spell_cells(active, active.spells[spell_index])
-	if danger and not enemy_phase:
+	if danger and not active.enemy:
 		attack = attack.duplicate()
 		attack.merge(_danger_cells())
 	var center := cursor if state == "free" else active.corner
-	world.paint_grid(center, active.corner, move, attack)
+	_show_cells(center, active.corner, move, attack)
 	world.set_grid_cursor(cursor if state in ["menu", "spells", "move", "attack", "free"] else NOWHERE)
 
 
-# --- Player turn ----------------------------------------------------------------
+# --- Turn order -----------------------------------------------------------------
 
-func _start_player_phase() -> void:
-	enemy_phase = false
-	for unit in units:
-		unit.moved = false
-		unit.acted = false
-		unit.done = not unit.alive()
-	hud.set_phase(false, turn, TURN_LIMIT)
-	hud.show_banner("PLAYER TURN")
-	_select(_next_ally())
+## AP `unit`'s turn has cost so far.
+func _cost(unit: Unit) -> float:
+	return AP_COST[int(unit.moved) + int(unit.acted)]
 
-func _next_ally() -> Unit:
+## Of `ap` (unit -> AP), whose is full first and how long that takes: [unit, time]. The faster one, then the one listed
+## first in units, on a tie.
+func _first_full(ap: Dictionary) -> Array:
+	var best: Unit
+	var soonest := INF
+	for unit: Unit in ap:
+		var time := maxf(0.0, (AP_FULL - ap[unit]) / unit.speed)
+		if time < soonest - 0.0001 or (time < soonest + 0.0001 and unit.speed > best.speed):
+			best = unit
+			soonest = time
+	return [best, soonest]
+
+func _fill(ap: Dictionary, time: float) -> void:
+	for unit: Unit in ap: ap[unit] = minf(AP_FULL, ap[unit] + unit.speed * time)
+
+## Everyone whose AP is filling: the living without a blow announced.
+func _filling() -> Dictionary:
+	var ap := {}
 	for unit in units:
-		if not unit.enemy and not unit.done: return unit
-	return null
+		if unit.alive() and unit.charge.is_empty(): ap[unit] = unit.ap
+	return ap
+
+## The next one to act takes its turn.
+func _next_turn() -> void:
+	var ap := _filling()
+	var first := _first_full(ap)
+	if first[0] == null: return
+	_fill(ap, first[1])
+	for unit: Unit in ap: unit.ap = ap[unit]
+	active = first[0]
+	active.moved = false
+	active.acted = false
+	hud.set_actor(active, actions + 1)
+	if active.enemy: _run_enemy(active)
+	else: _select(active)
+
+## `unit`'s turn is over: it pays for it, and the announced blows of others come one turn nearer.
+func _finish_turn(unit: Unit) -> void:
+	state = "enemy"
+	unit.ap -= _cost(unit)
+	actions += 1
+	var due: Array[Unit] = []
+	for other in units:
+		if other == unit or not other.alive() or other.charge.is_empty(): continue
+		other.charge.count -= 1
+		if other.charge.count <= 0: due.append(other)
+	for other in due:
+		await _release(other)
+		if ended or _check_end(): return
+	_next_turn()
+
+## The turns to come, the present one first: {unit, blow}, `blow` the announced attack that falls there ({} for a turn).
+## As if everyone both moved and acted: whoever does less comes sooner.
+func upcoming(count := ORDER_SHOWN) -> Array:
+	var order := []
+	var ap := _filling()
+	var charges := {}
+	for unit in units:
+		if unit.alive() and not unit.charge.is_empty(): charges[unit] = unit.charge.count
+	var next := active
+	if releasing:
+		order.append({"unit": active, "blow": active.charge.blow})
+		charges.erase(active)
+		ap[active] = active.ap
+		next = null
+	while order.size() < count:
+		if next == null:
+			var first := _first_full(ap)
+			if first[0] == null: break
+			next = first[0]
+			_fill(ap, first[1])
+		order.append({"unit": next, "blow": {}})
+		if ap.has(next): ap[next] -= AP_FULL
+		for unit: Unit in charges.keys():
+			# One announced in this very turn counts from the next.
+			if unit == next: continue
+			charges[unit] -= 1
+			if charges[unit] > 0: continue
+			order.append({"unit": unit, "blow": unit.charge.blow})
+			charges.erase(unit)
+			ap[unit] = unit.ap - (_cost(unit) if unit == active else 0.0)
+		next = null
+	return order.slice(0, count)
+
+
+# --- An ally's turn -------------------------------------------------------------
 
 func _select(unit: Unit) -> void:
 	active = unit
@@ -551,7 +722,7 @@ func _decide() -> void:
 			_attack_active(target)
 		"free":
 			var unit := _occupant(cursor)
-			if unit and not unit.enemy and not unit.done: _select(unit)
+			if unit == active: _open_menu()
 
 func _cancel() -> void:
 	match state:
@@ -578,7 +749,7 @@ func _cancel() -> void:
 func _move_active(to: Vector2i) -> void:
 	state = "busy"
 	world.set_grid_cursor(NOWHERE)
-	world.paint_grid(active.corner, active.corner, {}, {})
+	_show_cells(active.corner, active.corner, {}, {})
 	if to != active.corner: await _walk(active, _path(reach, to))
 	if ended: return
 	active.moved = true
@@ -590,7 +761,7 @@ func _move_active(to: Vector2i) -> void:
 func _attack_active(target: Unit) -> void:
 	state = "busy"
 	world.set_grid_cursor(NOWHERE)
-	world.paint_grid(active.corner, active.corner, {}, {})
+	_show_cells(active.corner, active.corner, {}, {})
 	await _strike(active, target, skill)
 	if ended: return
 	_finish_action()
@@ -598,7 +769,7 @@ func _attack_active(target: Unit) -> void:
 func _cast_active(cell: Vector2i) -> void:
 	state = "busy"
 	world.set_grid_cursor(NOWHERE)
-	world.paint_grid(active.corner, active.corner, {}, {})
+	_show_cells(active.corner, active.corner, {}, {})
 	await _cast(active, spell, cell)
 	if ended: return
 	spell = {}
@@ -628,47 +799,34 @@ func _use_potion() -> void:
 		_open_menu()
 
 func _end_unit() -> void:
-	active.done = true
-	var next := _next_ally()
-	if next: _select(next)
-	else: _run_enemy_phase()
-
-func _end_player_phase() -> void:
-	if enemy_phase or state in ["intro", "busy", "over"]: return
-	for unit in units:
-		if not unit.enemy: unit.done = true
-	_run_enemy_phase()
-
-
-# --- Enemy turn -----------------------------------------------------------------
-
-func _run_enemy_phase() -> void:
 	state = "enemy"
-	enemy_phase = true
 	hud.hide_menu()
-	hud.set_phase(true, turn, TURN_LIMIT)
-	hud.show_banner("ENEMY TURN", Color("#ff9a8a"))
 	world.set_grid_cursor(NOWHERE)
-	await _wait(1.1)
-	for unit in units:
-		if ended: return
-		if not unit.enemy or not unit.alive(): continue
-		active = unit
-		_refresh_hud()
-		await _enemy_act(unit)
-		if ended or _check_end(): return
-	turn += 1
-	if turn > TURN_LIMIT:
-		_game_over(false, "TIME UP")
-		return
-	_start_player_phase()
+	_paint()
+	_finish_turn(active)
 
-## Walks to the free spot nearest an ally (fewest steps on a tie) and strikes the weakest ally
-## beside it.
+
+# --- An enemy's turn ------------------------------------------------------------
+
+func _run_enemy(unit: Unit) -> void:
+	state = "enemy"
+	hud.hide_menu()
+	world.set_grid_cursor(NOWHERE)
+	_refresh_hud()
+	await _enemy_act(unit)
+	if ended or _check_end(): return
+	_finish_turn(unit)
+
+## Announces a blow if one reaches an ally; else walks to the free spot nearest an ally (fewest steps on a tie) and strikes
+## the weakest ally beside it.
 func _enemy_act(unit: Unit) -> void:
 	follow = unit.body
+	var blow := _best_blow(unit)
+	if not blow.is_empty():
+		await _announce(unit, blow)
+		return
 	var came := _reachable(unit)
-	world.paint_grid(unit.corner, unit.corner, {}, _move_cells(unit, came))
+	_show_cells(unit.corner, unit.corner, {}, _move_cells(unit, came))
 	await _wait(0.6)
 	if ended: return
 	var best := unit.corner
@@ -684,13 +842,17 @@ func _enemy_act(unit: Unit) -> void:
 		if score < best_score:
 			best_score = score
 			best = corner
-	world.paint_grid(unit.corner, unit.corner, {}, {})
-	if best != unit.corner: await _walk(unit, _path(came, best))
+	_show_cells(unit.corner, unit.corner, {}, {})
+	if best != unit.corner:
+		unit.moved = true
+		await _walk(unit, _path(came, best))
 	if ended: return
 	var target: Unit = null
 	for other in _targets(unit):
 		if target == null or other.hp < target.hp: target = other
-	if target: await _strike(unit, target, false)
+	if target:
+		unit.acted = true
+		await _strike(unit, target, false)
 	follow = null
 
 
@@ -703,7 +865,9 @@ func _tween() -> Tween:
 	return tween
 
 func _wait(seconds: float) -> void:
-	await get_tree().create_timer(seconds).timeout
+	while seconds > 0.0 and not ended:
+		await frame
+		seconds -= get_process_delta_time()
 
 ## Turns `unit` so its model looks at `toward`. The explorer turns through world_facing, offset by
 ## however far its model's front sits from it (a model set up without the roster layout looks
@@ -713,6 +877,7 @@ func _face(unit: Unit, toward: Vector3) -> void:
 	to.y = 0.0
 	if to.is_zero_approx(): return
 	if unit.tail > 0 and _turn(unit, toward): return
+	if unit.enemy and unit.visual.rooted: return
 	if unit.body == world.player:
 		# world_facing is where the explorer turns its model's +X; read off the model itself, which
 		# only follows world_facing on the next frame.
@@ -769,10 +934,12 @@ func _walk(unit: Unit, path: Array[Vector2i]) -> void:
 		if explorer:
 			world.player.walking = true
 			world.player.locomotion_speed = _span() / STEP_TIME
-		var tween := _tween()
-		tween.tween_method(_step_along.bind(unit.body, from, to), 0.0, 1.0, STEP_TIME)
-		await tween.finished
-		if ended: return
+		var way := 0.0
+		while way < 1.0:
+			await frame
+			if ended: return
+			way = minf(1.0, way + get_process_delta_time() / STEP_TIME)
+			_step_along(way, unit.body, from, to)
 		unit.corner = path[index]
 		unit.facing = facing
 	if explorer:
@@ -807,7 +974,7 @@ func _strike(attacker: Unit, target: Unit, use_skill: bool) -> void:
 		player.attack_impact.connect(on_impact)
 		var waited := 0.0
 		while started and impact[0] == "" and player.attacking and waited < 2.5:
-			await get_tree().process_frame
+			await frame
 			if ended: return
 			waited += get_process_delta_time()
 		player.attack_impact.disconnect(on_impact)
@@ -819,12 +986,11 @@ func _strike(attacker: Unit, target: Unit, use_skill: bool) -> void:
 			world._show_hits(struck, impact[0])
 		waited = 0.0
 		while player.attacking and waited < 2.5:
-			await get_tree().process_frame
+			await frame
 			if ended: return
 			waited += get_process_delta_time()
 	else:
-		var clips: Array = attacker.visual.attack_clips() if attacker.enemy else ["attack"]
-		var clip: String = clips[randi() % clips.size()]
+		var clip: String = attacker.visual.attack_toward(target.body.global_position) if attacker.enemy else "attack"
 		attacker.visual.play_animation(clip)
 		var length := _clip_length(attacker, clip)
 		await _wait(length * 0.45)
@@ -834,6 +1000,63 @@ func _strike(attacker: Unit, target: Unit, use_skill: bool) -> void:
 		if ended: return
 		if attacker.alive(): attacker.visual.play_animation("idle")
 	await _wait(0.35)
+	follow = null
+
+## `unit` announces one of its AREA_ATTACKS: from here on its cells are marked, wherever its foes go, and it does nothing
+## else until the blow falls.
+func _announce(unit: Unit, blow: Dictionary) -> void:
+	var cells := _blow_cells(unit, blow)
+	unit.acted = true
+	unit.mp -= blow.mp
+	unit.charge = {"blow": blow, "cells": cells, "count": blow.after}
+	var view := _draw_back(unit, cells)
+	hud.show_banner("%s　あと%d行動" % [blow.name, blow.after], Color("#ffb35c"), 0.5)
+	_refresh_hud()
+	await _wait(AREA_WARNING)
+	if not ended: _draw_in(view)
+
+## The blow `unit` announced falls on every foe on its cells now.
+func _release(unit: Unit) -> void:
+	state = "enemy"
+	active = unit
+	releasing = true
+	var blow: Dictionary = unit.charge.blow
+	var cells: Dictionary = unit.charge.cells
+	hud.set_actor(unit, actions)
+	_refresh_hud()
+	var view := _draw_back(unit, cells)
+	hud.show_banner(blow.name, Color("#ff9a8a"), 0.3)
+	await _wait(AREA_LEAD)
+	if ended: return
+	unit.visual.play_animation(blow.clip)
+	await _wait(blow.struck)
+	if ended: return
+	for target in _foes_on(unit, cells):
+		_hit(unit, target, maxi(1, roundi(_damage(unit, target, false) * blow.power)))
+	unit.charge = {}
+	releasing = false
+	_show_cells(unit.corner, unit.corner, {}, {})
+	await _wait(_clip_length(unit, blow.clip) - blow.struck)
+	if ended: return
+	unit.visual.play_animation("idle")
+	await _wait(0.35)
+	if not ended: _draw_in(view)
+
+## Draws the view back over `unit` and `cells`; returns [how far it was, how far it is] for _draw_in.
+func _draw_back(unit: Unit, cells: Dictionary) -> Array:
+	var middle := Vector2.ZERO
+	for cell: Vector2i in cells: middle += (Vector2(cell) + Vector2.ONE * 0.5) / cells.size()
+	follow = unit.body
+	follow_offset = (Vector3(middle.x * _span(), unit.body.position.y, middle.y * _span()) - unit.body.position) * 0.6
+	var was: float = world.srpg_distance
+	world.srpg_distance = maxf(was, AREA_VIEW)
+	_show_cells(Vector2i(middle.floor()), unit.corner, {}, {})
+	return [was, world.srpg_distance]
+
+func _draw_in(view: Array) -> void:
+	# As it was, unless zoomed meanwhile.
+	if world.srpg_distance == view[1]: world.srpg_distance = view[0]
+	follow_offset = Vector3.ZERO
 	follow = null
 
 func _heal(unit: Unit, amount: int) -> void:
@@ -866,7 +1089,7 @@ func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
 	var waited := 0.0
 	if player.cast(cast.id):
 		while not released[0] and player.attacking and waited < 2.5:
-			await get_tree().process_frame
+			await frame
 			if ended: break
 			waited += get_process_delta_time()
 	player.spell_released.disconnect(on_release)
@@ -877,7 +1100,7 @@ func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
 		PackedVector3Array(targets.map(func(target: Unit) -> Vector3: return target.body.position)) if SpellBook.is_arrow(cast) else PackedVector3Array())
 	waited = 0.0
 	while is_instance_valid(fx) and not fx.has_landed and waited < 3.0:
-		await get_tree().process_frame
+		await frame
 		if ended: return
 		waited += get_process_delta_time()
 	for index in targets.size():
@@ -888,7 +1111,7 @@ func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
 	await _wait(1.1)
 	waited = 0.0
 	while not ended and player.attacking and waited < 2.5:
-		await get_tree().process_frame
+		await frame
 		waited += get_process_delta_time()
 
 func _spell_damage(caster: Unit, target: Unit, cast: Dictionary) -> int:
@@ -905,6 +1128,8 @@ func _hit(attacker: Unit, target: Unit, amount: int) -> void:
 	world._show_damage(target.visual, amount)
 	if target.enemy:
 		if not target.alive():
+			# What it had announced comes to nothing.
+			target.charge = {}
 			target.visual.fall()
 		else:
 			target.visual.play_animation("hit")
@@ -947,7 +1172,7 @@ func _game_over(won: bool, text: String) -> void:
 	follow = null
 	hud.hide_menu()
 	world.set_grid_cursor(NOWHERE)
-	world.paint_grid(active.corner, active.corner, {}, {})
+	_show_cells(active.corner, active.corner, {}, {})
 	hud.show_banner(text + "\nF4 : 探索に戻る", Color("#ffe08a") if won else Color("#ff8a8a"), -1.0)
 	_refresh_hud()
 
@@ -973,7 +1198,7 @@ func handle_input(event: InputEvent) -> void:
 			KEY_TAB:
 				danger = not danger
 				_paint()
-			KEY_T: _end_player_phase()
+			KEY_T: if state in ["menu", "spells", "move", "attack", "free"]: _end_unit()
 			KEY_H: if hud: hud.visible = not hud.visible
 	elif event is InputEventMouseMotion:
 		mouse_moved = true
@@ -990,7 +1215,12 @@ func handle_input(event: InputEvent) -> void:
 					_set_cursor(cell, false)
 					_decide()
 
+func _exit_tree() -> void:
+	ended = true
+	frame.emit()
+
 func _process(delta: float) -> void:
+	frame.emit()
 	if state == "intro" or ended: return
 	var step := pad.step(delta)
 	if step != Vector2i.ZERO: _direction(step)
@@ -1085,7 +1315,7 @@ func _pick(at: Vector2) -> Vector2i:
 # --- World and HUD hooks --------------------------------------------------------
 
 func focus_point() -> Vector3:
-	if follow: return follow.position + Vector3.UP
+	if follow: return follow.position + follow_offset + Vector3.UP
 	return focus_target
 
 func marker_holder() -> Node3D:
@@ -1103,7 +1333,7 @@ func hp_ratio(node: Node3D) -> float:
 
 func _refresh_hud() -> void:
 	if hud == null or ended: return
-	hud.set_order(units, active)
+	hud.set_order(upcoming(), active)
 	var hovered: Unit = _occupant(cursor) if state in ["move", "attack", "free"] else null
 	var ally: Unit = hovered if hovered and not hovered.enemy else (active if active and not active.enemy else null)
 	var foe: Unit = hovered if hovered and hovered.enemy else (active if active and active.enemy else null)
@@ -1156,7 +1386,8 @@ func _frame_portrait(lens: Camera3D, unit: Unit) -> void:
 	if bone >= 0:
 		var head := skeleton.global_transform * skeleton.get_bone_global_pose(bone).origin
 		var height := maxf(head.y - unit.body.global_position.y, 0.3)
-		var away := height * 1.3
+		# A rooted giant is half in the ground: its head is wide for how high it is.
+		var away := height * (3.2 if unit.enemy and unit.visual.rooted else 1.3)
 		lens.global_position = head + forward * away + Vector3.UP * away * 0.12
 		lens.look_at(head - Vector3.UP * height * 0.08)
 		return

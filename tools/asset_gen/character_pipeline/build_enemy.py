@@ -15,7 +15,7 @@ The cut-out weapon and shield, plus project weapons re-posed into the same frame
 assets/characters/enemy/equipment/{weapon,shield}/<id>/model.glb.
 
     blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_enemy.py -- --id goblin
-    (--id wolf for the wolf, --id boar for the boar, --id chimera for the chimera; add --preview <dir> to render a contact sheet of every clip)
+    (--id wolf for the wolf, --id boar for the boar, --id chimera for the chimera, --id zaifer for Zaifer, --id zaifer2 for his second form; add --preview <dir> to render a contact sheet of every clip)
 
 Blender is metres and Z-up, the model faces -Y (glTF/Godot +Z). Bone rotations below are given in
 armature axes: +X pitches an upward bone forward and swings a downward bone back, +Z turns toward
@@ -38,6 +38,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import enemy_bear_claude  # noqa: E402
 import enemy_chimera  # noqa: E402
 import enemy_golem  # noqa: E402
+import enemy_zaifer  # noqa: E402
+import enemy_zaifer2  # noqa: E402
 from enemy_boar import BOAR_BONES, BOAR_CLIPS, BOAR_FAST, BOAR_PACE, BOAR_PITCH  # noqa: E402
 from enemy_goblin_attacks import FINE_CLIPS, FINE_FPS, goblin_attacks  # noqa: E402
 
@@ -241,6 +243,14 @@ ENEMIES = {
     'chimera': {'bones': enemy_chimera.BONES, 'clean': enemy_chimera.clean, 'midline': ((-.2, enemy_chimera.MID), (.2, enemy_chimera.MID)),
                 'skin_smooth': enemy_chimera.smoothing, 'rigid': enemy_chimera.RIGID, 'weights': enemy_chimera.weights, 'finish': enemy_chimera.eyelids,
                 'preview': {'scale': 1.45, 'target': (0, 0, .36), 'direction': (1, -1, .35)}},
+    # 'held': a sword that comes as a model of its own, and where the hand holds it (enemy_zaifer.py SWORD).
+    'zaifer': {'source': 'devil/0001_zaifer', 'bones': enemy_zaifer.BONES, 'piece_gap': .015, 'remove_inside': [], 'keep_x': True,
+               'weights': enemy_zaifer.weights, 'held': enemy_zaifer.SWORD,
+               'preview': {'scale': 1.9, 'target': (0, -.1, .55), 'direction': (-.7, -1, .2)}},
+    # 'model': which GLB of the source folder. 'settle': stands in the ground, not on it.
+    'zaifer2': {'source': 'devil/0001_zaifer', 'model': '2nd_model.glb', 'bones': enemy_zaifer2.BONES, 'clean': enemy_zaifer2.clean, 'settle': enemy_zaifer2.settle,
+                'weights': enemy_zaifer2.weights,
+                'preview': {'scale': 1.9, 'target': (0, -.15, .32), 'direction': (-.6, -1, .35)}},
     'boar': {
         'bones': BOAR_BONES,
         'piece_gap': .015,
@@ -278,7 +288,7 @@ def enum(owner, prop, value):
 # --- Mesh -------------------------------------------------------------------------------------
 
 def import_source(enemy_id):
-    source = ROOT / f"assets/characters/tripo/enemy/{ENEMIES[enemy_id].get('source', enemy_id)}/model.glb"
+    source = ROOT / f"assets/characters/tripo/enemy/{ENEMIES[enemy_id].get('source', enemy_id)}/{ENEMIES[enemy_id].get('model', 'model.glb')}"
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(source))
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
@@ -1177,6 +1187,8 @@ CLIPS = {
     'boar': BOAR_CLIPS,
     'golem': enemy_golem.CLIPS,
     'chimera': enemy_chimera.CLIPS,
+    'zaifer': enemy_zaifer.CLIPS,
+    'zaifer2': enemy_zaifer2.CLIPS,
     'wolf': [
         ('idle', 48, True, wolf_idle),
         ('walk', 20, True, wolf_walk),
@@ -1211,9 +1223,11 @@ CLIPS = {
 # the GLB's import setting animation/fps has to be as fine.
 # {enemy: (clips, how many times faster)}; the boar's, the golem's and the chimera's are quickened because they are to move faster.
 FINE = {'goblin': (FINE_CLIPS, FINE_FPS / FPS), 'boar': (BOAR_FAST, BOAR_PACE),
-        'golem': (enemy_golem.FAST, enemy_golem.PACE), 'chimera': (enemy_chimera.FAST, enemy_chimera.PACE)}
+        'golem': (enemy_golem.FAST, enemy_golem.PACE), 'chimera': (enemy_chimera.FAST, enemy_chimera.PACE),
+        'zaifer': (enemy_zaifer.FAST, enemy_zaifer.FINE_FPS / FPS),
+        'zaifer2': (enemy_zaifer2.FAST, enemy_zaifer2.FINE_FPS / FPS)}
 GROUNDED_FROM = {'goblin': {'death': death_frame(38)}, 'wolf': {'death': death_frame(38)}, 'grimm': {'death': death_frame(38)},
-                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}, 'chimera': {}}
+                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}, 'chimera': {}, 'zaifer': {}, 'zaifer2': {}}
 
 
 def euler_quaternion(xyz):
@@ -1406,9 +1420,14 @@ def main():
         weapon, shield, sockets = split_equipment(mesh, spec)
         weapon.hide_render = shield.hide_render = True
         parts = [('weapon', weapon), ('shield', shield)]
+    elif 'held' in spec:
+        held = spec['held']
+        weapon = library_part('weapon', held['id'], held)
+        weapon.hide_render = True
+        parts, sockets = [('weapon', weapon)], {'weapon_socket': (held['bone'], held['origin'], held['axes'])}
     if 'pitch' in spec:
         mesh.data.transform(Matrix.Rotation(spec['pitch'], 4, 'X'))
-    shift = center_on_feet(mesh, spec)
+    shift = spec['settle'](mesh) if 'settle' in spec else center_on_feet(mesh, spec)
     rig = build_armature(spec['bones'], shift)
     skin(mesh, rig, spec, shift)
     if 'finish' in spec:
@@ -1419,7 +1438,7 @@ def main():
         equipment = ROOT / 'assets/characters/enemy/equipment'
         for kind, part in parts:
             export_part(part, equipment / f'{kind}/{part.name}/model.glb')
-        if parts:
+        if 'weapon' in spec:
             for kind, entries in EQUIPMENT.items():
                 for part_id, entry in entries.items():
                     export_part(library_part(kind, part_id, entry), equipment / f'{kind}/{part_id}/model.glb')

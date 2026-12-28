@@ -50,6 +50,9 @@ func hold(key: Key, now := false) -> void:
 	await process_frame
 	await process_frame
 
+func hero_is_due(battle: Node) -> bool:
+	return absf(battle.active.ap - 100.0) < 0.01 and battle.units.all(func(u) -> bool: return u.ap <= 100.0)
+
 func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture-dir="): capture_dir = arg.get_slice("=", 1)
@@ -59,6 +62,7 @@ func run() -> void:
 	for kind in ["goblin", "goblin_axe", "goblin_longsword", "goblin_staff", "wolf", "grimm", "skeleton"]:
 		lineup.append(load("res://scenes/characters/enemies/%s.tscn" % kind))
 	world.field_enemies = lineup
+	world.field_boss = null
 	world.place_sparring_partner = true
 	world.player_model = load("res://scenes/characters/standalone/test.tscn")
 	root.add_child(world)
@@ -71,7 +75,8 @@ func run() -> void:
 	check(not world.hud.visible and not world.field_weather.controls.visible, "SRPG mode hides the explore HUD and the weather panel")
 	check(await wait_for(battle, ["menu"]), "The battle opens on the command menu")
 	check(battle.units.size() == 2 + world.enemies.size(), "Explorer, sparring partner and every field enemy take part (%d)" % battle.units.size())
-	check(battle.active.body == world.player and battle.hud.menu.visible, "The explorer acts first, with the menu beside it")
+	check(battle.active.body == world.player and battle.hud.menu.visible, "The explorer is the first ally to act, with the menu beside it")
+	check(hero_is_due(battle), "Its AP is full, nobody's is beyond that")
 	check(battle.hud.menu_rows.size() == 5 and battle.hud.menu_rows[0].text.contains("移動"), "Menu: 移動 / 攻撃 / スキル / アイテム / 待機")
 	await shot("menu")
 
@@ -110,18 +115,37 @@ func run() -> void:
 	battle._decide()
 	check(await wait_for(battle, ["menu", "enemy", "over"]), "The blow plays out")
 	check(enemy_unit.hp < hp, "The goblin loses HP (%d -> %d)" % [hp, enemy_unit.hp])
-	check(battle.state == "menu" and battle.active != hero, "Moved and acted, the explorer is done and the partner's turn begins")
+	check(battle.active != hero and hero.ap < 60.0, "Moved and acted, its turn is over and cost it its AP (%.0f left)" % hero.ap)
 
-	# The partner waits; the enemies take their turn.
-	battle.command = battle.WAIT
-	battle._decide()
-	check(battle.state == "enemy", "With every ally done, the enemy turn starts")
+	# Turns go by AP: whoever comes next is who the order along the top said, and enemies walk up in between.
 	var before: Array = battle.units.map(func(u) -> Vector2i: return u.corner)
-	check(await wait_for(battle, ["menu", "over"], 60.0), "The enemy turn plays out")
+	var turns := {}
+	var told := true
+	while battle.actions < 24 and battle.state != "over":
+		if not await wait_for(battle, ["menu", "over"], 60.0) or battle.state == "over": break
+		# Everyone but the one who waits here takes the turn the order counts on, or a lighter one.
+		var order: Array = battle.upcoming()
+		told = told and order[0].unit == battle.active and order.size() == battle.ORDER_SHOWN
+		turns[battle.active] = turns.get(battle.active, 0) + 1
+		for unit in battle.units:
+			if not unit.enemy: unit.hp = unit.max_hp
+		var waiting = battle.active
+		var ap: float = waiting.ap
+		press(KEY_T, battle)
+		check(waiting.ap >= ap - 40.0 - 0.01, "%s waits for 40 AP" % waiting.name)
+	check(told, "The order along the top begins with the acting unit")
+	check(turns.get(hero, 0) > 0 and turns.size() == 2, "Both allies come round again (%s)" % [turns.values()])
 	var after: Array = battle.units.map(func(u) -> Vector2i: return u.corner)
 	check(before != after, "Enemies walk toward the allies")
-	check(battle.turn == 2 or battle.state == "over", "Turn 2 begins (%d)" % battle.turn)
-	await shot("turn2")
+	check(await wait_for(battle, ["menu"], 60.0), "An ally's turn again")
+	# Speed alone: with full turns all round, how often each acts.
+	for unit in battle.units: unit.ap = 0.0
+	var often := {}
+	for entry: Dictionary in battle.upcoming(400): often[entry.unit] = often.get(entry.unit, 0) + 1
+	var wolf = battle.units.filter(func(u) -> bool: return u.speed == 14)[0]
+	var grimm = battle.units.filter(func(u) -> bool: return u.speed == 7)[0]
+	check(absf(float(often[wolf]) / often[grimm] - 2.0) < 0.15, "Twice the speed, twice the turns (%d to %d)" % [often[wolf], often[grimm]])
+	await shot("later")
 
 	# Camera: 1-4 look along the grid diagonals, where "up" steps to the upper right.
 	var ups := [Vector2i.UP, Vector2i.LEFT, Vector2i.DOWN, Vector2i.RIGHT]
