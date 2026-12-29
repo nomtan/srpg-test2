@@ -167,9 +167,9 @@ static func _hair_reach(item: MeshInstance3D, fit: Vector4) -> Vector2:
 	hair_reaches[key] = reach
 	return reach
 
-const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 16,
-	"eye_type": 10, "brow_type": 11, "mouth_shape": 11, "gradient_on": 2,
-	"two_tone": 2, "scar": 4, "outfit": 19, "cloak": 4, "cloak_crest": 5, "ears": 2}
+const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 24,
+	"eye_type": 12, "brow_type": 17, "mouth_shape": 11, "gradient_on": 2,
+	"two_tone": 2, "scar": 4, "closed_eye": 3, "outfit": 19, "cloak": 4, "cloak_crest": 5, "ears": 2}
 
 ## The crests on the back of the cloaks, in the order of the menu.
 const CLOAK_CRESTS: Array[Texture2D] = [null,

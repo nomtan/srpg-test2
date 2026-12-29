@@ -133,6 +133,7 @@ vec2 brow_shift() {
 uniform float eye_opening = .4;
 uniform float wrinkle = 0.;
 uniform int scar = 0; // over an eye, bits: 1 the right one, 2 the left one (of the character)
+uniform int closed_eye = 0; // kept as with eye_opening 0 whatever the expression: 1 the right one, 2 the left one (of the character)
 uniform float iris_size = 1.0;
 uniform float blink;
 uniform float blush; // standing poses: hatched cheeks
@@ -917,6 +918,16 @@ vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
 		fill = mix(eye,vec3(.97),.78)*mix(.83,1.,light);
 		rim = fill*.83;
 		shine = 0.;
+	} else if (eye_kind()==10) {
+		// A dot in the white. However small an expression makes the iris, it stays visible.
+		float dot_size = .30*max(1.,.6/max(iris_scale(),.01));
+		return mix(sclera,eye*.22,iris_mask*(1.-smoothstep(dot_size-aa,dot_size+aa,r)));
+	} else if (eye_kind()==11) {
+		// Two rings around the pupil.
+		float dark = max(1.-smoothstep(.22-aa,.22+aa,r),1.-smoothstep(.075-aa,.075+aa,abs(r-.53)));
+		fill = mix(eye*mix(.85,1.45,light),eye*.26,dark);
+		rim = eye*.26;
+		shine = 0.;
 	} else {
 		fill = mix(eye,vec3(1.),.8)*mix(.63,1.,light);
 		fill *= .49+.51*smoothstep(.30-aa,.30+aa,r);
@@ -932,13 +943,16 @@ vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
 // Shapes 8 and up are drawn: their outlines come from drawn_eyes. These curves (a+b*u+c*u*u, printed by its baker) only
 // tell expressions and lashes where the lids are.
 const int DRAWN = 8;
-const vec3 DRAWN_TOP[8] = {vec3(.24,.24,-.24),vec3(.21,.20,-.19),vec3(.54,.04,-.59),vec3(.18,.13,-.20),
-	vec3(.20,0.,-.01),vec3(.28,-.03,-.05),vec3(.12,-.10,-.11),vec3(.23,.14,-.17)};
-const vec3 DRAWN_BOTTOM[8] = {vec3(-.68,.29,.56),vec3(-.69,.32,.58),vec3(-.84,.28,.59),vec3(-.59,.28,.48),
-	vec3(-.74,.10,.51),vec3(-.65,.16,.42),vec3(-.57,.05,.36),vec3(-.55,.21,.51)};
+const vec3 DRAWN_TOP[16] = {vec3(.24,.24,-.24),vec3(.21,.20,-.19),vec3(.54,.04,-.59),vec3(.18,.13,-.20),
+	vec3(.20,0.,-.01),vec3(.28,-.03,-.05),vec3(.12,-.10,-.11),vec3(.23,.14,-.17),
+	vec3(.16,.39,-.03),vec3(.06,.10,-.12),vec3(.26,.05,-.20),vec3(.09,-.02,-.06),vec3(.17,-.23,-.45),vec3(.22,0.,-.40),vec3(.12,0.,0.),vec3(.18,.15,-.09)};
+const vec3 DRAWN_BOTTOM[16] = {vec3(-.68,.29,.56),vec3(-.69,.32,.58),vec3(-.84,.28,.59),vec3(-.59,.28,.48),
+	vec3(-.74,.10,.51),vec3(-.65,.16,.42),vec3(-.57,.05,.36),vec3(-.55,.21,.51),
+	vec3(-.72,.12,.61),vec3(-.30,.08,.18),vec3(-.15,-.04,.31),vec3(-.56,.03,.29),vec3(-.64,.04,.66),vec3(-.47,.04,.34),vec3(-.52,-.02,.41),vec3(-.35,.07,.13)};
 // Middle and radius of the iris.
-const vec3 DRAWN_IRIS[8] = {vec3(-.27,.02,.43),vec3(-.33,.02,.45),vec3(-.28,-.16,.32),vec3(-.26,-.07,.50),
-	vec3(-.22,.14,.52),vec3(-.21,.03,.54),vec3(-.18,.07,.49),vec3(-.28,.18,.47)};
+const vec3 DRAWN_IRIS[16] = {vec3(-.27,.02,.43),vec3(-.33,.02,.45),vec3(-.28,-.16,.32),vec3(-.26,-.07,.50),
+	vec3(-.22,.14,.52),vec3(-.21,.03,.54),vec3(-.18,.07,.49),vec3(-.28,.18,.47),
+	vec3(-.10,-.12,.46),vec3(-.08,-.08,.36),vec3(.10,.24,.20),vec3(-.10,-.10,.46),vec3(-.18,-.14,.42),vec3(-.06,-.06,.43),vec3(0.,-.15,.36),vec3(.05,.06,.17)};
 
 float drawn_curve(vec3 curve, float u) {
 	return curve.x+u*(curve.y+u*curve.z);
@@ -1011,6 +1025,21 @@ vec3 eerie_iris(vec2 p) {
 	return mix(fill,eye*.32,smoothstep(.86,.97,length(p)));
 }
 
+// The small iris of shape 18, half under the lid: a ring, a pupil and two glints.
+vec3 small_iris(vec2 p) {
+	float r = length(p);
+	float aa = max(.04,fwidth(r)*.6);
+	float dark = max(smoothstep(.70-aa,.70+aa,r),1.-smoothstep(.44-aa,.44+aa,r));
+	float glint = max(1.-smoothstep(.17-aa,.17+aa,length(p-vec2(-.40,-.18))),1.-smoothstep(.12-aa,.12+aa,length(p-vec2(.36,-.42))));
+	return mix(mix(eye*1.3,eye*.20,dark),vec3(1.),glint);
+}
+
+// The iris of shape 23: a dark pupil with a glint, nothing around it.
+vec3 pupil_iris(vec2 p) {
+	float aa = max(.05,fwidth(length(p))*.6);
+	return mix(eye*.16,vec3(1.),1.-smoothstep(.21-aa,.21+aa,length(p-vec2(0.,.05))));
+}
+
 vec3 drawn_eye(vec2 q, float opening, float shut, float gaze) {
 	vec2 pos = (q-vec2(.074,.766))/.038;
 	float u = pos.x;
@@ -1020,14 +1049,18 @@ vec3 drawn_eye(vec2 q, float opening, float shut, float gaze) {
 	// The cells hold u -1.35 to 1.35 and v -1 to 1.2; the channels are described in the baker.
 	int index = shape-DRAWN;
 	vec2 cell = clamp(vec2((u+1.35)/2.7,(1.2-v)/2.2),.004,.996);
-	vec4 map = texture(drawn_eyes,(vec2(float(index%4),float(index/4))+cell)/vec2(4.,2.));
+	int place = index<15 ? index : index+1; // cell 15 has the wrinkles of shape 21
+	vec4 map = texture(drawn_eyes,(vec2(float(place%4),float(place/4))+cell)/vec2(4.,5.));
 	// The channels span .16 on either side of an edge.
 	float ink = eye_fill((.5-map.r)*.32,aa);
-	float white = eye_fill((.5-map.g)*.32,aa+.07*smoothstep(-.70,-.95,u)); // fades into the skin at the nose
+	float white = eye_fill((.5-map.g)*.32,aa+(index>=14 ? 0. : .07*smoothstep(-.70,-.95,u))); // fades into the skin at the nose, but for the eyes drawn in lines
 	vec3 iris = DRAWN_IRIS[index];
 	// The iris stays round however far the lids are open.
 	vec2 p = vec2(u-gaze,pos.y-mix(-.36,0.,min(opening,1.)))-vec2(iris.x,iris.y*opening);
-	p /= iris.z*iris_scale();
+	bool small = index==10 || index==15;
+	if (index==15 && eye_kind()>=2) iris.z = .38; // the patterns need more room than its black pupil
+	if (small && eye_kind()==10) iris.z = .42; // the dot is a part of the iris: as large as in the other eyes
+	p /= iris.z*(small ? max(iris_scale(),.6) : iris_scale());
 	float r = length(p);
 	float mask = eye_fill(r-1.,aa/iris.z);
 	vec3 sclera = mix(vec3(.99),vec3(.80,.77,.80),map.b);
@@ -1035,13 +1068,22 @@ vec3 drawn_eye(vec2 q, float opening, float shut, float gaze) {
 	if (eye_kind()>=2) {
 		detail = patterned_eye(vec2(p.x,-p.y),mix(.99,.79,map.b),mask,1.-r);
 	} else {
-		detail = mix(sclera,eerie_iris(p),mask);
+		detail = mix(sclera,index==15 ? pupil_iris(p) : small ? small_iris(p) : eerie_iris(p),mask);
 	}
 	vec3 paint = mix(skin,mix(skin*vec3(.62,.42,.36),liner_color,.35),map.a);
 	paint = mix(paint,detail,white);
 	paint = mix(paint,liner_color,ink);
 	float extent = eye_fill(abs(u)-1.,aa);
 	return mix(paint,mix(skin,liner_color,extent*eye_fill(abs(pos.y-closed)-.052,aa)),shut);
+}
+
+// How strongly shape 21 is wrinkled at q. Its wrinkles have a cell of their own and stay in place when the lids move.
+float eye_wrinkles(vec2 q) {
+	vec2 pos = (q-vec2(.074,.766))/.038;
+	float aa = clamp(fwidth(pos.y)*.55,.012,.11);
+	vec2 cell = clamp(vec2((pos.x+1.35)/2.7,(1.2-pos.y/.84)/2.2),.004,.996);
+	vec4 map = texture(drawn_eyes,(vec2(3.,3.)+cell)/vec2(4.,5.));
+	return max(map.a,eye_fill((.5-map.r)*.32,aa));
 }
 
 vec3 styled_eye(vec2 q, float opening, float shut, float gaze) {
@@ -1103,6 +1145,7 @@ vec4 lowered_lid(vec2 q, float opening) {
 	float across = smoothstep(-1.16,-1.06,u)*(1.-smoothstep(1.24,1.34,u));
 	float above = eye_fill(height-pos,aa)*across;
 	float thick = (.15+.05*u)*smoothstep(-1.08,-.70,u)*(1.-smoothstep(.98,1.24,u));
+	if (shape>=22) thick *= .5; // drawn in thin lines
 	float band = eye_fill(abs(pos-height-thick*.5)-thick*.5,aa)*step(.004,thick);
 	return vec4(mix(skin,liner_color,band),max(above,band));
 }
@@ -1540,12 +1583,61 @@ float painted_brow(vec2 p) {
 	return (1.-smoothstep(-.0005,.0005,abs(p.y-h)-r))*smoothstep(0.,.0005,r);
 }
 
+// A thin line that ends in a point, bent to its left by bow.
+float whisker(vec2 p, vec2 start, vec2 d, float bow) {
+	float t = dot(p-start,d)/dot(d,d);
+	float off = dot(p-start,normalize(vec2(-d.y,d.x)))-bow*4.*t*(1.-t);
+	return (1.-smoothstep(-.0005,.0005,abs(off)-.0017*(1.-.7*t)))*smoothstep(-.05,0.,t)*(1.-smoothstep(.95,1.,t));
+}
+
+// The edges of the brow with a frown, nose to temple, in thousandths from the middle of the face and from the painted brow.
+const vec2 FROWN_TOP[12] = {vec2(26.5,-36.7),vec2(66.,-17.),vec2(73.,-12.7),vec2(77.,-8.5),vec2(80.5,-2.3),vec2(84.,2.7),
+	vec2(89.,4.6),vec2(96.,3.),vec2(103.,-1.1),vec2(109.,-8.3),vec2(116.,-16.9),vec2(125.,-31.8)};
+const vec2 FROWN_BOTTOM[12] = {vec2(26.5,-40.3),vec2(46.,-30.7),vec2(66.,-20.7),vec2(78.,-14.4),vec2(84.,-11.6),vec2(90.,-10.7),
+	vec2(98.,-12.3),vec2(103.,-14.4),vec2(108.,-17.6),vec2(112.,-20.7),vec2(116.,-24.2),vec2(125.,-33.4)};
+
+// Height of a smooth curve through the points at x, and its slope.
+vec2 curve_through(vec2 points[12], float x) {
+	int i = 0;
+	while (i<10 && x>points[i+1].x) i++;
+	vec2 a = points[i];
+	vec2 b = points[i+1];
+	float run = b.x-a.x;
+	vec2 before = points[max(i-1,0)];
+	vec2 after = points[min(i+2,11)];
+	float from = (b.y-before.y)/(b.x-before.x);
+	float to = (after.y-a.y)/(after.x-a.x);
+	float s = clamp((x-a.x)/run,0.,1.);
+	float rise = b.y-a.y;
+	float c = 3.*rise-run*(2.*from+to);
+	float d = run*(from+to)-2.*rise;
+	return vec2(a.y+s*(run*from+s*(c+s*d)),(run*from+s*(2.*c+s*3.*d))/run);
+}
+
+// A brow that climbs from the nose as a line, swells into a hump and drops to the temple. At the nose it turns back up
+// into a long crease, with a short one beside it. p.y counts from the painted brow.
+float frown_brow(vec2 p) {
+	p *= 1000.;
+	const float soft = .6;
+	vec2 top = curve_through(FROWN_TOP,p.x);
+	vec2 bottom = curve_through(FROWN_BOTTOM,p.x);
+	float inside = min((top.x-p.y)/sqrt(1.+top.y*top.y),(p.y-bottom.x)/sqrt(1.+bottom.y*bottom.y));
+	float mask = smoothstep(-soft,soft,inside)*smoothstep(26.,27.,p.x)*(1.-smoothstep(124.5,125.5,p.x));
+	float s = (p.y+38.5)/32.;
+	float off = p.x-(26.5+s*(-37.8+23.6*s));
+	float slope = (-37.8+47.2*s)/32.;
+	float crease = 1.-smoothstep(-soft,soft,abs(off)/sqrt(1.+slope*slope)-1.5-.5*s);
+	mask = max(mask,crease*smoothstep(-.05,-.01,s)*(1.-smoothstep(.98,1.02,s)));
+	return max(mask,whisker(p*.001,vec2(.018,-.0415),vec2(-.0082,.0085),.0014));
+}
+
 // Mirrored face coordinates. t runs from the inner end to the temple.
 // pose: raise, tilt, arch and pinch of an expression, in thousandths.
 float styled_brow(vec2 p, vec4 pose, out float outline) {
 	outline = 0.;
 	if (brow_type==0 && !ex_brows) return painted_brow(p);
 	pose *= .001;
+	if (brow_type>=14) pose = vec4(max(pose.x,-.003),min(pose.y,.014),pose.z,.3*pose.w); // it lies on the eye already
 	p.x += pose.w;
 	float t = (p.x-.031)/.087;
 	float arch = 4.*t*(1.-t);
@@ -1560,6 +1652,17 @@ float styled_brow(vec2 p, vec4 pose, out float outline) {
 		outline = sword.y;
 		return sword.x;
 	}
+	if (brow_type==16) {
+		// A slanted bar low over the eye. Its inner end bends down to a point, with a crease below.
+		float slant = ex_brows ? .24 : .364;
+		h = base-.035+slant*(p.x-.0745);
+		float bend = clamp((.0435-p.x)/.0145,0.,1.2);
+		float thick = .0027*smoothstep(.0285,.0400,p.x);
+		float bar = 1.-smoothstep(-.0005,.0005,abs(p.y-h+.0024*bend*bend)-thick);
+		bar *= smoothstep(.0285,.0300,p.x)*(1.-smoothstep(.1168,.1178,p.x));
+		return max(bar,whisker(p,vec2(.0360,base-.0355-slant*.0385),vec2(-.0044,-.0116),.0011));
+	}
+	if (brow_type==15) return frown_brow(vec2(p.x,p.y-base+.015*(1.-own)*(t-.5)));
 	float r = .0055;
 	if (brow_type==0) {
 		r = .0042; // as fine as the painted brow that an expression replaces
@@ -1584,6 +1687,36 @@ float styled_brow(vec2 p, vec4 pose, out float outline) {
 		r *= max(arch,0.);
 	} else if (brow_type==9) {
 		r = .008;
+	} else if (brow_type==11) {
+		// Four tongues of flame on a slanted, even lower edge. They grow and lean towards the temple.
+		h = base+.036*own*(t-.5);
+		float up = p.y-h;
+		float place = clamp((t-9.*up)/.98,0.,.999)*4.;
+		float tongue = pow(fract(place),1.6)*(1.-smoothstep(.86,1.,fract(place)));
+		float ends = smoothstep(-.02,.14,t)*(1.-smoothstep(.70,1.12,t));
+		float top = ends*.0045+tongue*(.010+.0024*floor(place))*smoothstep(-.02,.14,t);
+		return smoothstep(-.0009,.0009,top-up)*smoothstep(-.0009,.0009,up+.0055*ends)
+			*smoothstep(-.02,.02,t)*(1.-smoothstep(1.10,1.14,t));
+	} else if (brow_type==12) {
+		h = base+.003+.022*(arch-.7);
+		r = .0125*smoothstep(-.04,.16,t)*(1.-smoothstep(.35,1.05,t));
+		return (1.-smoothstep(-.0009,.0009,abs(p.y-h)-r))*smoothstep(0.,.02,t)*(1.-smoothstep(.98,1.,t));
+	} else if (brow_type==13) {
+		// A straight bar close over the eye, cut off at the nose.
+		h = base-.008+.040*own*(t-.5);
+		r = .0070*(1.-.75*max(t,0.));
+		return (1.-smoothstep(-.0009,.0009,abs(p.y-h)-r))*smoothstep(-.06,-.04,t+(p.y-h)*6.)*(1.-smoothstep(1.02,1.06,t));
+	} else if (brow_type==14) {
+		// A thin straight line low over the eye, with creases fanning out from its inner end.
+		float slant = .0185*own;
+		h = base-.033+slant*(t-.5)+.0012*(arch-.7);
+		float line = (1.-smoothstep(-.0005,.0005,abs(p.y-h)-.0017))*smoothstep(-.10,-.08,t)*(1.-smoothstep(.82,.84,t));
+		vec2 hub = vec2(.0215,base-.0385-slant*.55);
+		line = max(line,whisker(p,vec2(.0265,base-.0345-slant*.55),vec2(-.0085,-.0110),0.));
+		line = max(line,whisker(p,hub,vec2(-.0115,.0145),-.0014));
+		line = max(line,whisker(p,hub,vec2(-.0140,.0070),-.0014));
+		line = max(line,whisker(p,hub,vec2(-.0105,-.0035),0.));
+		return max(line,whisker(p,hub,vec2(-.0085,-.0090),0.));
 	}
 	float taper = min(smoothstep(0.,.10,t),1.-smoothstep(.72,1.,t));
 	if (brow_type==2 || brow_type==4) taper *= 1.-.75*clamp(t,0.,1.);
@@ -1749,6 +1882,7 @@ void fragment() {
 			float ex = .067+(x-eye_shift().x-.067)/eye_scale;
 			float ey = .766+(e.y-eye_shift().y-.766)/eye_scale;
 			float eye_paint = 0.; // where the skin is hidden by the eye
+			float eye_lines = 0.; // the wrinkles of shape 21, painted with those of the face
 			// The sculpted socket stays put even when the painted lids shrink.
 			// Blend lighting across the entire socket, independently of the blink mask.
 			if (z>.058 && x<.135 && e.y>.705 && e.y<.827) {
@@ -1772,7 +1906,8 @@ void fragment() {
 				float opening = (1.-blink)*(eye_opening<.4 ? eye_opening/.4 : 1.+.45*(eye_opening-.4));
 				opening *= (1.-.16*maturity())*ex_open;
 				float gaze = rest.x < 0. ? -ex_gaze : ex_gaze; // positive towards the temple
-				if (eye_type==1) opening = 0.;
+				bool kept_shut = closed_eye == (rest.x < 0. ? 1 : 2);
+				if (eye_type==1 || kept_shut) opening = 0.;
 				float shut = 1.-smoothstep(.02,.24,opening);
 				float closed = .752+5.*local*local;
 				float center = mix(closed,.766,min(opening,1.));
@@ -1782,8 +1917,8 @@ void fragment() {
 					*smoothstep(.722,.744,q.y)*(1.-smoothstep(.792,.808,q.y));
 				vec3 lid_skin = skin;
 				vec4 lid = vec4(0.);
-				if (ex_lid.x < 2. && shape!=6 && eye_type!=1) lid = lowered_lid(q,opening);
-				if (ex_shut>0) {
+				if (ex_lid.x < 2. && shape!=6 && eye_type!=1 && !kept_shut) lid = lowered_lid(q,opening);
+				if (ex_shut>0 && !kept_shut) {
 					c = mix(face,shut_eye(q),edge);
 				} else if (shape!=0) {
 					float strokes = styled_lashes(q,opening,shut);
@@ -1802,7 +1937,7 @@ void fragment() {
 					float coverage = visible_eye*smoothstep(0.,.08,opening);
 					vec3 detail = mix(lid_skin,vec3(paint.r),white);
 					detail = mix(detail,paint*eye/vec3(.549,.533,.580),iris);
-					if (iris_scale()!=1. || gaze!=0.) {
+					if (iris_scale()!=1. || gaze!=0. || eye_kind()==10) { // the dot leaves none of the painted iris
 						// Redraw the iris at its new size inside the painted opening.
 						vec2 px = vec2(512.-4000.*ex,4000.*(.816-sample_y));
 						vec2 scaled = vec2(235.,205.)+(px+vec2(152.*gaze,0.)-vec2(235.,205.))/iris_scale();
@@ -1850,6 +1985,7 @@ void fragment() {
 					paint = mix(paint,lash_color,strokes*smoothstep(0.,.12,lash));
 					c = mix(face,mix(paint,lid.rgb,lid.a),max(edge,strokes*(1.-lid.a)));
 				}
+				if (shape==21 && (ex_shut!=4 || kept_shut)) eye_lines = edge*eye_wrinkles(q);
 			} else {
 				c = face;
 			}
@@ -1864,7 +2000,9 @@ void fragment() {
 				const vec3 weights = vec3(.3,.55,.15);
 				float on_skin = (1.-eye_paint)*smoothstep(.04,.065,z)
 					*smoothstep(.58,.80,dot(c,weights)/max(dot(skin,weights),.02));
-				vec2 lines = wrinkle*on_skin*face_wrinkles(e);
+				vec2 lines = face_wrinkles(e);
+				lines.x = max(lines.x,eye_lines);
+				lines *= wrinkle*on_skin;
 				c *= mix(vec3(1.),vec3(.86,.72,.71),lines.x);
 				c *= mix(vec3(1.),vec3(.72,.62,.58),lines.y);
 				if ((scar&(rest.x < 0. ? 1 : 2)) != 0) {
@@ -1878,7 +2016,7 @@ void fragment() {
 				}
 			}
 			vec2 b = vec2(x,e.y)-brow_shift();
-			if (custom_brow && z>.05 && b.x<.135 && b.y>(brow_type==10 ? .765 : .790) && b.y<.890) {
+			if (custom_brow && z>.05 && b.x<.135 && b.y>(brow_type>=14 ? .750 : (brow_type>=10 ? .765 : .790)) && b.y<(brow_type==11 ? .905 : .890)) {
 				float outline;
 				float styled = styled_brow(b,rest.x < 0. ? ex_brow_r : ex_brow_l,outline);
 				c = mix(c,brow_color*(1.-.6*outline),styled*smoothstep(.05,.075,z));
