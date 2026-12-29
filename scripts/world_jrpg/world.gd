@@ -99,6 +99,9 @@ var face_panel: PanelContainer
 var expression_panel: PanelContainer
 var expression_grid: GridContainer
 var expression_buttons: Dictionary = {}
+## Ways of talking of a mini edit character (ExplorerActor.talk_list), between its expressions and sitting poses; buttons by id.
+var talk_row: HBoxContainer
+var talk_buttons: Dictionary = {}
 ## Sitting poses of a mini edit character (ExplorerActor.sit_list) under its expressions, each item's metadata its id.
 var sit_row: HBoxContainer
 var sit_menu: OptionButton
@@ -928,6 +931,12 @@ func _setup_expression_panel(beside: PanelContainer) -> void:
 	expression_grid.add_theme_constant_override("h_separation", 3)
 	expression_grid.add_theme_constant_override("v_separation", 3)
 	box.add_child(expression_grid)
+	talk_row = HBoxContainer.new()
+	box.add_child(talk_row)
+	var talk_label := Label.new()
+	talk_label.text = "話す"
+	talk_label.modulate = Color("ead4a8")
+	talk_row.add_child(talk_label)
 	sit_row = HBoxContainer.new()
 	box.add_child(sit_row)
 	var sit_label := Label.new()
@@ -955,6 +964,10 @@ func _on_expression_selected(id: String) -> void:
 	if mode == "explore" and player: player.set_expression(id)
 	_sync_expression_panel()
 
+func _on_talk_selected(id: String) -> void:
+	if mode == "explore" and player: player.set_talk(id)
+	_sync_expression_panel()
+
 func _on_sit_selected(index: int) -> void:
 	if mode == "explore" and player: player.sit_in(sit_menu.get_item_metadata(index))
 	_sync_weapon_buttons()
@@ -979,17 +992,25 @@ func _sync_expression_panel() -> void:
 	expression_panel.visible = not labels.is_empty()
 	for id: String in labels:
 		if not expression_buttons.has(id):
-			var button := Button.new()
-			button.text = labels[id]
-			button.toggle_mode = true
-			button.custom_minimum_size = Vector2(98, 30)
-			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			button.focus_mode = Control.FOCUS_NONE
-			button.add_theme_font_size_override("font_size", 13)
-			button.pressed.connect(_on_expression_selected.bind(id))
-			expression_grid.add_child(button)
-			expression_buttons[id] = button
+			expression_buttons[id] = _face_button(expression_grid, labels[id], 98, _on_expression_selected.bind(id))
 		expression_buttons[id].set_pressed_no_signal(id == player.expression)
+	var talks: Dictionary = player.talk_list()
+	for id: String in talks:
+		if not talk_buttons.has(id):
+			talk_buttons[id] = _face_button(talk_row, talks[id], 0, _on_talk_selected.bind(id))
+		talk_buttons[id].set_pressed_no_signal(id == player.talk)
+
+func _face_button(parent: Control, text: String, width: float, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.toggle_mode = true
+	button.custom_minimum_size = Vector2(width, 30)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 13)
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
 
 ## Guardian panel in a second column left of the equipment panel (the right column is full):
 ## the equipped guardian's name and its summon / dismiss buttons.

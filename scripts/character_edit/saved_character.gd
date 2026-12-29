@@ -14,6 +14,8 @@ const FIELD_SCALE := 1.5
 @export var field_look := false
 ## Mini characters only: an id of mini_expressions.gd ("smile", "anger", ...). Empty keeps the face as it was made.
 @export var expression := ""
+## Mini characters only: an id of mini_talk.gd ("normal", "shout") to keep the mouth talking over any expression.
+@export var talk := ""
 var model: Node3D
 var display_name := ""
 var character_id := ""
@@ -85,11 +87,19 @@ func _ready() -> void:
 	play_animation("idle")
 	if expression != "" and not set_expression(expression):
 		push_warning("Expression unavailable: " + expression)
+	if talk != "" and not set_talk(talk):
+		push_warning("Talk unavailable: " + talk)
 
 ## Changes the face of a mini character; "" puts its own back. False on a standard body or for an unknown id.
 func set_expression(id: String) -> bool:
 	if not model is Mini or not model.set_expression(id): return false
 	expression = id
+	return true
+
+## Starts a mini character talking, only the mouth moving; "" stops. False on a standard body or for an unknown id.
+func set_talk(id: String) -> bool:
+	if not model is Mini or not model.set_talk(id): return false
+	talk = id
 	return true
 
 func play_animation(clip: String) -> bool:
