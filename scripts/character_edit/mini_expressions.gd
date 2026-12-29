@@ -7,15 +7,13 @@ extends RefCounted
 ## brows: raise, tilt (temple up), arch and pinch (towards the nose), in thousandths of the model. brow_r and brow_l
 ##   replace it on one side. Right and left are the character's: its right is on the left of the screen.
 ## open: how wide the lids open. lid: height and tilt of a lowered upper lid, in half-widths of the eye.
-## shut: closed eyes, 1 calm, 2 smiling, 3 strained. iris: size. gaze: sideways, positive to the character's left.
+## shut: closed eyes, 1 calm, 2 smiling, 3 strained, 4 spirals instead of the eyes. iris: size. gaze: sideways, positive to the character's left.
 ## eye: replaces the kind of iris, as in the editor's 瞳の種類 (6 渦巻き, 7 星眼).
 ## blush, flush (across the nose; above 1 also the forehead), shadow (between the eyes), furrow, bags, gloom: 0 to 1.
-## tears: 1 a drop, 2 welling. sweat: bits, 1 left cheek, 2 forehead, 4 right cheek.
+## tears: 1 a drop, 2 welling in the eyes. sweat: bits, 1 left cheek, 2 forehead, 4 right cheek.
 const LIST := {
-	"smile": {"label": "微笑み", "mouth": "smile", "brows": Vector4(2, -4, 2, 0), "blush": .7},
-	"joy": {"label": "笑顔", "mouth": "open_smile", "brows": Vector4(8, -5, 5, 0), "open": 1.06, "blush": .7},
-	"laugh": {"label": "大笑い", "mouth": "guffaw", "brows": Vector4(0, 22, 3, 0), "shut": 2, "blush": .5},
-	"tongue_out": {"label": "舌出し笑い", "mouth": "tongue_out", "brows": Vector4(5, -10, 6, 0), "shut": 2, "blush": 1.},
+	"smile": {"label": "微笑み", "mouth": "smile", "brows": Vector4(2, -4, 2, 0)},
+	"joy": {"label": "笑顔", "mouth": "open_smile", "brows": Vector4(8, -5, 5, 0), "open": 1.06},
 	"wow": {"label": "感激", "mouth": "wow", "brows": Vector4(12, -7, 6, 0), "open": 1.22, "iris": 1.04, "blush": 1.},
 	"sparkle": {"label": "目を輝かせる", "mouth": "open_smile", "brows": Vector4(10, -7, 5, 0), "open": 1.18, "iris": 1.05,
 		"eye": 7, "blush": 1.},
@@ -40,14 +38,14 @@ const LIST := {
 	"shy": {"label": "照れ", "mouth": "tiny", "brows": Vector4(2, -29, -4, 1), "lid": Vector2(.42, -.06), "blush": 1.},
 	"embarrassed": {"label": "恥ずかしい", "mouth": "wavy", "brows": Vector4(3, -35, -5, 2), "flush": 1.},
 	"panic": {"label": "パニック", "mouth": "wail", "brows": Vector4(3, -38, -5, 4), "open": 1.14, "eye": 6, "flush": 2.,
-		"furrow": .6, "tears": 2, "sweat": 2},
+		"furrow": .6, "sweat": 2},
 	"sulk": {"label": "ふくれっ面", "mouth": "pout", "brows": Vector4(-8, 20, 0, 4), "shut": 1, "blush": .35, "furrow": .7},
 	"stubborn": {"label": "そっぽ", "mouth": "pout", "brows": Vector4(-9, 21, 0, 5), "lid": Vector2(.12, .02), "iris": .72,
 		"gaze": .34, "blush": .35, "furrow": .8},
 	"glance": {"label": "よそ見（左）", "mouth": "tiny", "brows": Vector4(2, -3, 1, 0), "gaze": .24},
 	"glance_right": {"label": "よそ見（右）", "mouth": "tiny", "brows": Vector4(2, -3, 1, 0), "gaze": -.24},
 	"dazed": {"label": "ぼんやり", "mouth": "dazed", "brows": Vector4(7, -18, 3, 0), "lid": Vector2(.06, -.14), "iris": .92},
-	"yawn": {"label": "あくび", "mouth": "yawn", "brows": Vector4(3, -34, -5, 2), "shut": 1, "tears": 1},
+	"dizzy": {"label": "目を回す", "mouth": "bar", "brows": Vector4(-1, -14, 2, 0), "shut": 4},
 	"surprised": {"label": "驚き", "mouth": "oh", "brows": Vector4(14, -7, 6, 0), "open": 1.28},
 	"shocked": {"label": "衝撃", "mouth": "wail", "brows": Vector4(-5, 24, 2, 5), "open": 1.24, "iris": .36, "furrow": .9,
 		"bags": .8, "gloom": 1., "sweat": 3},
@@ -57,14 +55,12 @@ const LIST := {
 	"worried": {"label": "心配", "mouth": "frown", "brows": Vector4(2, -34, -5, 5), "lid": Vector2(.42, -.08), "iris": .88,
 		"gaze": .22, "furrow": .7, "sweat": 4},
 	"crying": {"label": "泣き", "mouth": "wail", "brows": Vector4(3, -39, -6, 4), "furrow": .8, "tears": 2},
-	"bitter_tears": {"label": "悔し涙", "mouth": "clench", "brows": Vector4(-8, 21, 0, 5), "shut": 3, "flush": .55, "furrow": 1.,
-		"tears": 2, "gloom": 1.},
-	"pain": {"label": "苦痛", "mouth": "grit", "brows": Vector4(-8, 16, 0, 5), "shut": 3, "flush": .45, "furrow": 1., "sweat": 7},
 }
 
 ## Cells of mini_expression_mouths.svg, in reading order.
 const MOUTHS := ["smile", "open_smile", "frown", "grit", "roar", "smirk", "small_flat", "wobbly_smile", "manic", "evil_grin",
-	"cackle", "tiny", "wavy", "wail", "pout", "dazed", "oh", "wow", "clench", "guffaw", "sneer", "tongue_out", "yawn"]
+	"cackle", "tiny", "wavy", "wail", "pout", "dazed", "oh", "wow", "clench", "guffaw", "sneer", "tongue_out", "yawn", "bar",
+	"talk_closed", "talk_a", "talk_i", "talk_u", "talk_e", "shout_wide", "shout_tall", "shout_half"]
 
 ## The shader's defaults: a key that an expression leaves out goes back to these.
 const NEUTRAL := {"open": 1., "lid": Vector2(2, 0), "shut": 0, "eye": -1, "iris": 1., "gaze": 0., "blush": 0., "flush": 0.,

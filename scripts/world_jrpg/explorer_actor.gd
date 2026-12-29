@@ -59,6 +59,8 @@ var face := ""
 var stances := {}
 # Expression of the mini body (a MiniExpressions id), "" its own face.
 var expression := ""
+# How the mini body is talking (a MiniTalk id), "" silent.
+var talk := ""
 var _roster_layout := false
 var can_sit := false
 var posture := ""
@@ -119,7 +121,9 @@ func set_model_scene(scene: PackedScene, roster_layout := false) -> void:
 		if switching:
 			sheathed = model.get_meta("field_recipe", {}).get("recipe", {}).get("sheathed", false)
 			expression = model.expression
+			talk = model.talk
 		model.expression = expression
+		model.talk = talk
 		model.set_meta("sheathed", sheathed)
 	elif roster_layout:
 		# NPC visuals face +Z; the exploration controller expects +X.
@@ -296,6 +300,14 @@ func expression_list() -> Dictionary:
 ## Makes a face of expression_list; it stays until the character changes.
 func set_expression(id: String) -> void:
 	if mini and model.set_expression(id): expression = id
+
+## The ways of talking as id -> label, silence ("") first; empty for any but a mini edit character.
+func talk_list() -> Dictionary:
+	return {"": "なし"}.merged(SavedCharacter.Mini.Talk.labels()) if mini else {}
+
+## Talks in a way of talk_list, only the mouth moving over the expression; it goes on until "" or the character changes.
+func set_talk(id: String) -> void:
+	if mini and model.set_talk(id): talk = id
 
 ## Sheathes the weapon onto the back, or draws it back into the hands; only for loadouts that can (can_sheathe).
 func set_sheathed(enabled: bool) -> void:

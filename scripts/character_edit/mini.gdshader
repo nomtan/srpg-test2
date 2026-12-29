@@ -147,7 +147,7 @@ uniform vec4 ex_brow_r = vec4(0.); // raise, tilt (temple up), arch and pinch (t
 uniform vec4 ex_brow_l = vec4(0.);
 uniform float ex_open = 1.; // scales the opening of the lids
 uniform vec2 ex_lid = vec2(2.,0.); // height and tilt of a lowered upper lid, in half-widths of the eye
-uniform int ex_shut = 0; // closed eyes: 1 calm, 2 smiling, 3 strained
+uniform int ex_shut = 0; // closed eyes: 1 calm, 2 smiling, 3 strained; 4 a spiral instead of the eye
 uniform int ex_eye = -1; // replaces the kind of iris
 uniform float ex_iris = 1.;
 uniform float ex_gaze = 0.; // sideways, in half-widths, positive towards +X
@@ -1107,7 +1107,23 @@ vec4 lowered_lid(vec2 q, float opening) {
 	return vec4(mix(skin,liner_color,band),max(above,band));
 }
 
+// A spiral drawn on the skin, winding out from the middle. The eyes mirror each other.
+float eye_spiral(vec2 q) {
+	const float turns = 2.45;
+	const float gap = .0142; // between two windings
+	vec2 p = q-vec2(.074,.763);
+	float r = length(p);
+	float angle = atan(p.y,p.x)/6.2831853;
+	float winding = clamp(round(r/gap-angle),angle < 0. ? 1. : 0.,floor(turns-angle));
+	float dist = abs(r-gap*(winding+angle));
+	float end = 6.2831853*turns;
+	dist = min(dist,length(p-gap*turns*vec2(cos(end),sin(end)))); // round tip
+	float aa = clamp(fwidth(q.y)*.6,.0003,.003);
+	return eye_fill(dist-.0024,aa);
+}
+
 vec3 shut_eye(vec2 q) {
+	if (ex_shut==4) return mix(skin,liner_color,eye_spiral(q));
 	float u = (q.x-.074)/.040;
 	float pos = (q.y-.766)/.038;
 	float aa = clamp(fwidth(pos)*.55,.012,.11);
@@ -1175,7 +1191,7 @@ vec3 draw_expression_mouth(vec3 base, vec2 pos) {
 	vec2 cell = vec2(offset.x/.120+.5,.4-offset.y/.075);
 	if (cell.x<=0. || cell.x>=1. || cell.y<=0. || cell.y>=1.) return base;
 	vec2 tile = vec2(float((ex_mouth-1)%5),float((ex_mouth-1)/5));
-	vec4 ink = texture(ex_mouths,(tile+cell)/5.);
+	vec4 ink = texture(ex_mouths,(tile+cell)/vec2(5.,7.));
 	return mix(base,ink.rgb,ink.a);
 }
 
@@ -1246,9 +1262,6 @@ vec3 draw_expression_marks(vec3 base, vec2 pos) {
 		float inside = 1.-length(d);
 		vec3 water = mix(vec3(.50,.64,.76),vec3(.93,.98,1.),smoothstep(.06,.30,inside));
 		base = mix(base,water,(.94-.34*smoothstep(.25,.7,inside))*smoothstep(-.05,.05,inside));
-		// Kept on the cheek, which narrows downwards.
-		vec2 inward = min(eye_shift(),vec2(0.));
-		base = draw_drop(base,vec2(x-inward.x-inward.y,pos.y-.6*inward.y)-vec2(.099,.713),1.);
 	} else if (ex_tears==1) {
 		base = draw_drop(base,vec2(pos.x+.106+eye_shift().x,eye_pos.y-.742),1.);
 	}

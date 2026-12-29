@@ -129,6 +129,11 @@ var combat := preload("res://scripts/character_edit/mini_combat.gd").new()
 const Expressions := preload("res://scripts/character_edit/mini_expressions.gd")
 ## Id in mini_expressions.gd, or "" for the face as it was made. Change it with set_expression().
 var expression := ""
+const Talk := preload("res://scripts/character_edit/mini_talk.gd")
+## Id in mini_talk.gd while talking, or "". Change it with set_talk().
+var talk := ""
+var talk_time := 0.
+var talk_mouth := 0 # the cell on show, from 1
 var gesture := ""
 var gesture_time := 0.
 ## A cloak, or an outfit whose own cape needs the same room under a shield.
@@ -682,8 +687,27 @@ func set_expression(id: String) -> bool:
 	combat._uniform("brow_type", brow)
 	var look := Expressions.uniforms(id)
 	for key: String in look: combat._uniform(key, look[key])
+	if talk != "": combat._uniform("ex_mouth", talk_mouth)
 	combat.gaze = look.ex_gaze
 	return true
+
+## Moves the mouth as in talking, over the expression's or the gesture's own, until "" stops it. False for an unknown id.
+func set_talk(id: String) -> bool:
+	if id != "" and not Talk.LIST.has(id): return false
+	if id == talk: return true
+	talk = id
+	talk_time = 0.
+	talk_mouth = 0
+	if id == "": combat._uniform("ex_mouth", Expressions.uniforms(expression).ex_mouth)
+	else: _move_mouth(0.)
+	return true
+
+func _move_mouth(delta: float) -> void:
+	talk_time += delta
+	var cell := Expressions.MOUTHS.find(Talk.mouth_at(talk, talk_time)) + 1
+	if cell == talk_mouth: return
+	talk_mouth = cell
+	combat._uniform("ex_mouth", cell)
 
 func _process(delta: float) -> void:
 	# The armed rig blends its own poses. Ease the unarmed stride into the idle.
@@ -693,6 +717,7 @@ func _process(delta: float) -> void:
 	if visual_pace != next_pace:
 		visual_pace = next_pace
 		_change("pace", visual_pace)
+	if talk != "": _move_mouth(delta)
 	blink_time += delta
 	if blink_time >= 0.0:
 		_change("blink",smoothstep(0.,.075,blink_time)*(1.-smoothstep(.10,.22,blink_time)))
