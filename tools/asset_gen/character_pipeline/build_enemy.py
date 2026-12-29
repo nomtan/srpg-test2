@@ -40,6 +40,7 @@ import enemy_chimera  # noqa: E402
 import enemy_golem  # noqa: E402
 import enemy_zaifer  # noqa: E402
 import enemy_zaifer2  # noqa: E402
+import enemy_zaifer2_2  # noqa: E402
 from enemy_boar import BOAR_BONES, BOAR_CLIPS, BOAR_FAST, BOAR_PACE, BOAR_PITCH  # noqa: E402
 from enemy_goblin_attacks import FINE_CLIPS, FINE_FPS, goblin_attacks  # noqa: E402
 
@@ -251,6 +252,14 @@ ENEMIES = {
     'zaifer2': {'source': 'devil/0001_zaifer', 'model': '2nd_model.glb', 'bones': enemy_zaifer2.BONES, 'clean': enemy_zaifer2.clean, 'settle': enemy_zaifer2.settle,
                 'weights': enemy_zaifer2.weights,
                 'preview': {'scale': 1.9, 'target': (0, -.15, .32), 'direction': (-.6, -1, .35)}},
+    # The same from the finer 2nd_model_2.glb. Its weights() starts afresh, so nothing is smoothed before it.
+    'zaifer2_2': {'source': 'devil/0001_zaifer', 'model': '2nd_model_2.glb', 'bones': enemy_zaifer2_2.BONES, 'clean': lambda mesh: None, 'settle': enemy_zaifer2.settle,
+                  'skin_smooth': lambda p: 1e-6, 'weights': enemy_zaifer2_2.weights,
+                  'preview': {'scale': 1.9, 'target': (0, -.15, .32), 'direction': (-.6, -1, .35)}},
+    # The same again with an eighth of the faces.
+    'zaifer2_3': {'source': 'devil/0001_zaifer', 'model': '2nd_model_3.glb', 'bones': enemy_zaifer2_2.BONES, 'clean': enemy_zaifer2_2.clean_low, 'settle': enemy_zaifer2.settle,
+                  'skin_smooth': lambda p: 1e-6, 'weights': enemy_zaifer2_2.weights_low,
+                  'preview': {'scale': 1.9, 'target': (0, -.15, .32), 'direction': (-.6, -1, .35)}},
     'boar': {
         'bones': BOAR_BONES,
         'piece_gap': .015,
@@ -1189,6 +1198,8 @@ CLIPS = {
     'chimera': enemy_chimera.CLIPS,
     'zaifer': enemy_zaifer.CLIPS,
     'zaifer2': enemy_zaifer2.CLIPS,
+    'zaifer2_2': enemy_zaifer2_2.CLIPS,
+    'zaifer2_3': enemy_zaifer2_2.CLIPS,
     'wolf': [
         ('idle', 48, True, wolf_idle),
         ('walk', 20, True, wolf_walk),
@@ -1225,9 +1236,11 @@ CLIPS = {
 FINE = {'goblin': (FINE_CLIPS, FINE_FPS / FPS), 'boar': (BOAR_FAST, BOAR_PACE),
         'golem': (enemy_golem.FAST, enemy_golem.PACE), 'chimera': (enemy_chimera.FAST, enemy_chimera.PACE),
         'zaifer': (enemy_zaifer.FAST, enemy_zaifer.FINE_FPS / FPS),
-        'zaifer2': (enemy_zaifer2.FAST, enemy_zaifer2.FINE_FPS / FPS)}
+        'zaifer2': (enemy_zaifer2.FAST, enemy_zaifer2.FINE_FPS / FPS),
+        'zaifer2_2': (enemy_zaifer2.FAST, enemy_zaifer2.FINE_FPS / FPS),
+        'zaifer2_3': (enemy_zaifer2.FAST, enemy_zaifer2.FINE_FPS / FPS)}
 GROUNDED_FROM = {'goblin': {'death': death_frame(38)}, 'wolf': {'death': death_frame(38)}, 'grimm': {'death': death_frame(38)},
-                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}, 'chimera': {}, 'zaifer': {}, 'zaifer2': {}}
+                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}, 'chimera': {}, 'zaifer': {}, 'zaifer2': {}, 'zaifer2_2': {}, 'zaifer2_3': {}}
 
 
 def euler_quaternion(xyz):

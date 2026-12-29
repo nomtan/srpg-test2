@@ -220,6 +220,8 @@ const REGION_NAMES := {
 ## origin; a unit stands at the tactical cell's center.
 const CELL_SIZE := 1.5
 const TACTICAL_SPAN := 1
+## Most focus rings the grid view draws at once (the size of grid_focus in open_field_common.gdshaderinc).
+const GRID_FOCUS_MAX := 8
 ## SRPG mode (F4) view: the explore camera looking down SRPG_PITCH (rad, ~35 deg) from
 ## SRPG_DISTANCE m (zoomable within SRPG_ZOOM), turning freely. It stays a perspective camera
 ## this near, since grass fade, shadow reach and fog are all measured from the camera.
@@ -3316,6 +3318,7 @@ func _set_srpg_mode(on: bool) -> void:
 		distance = srpg_saved.distance
 		_set_grid_debug(srpg_saved.grid)
 		set_grid_cursor(Vector2i(-100000, -100000))
+		set_grid_focus([])
 		hud.visible = srpg_saved.hud
 		field_weather.controls.visible = srpg_saved.controls
 		srpg_saved = {}
@@ -3433,6 +3436,16 @@ func paint_grid(center: Vector2i, current: Vector2i, move: Dictionary, attack: D
 func set_grid_cursor(cell: Vector2i) -> void:
 	for material in _field_materials():
 		material.set_shader_parameter("grid_cursor", Vector2(cell))
+
+## The focus rings of the grid view round the units being aimed at: middle x and z, radius (m), and 0 for a foe's red or
+## 1 for a friend's green. None hides them.
+func set_grid_focus(rings: Array[Vector4]) -> void:
+	var count := mini(rings.size(), GRID_FOCUS_MAX)
+	var all := PackedVector4Array(rings.slice(0, count))
+	all.resize(GRID_FOCUS_MAX)
+	for material in _field_materials():
+		material.set_shader_parameter("grid_focus", all)
+		material.set_shader_parameter("grid_focus_count", count)
 
 func _setup_hud() -> void:
 	super._setup_hud()

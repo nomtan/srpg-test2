@@ -4,7 +4,8 @@ extends Node
 ## has AP_FULL first acts, the AP of all standing still meanwhile. Its turn costs AP by what it did (AP_COST), so a unit that
 ## only waited is back sooner. An ally picks commands from the menu (移動 / 攻撃 / スキル / アイテム / 待機), moving once and
 ## acting once; with a staff in hand スキル is 魔法, a list of the SpellBook's spells aimed at a cell within their range (blue)
-## and striking those in red. An enemy walks toward the nearest ally and strikes when it ends beside one; a boss with
+## and striking those in red. While a range shows, the cursor keeps to its cells, and whoever the blow or spell would reach
+## from there stands in a focus ring (red for foes, green for friends). An enemy walks toward the nearest ally and strikes when it ends beside one; a boss with
 ## AREA_ATTACKS announces one of them instead: its cells stay marked in orange, and after so many turns of anyone else's it
 ## falls on whoever stands there then. Every unit's portrait
 ## is shot from the field at the start. Stats are placeholders until units carry real data.
@@ -452,6 +453,88 @@ func _spell_start(unit: Unit, cast: Dictionary) -> Vector2i:
 			best = cell
 	return best
 
+## Whom `cast` goes for aimed at `cell`: _spell_targets, a volley taking only the nearest its arrows suffice for.
+func _spell_struck(unit: Unit, cast: Dictionary, cell: Vector2i) -> Array[Unit]:
+	var targets := _spell_targets(unit, cast, cell)
+	if SpellBook.is_arrow(cast):
+		targets.sort_custom(func(a: Unit, b: Unit) -> bool: return _gap(Rect2i(cell, Vector2i.ONE), _area(a)) < _gap(Rect2i(cell, Vector2i.ONE), _area(b)))
+		targets = targets.slice(0, cast.arrows)
+	return targets
+
+## The cells the cursor may go to while a range shows, keyed by cell.
+func _selectable() -> Dictionary:
+	match state:
+		"move":
+			var cells := {}
+			for corner: Vector2i in reach:
+				if corner == active.corner or _free_for(active, corner): cells[corner] = true
+			return cells
+		"attack": return _attack_cells(active, active.corner) if spell.is_empty() else _spell_cells(active, spell)
+	return {}
+
+## Whether the cursor may go to `cell`: anywhere while it roams, else within the range that shows.
+func _can_point(cell: Vector2i) -> bool:
+	return state == "free" or _selectable().has(cell)
+
+## The cell of the range one press of a direction key (grid step `step`) leads to: the next one that way, over any gap, or
+## the nearest within 45 degrees of it; the cursor's own when there is none.
+func _next_cell(step: Vector2i) -> Vector2i:
+	if state == "free": return cursor + step
+	var best := cursor
+	var best_score := INF
+	for cell: Vector2i in _selectable():
+		var away := cell - cursor
+		var along := away.x * step.x + away.y * step.y
+		var aside := absi(away.x * step.y) + absi(away.y * step.x)
+		if along <= 0 or aside > along: continue
+		var score := along + aside * 2.0
+		if score < best_score:
+			best_score = score
+			best = cell
+	return best
+
+## The cell of the range nearest `area`, and of those the nearest `toward` (a ground point).
+func _nearest_selectable(area: Rect2i, toward: Vector3) -> Vector2i:
+	var best := active.corner
+	var best_score := INF
+	for cell: Vector2i in _selectable():
+		var score := _gap(Rect2i(cell, Vector2i.ONE), area) * 1000.0 + _block_center(cell, 1).distance_to(toward)
+		if score < best_score:
+			best_score = score
+			best = cell
+	return best
+
+## Where the cursor starts in the range that shows, `wanted` when it may go there: else on the cell before the unit.
+func _start_cell(wanted: Vector2i) -> Vector2i:
+	if _selectable().has(wanted): return wanted
+	return _nearest_selectable(_area(active), active.body.position + _front(active) * _span())
+
+## The foe a plain blow aimed at the cursor would strike, or null.
+func _aimed() -> Unit:
+	if not _can_point(cursor): return null
+	var target := _occupant(cursor, active)
+	return target if target and target in _targets(active) else null
+
+## Whoever the blow or spell being aimed would reach from the cursor.
+func _focused() -> Array[Unit]:
+	var found: Array[Unit] = []
+	if state != "attack": return found
+	if spell.is_empty():
+		var target := _aimed()
+		if target: found.append(target)
+	elif _spell_works(active, spell, cursor):
+		found = _spell_struck(active, spell, cursor).filter(func(unit: Unit) -> bool: return unit.enemy != active.enemy or unit.hp < unit.max_hp)
+	return found
+
+## Puts a focus ring round all the cells of each unit aimed at, however many it takes up.
+func _show_focus() -> void:
+	var rings: Array[Vector4] = []
+	for unit in _focused():
+		var area := _area(unit)
+		var middle := (Vector2(area.position) + Vector2(area.size) * 0.5) * _span()
+		rings.append(Vector4(middle.x, middle.y, Vector2(area.size).length() * 0.5 * _span(), 1.0 if unit.enemy == active.enemy else 0.0))
+	world.set_grid_focus(rings)
+
 ## Foes of `unit` within its reach from where it stands.
 func _targets(unit: Unit) -> Array[Unit]:
 	var found: Array[Unit] = []
@@ -495,6 +578,7 @@ func _show_cells(center: Vector2i, current: Vector2i, move: Dictionary, attack: 
 	for unit in units:
 		if unit.alive() and not unit.charge.is_empty(): warned.merge(unit.charge.cells)
 	world.paint_grid(center, current, move, attack, warned)
+	_show_focus()
 
 ## Repaints the grid view for the current state: the move range in blue, attack ranges (and
 ## the danger view) in red, the cursor in yellow.
@@ -698,7 +782,8 @@ func _decide() -> void:
 					state = "attack"
 					skill = command == SKILL
 					var foes := _targets(active)
-					if not foes.is_empty(): _set_cursor(foes[0].corner, true)
+					# On the cell of the foe's that is in reach; without one, on the cell before the unit.
+					_set_cursor(_start_cell(NOWHERE) if foes.is_empty() else _nearest_selectable(_area(foes[0]), active.body.position), true)
 					hud.hide_menu()
 					_paint()
 					_refresh_hud()
@@ -709,7 +794,7 @@ func _decide() -> void:
 			spell = active.spells[spell_index]
 			state = "attack"
 			hud.hide_menu()
-			_set_cursor(_spell_start(active, spell), true)
+			_set_cursor(_start_cell(_spell_start(active, spell)), true)
 		"move":
 			if not reach.has(cursor) or (cursor != active.corner and not _free_for(active, cursor)): return
 			_move_active(cursor)
@@ -717,9 +802,8 @@ func _decide() -> void:
 			if not spell.is_empty():
 				if _spell_works(active, spell, cursor): _cast_active(cursor)
 				return
-			var target := _occupant(cursor, active)
-			if target == null or target.enemy == active.enemy or not (target in _targets(active)): return
-			_attack_active(target)
+			var target := _aimed()
+			if target: _attack_active(target)
 		"free":
 			var unit := _occupant(cursor)
 			if unit == active: _open_menu()
@@ -1073,10 +1157,7 @@ func _heal(unit: Unit, amount: int) -> void:
 func _cast(caster: Unit, cast: Dictionary, cell: Vector2i) -> void:
 	follow = caster.body
 	var at := _block_center(cell, 1)
-	var targets := _spell_targets(caster, cast, cell)
-	if SpellBook.is_arrow(cast):
-		targets.sort_custom(func(a: Unit, b: Unit) -> bool: return _gap(Rect2i(cell, Vector2i.ONE), _area(a)) < _gap(Rect2i(cell, Vector2i.ONE), _area(b)))
-		targets = targets.slice(0, cast.arrows)
+	var targets := _spell_struck(caster, cast, cell)
 	# A single spell goes for the middle of whoever stands there, however big.
 	if cast.radius == 0: at = targets[0].body.position
 	if cell != caster.corner: _face(caster, at)
@@ -1211,7 +1292,7 @@ func handle_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				if state in ["move", "attack", "free"]:
 					var cell := _pick(event.position)
-					if cell == NOWHERE: return
+					if cell == NOWHERE or not _can_point(cell): return
 					_set_cursor(cell, false)
 					_decide()
 
@@ -1243,7 +1324,7 @@ func _process(delta: float) -> void:
 	if mouse_moved and state in ["move", "attack", "free"]:
 		mouse_moved = false
 		var cell := _pick(mouse_at)
-		if cell != NOWHERE and cell != cursor: _set_cursor(cell, false)
+		if cell != NOWHERE and cell != cursor and _can_point(cell): _set_cursor(cell, false)
 	if state in ["menu", "spells"]: _place_menu()
 
 ## Turns go round the acting unit, or round the cursor while it picks a destination or roams the field.
@@ -1280,7 +1361,7 @@ func _direction(step: Vector2i) -> void:
 			hud.highlight_command(spell_index)
 			_paint()
 		"move", "attack", "free":
-			_set_cursor(cursor + world.srpg_grid_step(step), true)
+			_set_cursor(_next_cell(world.srpg_grid_step(step)), true)
 
 func _set_cursor(cell: Vector2i, steer_camera: bool) -> void:
 	cursor = cell
@@ -1288,6 +1369,7 @@ func _set_cursor(cell: Vector2i, steer_camera: bool) -> void:
 	if steer_camera: focus_target = _block_center(cell, 1) + Vector3.UP
 	world.set_grid_cursor(cursor)
 	if state == "free" or not spell.is_empty(): _paint()
+	else: _show_focus()
 	_refresh_hud()
 
 ## The tactical cell under screen point `at`, marching the view ray down to the ground.

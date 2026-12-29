@@ -142,10 +142,6 @@ def weights(mesh, co, names, w):
 
 # --- Poses ------------------------------------------------------------------------------------
 
-# The limbs are solved to the points of the claw and the scythe.
-_SOLVED = {**BONES, **{side + 'Tip': (TIPS[side], TIPS[side], side + 'ForeArm', 0) for side, _ in SIDES}}
-
-
 def pose(right, left, lean=0., twist=0., tilt=0., nod=0., look=0., jaw=0., up=0., ahead=0., right_pole=(-1, .3, .9), left_pole=(1, .3, .9), curl=0., tail=(0., 0.)):
     """right, left: where the points of the claw and the scythe are (x, y, height over the ground). pole: where the elbow points.
     lean, twist, tilt: degrees the body bends forward, turns to its left, leans to its left; nod, look: the head, down and to its
@@ -158,27 +154,29 @@ def pose(right, left, lean=0., twist=0., tilt=0., nod=0., look=0., jaw=0., up=0.
             'tail': tuple(math.radians(v) for v in tail)}
 
 
-def resolve(pose_):
-    """The turns of all bones of one of pose()."""
+def resolve(pose_, bones=BONES, tips=TIPS):
+    """The turns of all bones of one of pose(), for a skeleton with these bones and points of the claw and the scythe."""
+    # The limbs are solved to the points.
+    solved = {**bones, **{side + 'Tip': (tips[side], tips[side], side + 'ForeArm', 0) for side, _ in SIDES}}
     out = {k: v for k, v in pose_.items() if '.' not in k and k not in ('curl', 'tail')}
     raised, swung = pose_['tail']
     for k, name in enumerate(('Tail', 'Tail1', 'Tail2', 'Tail3')):
         out[name] = (raised * (.45, .25, .15, .15)[k], 0, swung * (.2, .3, .3, .2)[k])
-    turn, place = Quaternion(), Vector(out['loc']) + Vector(BONES['Hips'][0])
+    turn, place = Quaternion(), Vector(out['loc']) + Vector(bones['Hips'][0])
     for name, parent in (('Hips', None), ('Spine', 'Hips'), ('Chest', 'Spine')):
         if parent:
-            place = place + turn @ (Vector(BONES[name][0]) - Vector(BONES[parent][0]))
+            place = place + turn @ (Vector(bones[name][0]) - Vector(bones[parent][0]))
         turn = turn @ euler(out[name])
     for side, _ in SIDES:
-        root, joint = Vector(BONES[side + 'Shoulder'][0]), Vector(BONES[side + 'Arm'][0])
+        root, joint = Vector(bones[side + 'Shoulder'][0]), Vector(bones[side + 'Arm'][0])
         goal = Vector(pose_['tip.' + side]) + Vector((0, 0, GROUND))
         # The plate over the shoulder follows the arm some of the way.
-        want = turn.inverted() @ (goal - place) + Vector(BONES['Chest'][0]) - joint
-        swing = (Vector(TIPS[side]) - joint).rotation_difference(want)
+        want = turn.inverted() @ (goal - place) + Vector(bones['Chest'][0]) - joint
+        swing = (Vector(tips[side]) - joint).rotation_difference(want)
         out[side + 'Shoulder'] = Quaternion().slerp(swing, min(.28, .45 / max(swing.angle, .01)))
-        out[f'foot.{side}Tip'] = (*(goal - Vector(TIPS[side])), 0)
+        out[f'foot.{side}Tip'] = (*(goal - Vector(tips[side])), 0)
         out[f'pole.{side}Tip'] = pose_['pole.' + side]
-    out = {k: v for k, v in solve(_SOLVED, out).items() if '.' not in k and not k.endswith('Tip')}
+    out = {k: v for k, v in solve(solved, out).items() if '.' not in k and not k.endswith('Tip')}
     out['RightHand'] = (0, -pose_['curl'][0], 0)
     return out
 
@@ -196,11 +194,11 @@ def moved(base, **more):
 REST = pose((-.44, -.47, -.005), (.46, -.53, -.005), lean=4, jaw=20, tail=(34, 0))
 
 
-def idle(frame, frames):
+def idle(frame, frames, *rig):
     p = 2 * math.pi * frame / frames
     breath, late = math.sin(p), math.sin(p - .8)
     return resolve(moved(REST, loc=(0, 0, .006 * breath), Spine=(-.025 * breath, 0, 0), Chest=(-.03 * breath, .012 * math.sin(p + 1), .02 * math.sin(p + .4)),
-                         Head=(.05 * late, 0, .05 * math.sin(p + 2)), Jaw=(.09 * late, 0, 0), tail=(.10 * late, .30 * math.sin(p + .6))))
+                         Head=(.05 * late, 0, .05 * math.sin(p + 2)), Jaw=(.09 * late, 0, 0), tail=(.10 * late, .30 * math.sin(p + .6))), *rig)
 
 
 # --- Attacks: (seconds, pose[, ease into it]) -------------------------------------------------
@@ -270,19 +268,24 @@ DEATH = [(.45, HOWL, 'out'), *quiver(HOWL, HOWL, .45, 1.25, .02), (1.75, BREAK, 
 FINE_FPS = 60
 
 
-def played(keys):
+def played(keys, *rig):
     """Keys in seconds, from REST; a pose left out is REST."""
     ready = [(0, REST)] + [(round(k[0] * FINE_FPS), REST if k[1] is None else k[1], *k[2:]) for k in keys]
-    return ready[-1][0], False, lambda frame, frames: resolve(track(ready, frame))
+    return ready[-1][0], False, lambda frame, frames: resolve(track(ready, frame), *rig)
 
 
-CLIPS = [
-    ('idle', 4 * FINE_FPS, True, idle),
-    ('attack', *played(sweep('Right'))),
-    ('attack_left', *played(sweep('Left'))),
-    ('attack_beam', *played(BEAM)),
-    ('guard', *played([(.28, GUARD, 'out'), (1., moved(GUARD, loc=(0, 0, -.004), Chest=(.012, 0, 0)))])),
-    ('hit', *played([(.12, HIT, 'out'), (.62, None)])),
-    ('death', *played(DEATH)),
-]
+def clips(*rig):
+    """All clips, for the skeleton rig (bones and tips of resolve())."""
+    return [
+        ('idle', 4 * FINE_FPS, True, lambda frame, frames: idle(frame, frames, *rig)),
+        ('attack', *played(sweep('Right'), *rig)),
+        ('attack_left', *played(sweep('Left'), *rig)),
+        ('attack_beam', *played(BEAM, *rig)),
+        ('guard', *played([(.28, GUARD, 'out'), (1., moved(GUARD, loc=(0, 0, -.004), Chest=(.012, 0, 0)))], *rig)),
+        ('hit', *played([(.12, HIT, 'out'), (.62, None)], *rig)),
+        ('death', *played(DEATH, *rig)),
+    ]
+
+
+CLIPS = clips()
 FAST = [clip[0] for clip in CLIPS]

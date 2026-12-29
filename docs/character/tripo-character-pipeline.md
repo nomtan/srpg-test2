@@ -194,6 +194,10 @@ Godotテストは4 Body×4 Face、単一Skeleton、4クリップ中のhead追従
 
 `--id zaifer2` で作る。原本は `tripo/enemy/devil/0001_zaifer/2nd_model.glb`（Tripoのスマートメッシュ、約1.1万面。上書きしない）、骨格とクリップは `enemy_zaifer2.py`。ボス戦専用で、脚が無く、腰から上だけを地面から出して戦う。移動しない。
 
+- モデルは3つあり、`scenes/characters/enemies/zaifer2.tscn` の `model.glb` のパスで選ぶ（どれも同じ骨の名前・クリップなので、ほかは変えなくてよい）。今は `zaifer2_3`。
+  - `enemy/zaifer2_3/model.glb`: `--id zaifer2_3`、原本は `2nd_model_3.glb`（`2nd_model_2.glb` のリトポ、約2.6万面）。骨とスキンは `zaifer2_2` と同じ。`clean_low()` が背中の後ろに浮いた小片と、ゲームで使わない法線マップを外す。
+  - `enemy/zaifer2_2/model.glb`: `--id zaifer2_2`、原本は `2nd_model_2.glb`（約20万面、1つの塊）。骨の位置とスキンだけ `enemy_zaifer2_2.py`、クリップは `enemy_zaifer2.py` と共通。
+  - `enemy/zaifer2/model.glb`: 最初のモデル。`--id zaifer2`、原本は `2nd_model.glb`。以下の地面の高さ以降はこれを基に書いている。
 - 地面の高さは `GROUND`（原本の高さ0.20）。腰と尾の付け根はその下に埋まる。原本の宙に浮いた小片3つは `clean()` が外す。
 - 骨格: `Hips → Spine → Chest → Head / Jaw`、尾4節、腕は `Shoulder → Arm → ForeArm → Hand`。右は爪、左は前腕ごと1枚の大鎌（曲がらない）。口は原本では開ききっているので、`jaw` は閉じる角度。
 - ポーズは `pose()`（爪と鎌の先端の位置 x, y, 地面からの高さ、体の傾きとひねり、頭、顎、尾）で書き、`resolve()` が腕を解く。右が -X、正面が -Y。

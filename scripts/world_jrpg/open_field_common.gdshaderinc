@@ -112,6 +112,10 @@ uniform vec2 grid_range_origin = vec2(-100000.0);
 uniform vec2 grid_cursor = vec2(-100000.0);
 // The explorer's cell: a slightly more opaque fill with a wider inner glow.
 uniform vec2 grid_current = vec2(-100000.0);
+// Focus rings round the units being aimed at (GRID_FOCUS_MAX in open_field_world.gd):
+// xy = middle, z = radius (m), w = 0 for a foe (red) or 1 for a friend (green).
+uniform vec4 grid_focus[8];
+uniform int grid_focus_count = 0;
 
 vec4 of_grid_cell(vec2 cell) {
     vec2 uv = (cell - grid_range_origin + 0.5) / vec2(textureSize(grid_range_map, 0));
@@ -132,10 +136,41 @@ float of_grid_mow(vec2 p) {
     return of_grid_in_range(floor(p / grid_span)) > 0.5 ? grid_mow : 1.0;
 }
 
+// Blends the focus rings over `color` (sRGB) at ground point p and adds their glow (sRGB): a bold
+// ring with a thin one inside it, a faint fill, and four arrowheads turning slowly outside,
+// pointing in. px as in of_grid_overlay, so that lines stay visible from afar.
+void of_grid_focus(vec2 p, vec2 px, inout vec3 color, inout vec3 glow) {
+    for (int i = 0; i < grid_focus_count; i++) {
+        vec4 ring = grid_focus[i];
+        vec2 d = p - ring.xy;
+        float r = length(d);
+        if (r > ring.z + 1.2) continue;
+        vec3 tint = mix(vec3(1.0, 0.2, 0.12), vec3(0.2, 0.95, 0.45), ring.w);
+        vec3 hot = mix(vec3(1.0, 0.3, 0.2), vec3(0.35, 1.0, 0.5), ring.w);
+        float soft = max(max(px.x, px.y), 0.01);
+        float bold = max(0.09, soft * 1.6);
+        float thin = max(0.03, soft * 0.7);
+        float line = 1.0 - smoothstep(bold, bold + soft, abs(r - ring.z));
+        line = max(line, 0.75 * (1.0 - smoothstep(thin, thin + soft, abs(r - ring.z + 0.32))));
+        // Quarter turns fold onto one arrowhead, `out_by` m beyond the ring at its tip.
+        float angle = mod(atan(d.y, d.x) + TIME * 0.6, PI * 0.5) - PI * 0.25;
+        float out_by = r * cos(angle) - ring.z - 0.2;
+        float aside = abs(r * sin(angle));
+        float head = smoothstep(0.0, soft, out_by * 0.6 - aside) * (1.0 - smoothstep(0.6, 0.6 + soft, out_by));
+        float mark = max(line, head);
+        float halo = exp(-abs(r - ring.z) / 0.28);
+        float fill = r < ring.z ? 0.16 + 0.16 * smoothstep(0.4, 1.0, r / ring.z) : 0.0;
+        float pulse = 0.85 + 0.15 * sin(TIME * 4.0);
+        color = mix(color, tint, max(fill, halo * 0.5));
+        color = mix(color, hot, mark);
+        glow = mix(glow, tint * 0.75 * pulse, mark) + tint * (fill * 0.5 + halo * 0.3) * (1.0 - mark) * pulse;
+    }
+}
+
 // Blends the grid over `color` (sRGB) at ground point p and adds its glow (sRGB) to `glow`.
 // px: meters per screen pixel along x / z, so lines keep about the same width on screen
 // and fade where cells shrink to a few pixels.
-void of_grid_overlay(vec2 p, vec2 px, inout vec3 color, inout vec3 glow) {
+void of_grid_cells(vec2 p, vec2 px, inout vec3 color, inout vec3 glow) {
     if (grid_debug < 0.5 || p.x < 0.0 || p.y < 0.0 || p.x > grid_extent || p.y > grid_extent) return;
     const vec3 LINE = vec3(0.45, 0.88, 1.0);
     const vec3 FILL = vec3(0.25, 0.66, 0.96);
@@ -205,6 +240,12 @@ void of_grid_overlay(vec2 p, vec2 px, inout vec3 color, inout vec3 glow) {
         color = mix(color, vec3(1.0, 0.92, 0.5), max(bracket, outline * 0.7));
         glow += CURSOR * (0.3 + outline * 0.6 + bracket * 2.2);
     }
+}
+
+// The whole battle-grid view at ground point p: the cells, and the focus rings over them.
+void of_grid_overlay(vec2 p, vec2 px, inout vec3 color, inout vec3 glow) {
+    of_grid_cells(p, px, color, glow);
+    if (grid_debug > 0.5) of_grid_focus(p, px, color, glow);
 }
 
 // Meters per pixel at a point `dist` m from the camera, for of_grid_overlay off the

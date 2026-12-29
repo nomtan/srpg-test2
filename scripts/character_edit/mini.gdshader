@@ -1143,10 +1143,19 @@ float styled_lashes(vec2 q, float opening, float shut) {
 	return strokes*smoothstep(0.,.12,size);
 }
 
+// The painted face in the chosen colour. Its plain skin varies from yellow to pink in the atlas: it becomes exactly
+// "skin", as painted around the eyes. Only the darker paint (nose, mouth, ears, brows) keeps its own tones.
+vec3 face_skin(vec3 paint) {
+	const vec3 base = vec3(1.,.79,.66);
+	const vec3 weights = vec3(.3,.55,.15);
+	float plain = smoothstep(.86,.94,dot(paint,weights)/dot(base,weights));
+	return mix(paint*skin/base,skin,plain);
+}
+
 // Feather a skin patch around the baked line, below the nose. offset is from the middle of the mouth.
 vec3 clean_mouth(vec3 base, vec2 offset) {
 	float mask = 1.-smoothstep(.76,1.,length(offset/vec2(.023,.007)));
-	return mix(base,skin*(female ? vec3(.99,1.04,1.08) : vec3(.99,.98,.96)),mask);
+	return mix(base,skin,mask);
 }
 
 // The original mouth is painted on each base. Keep it untouched for index 0.
@@ -1709,7 +1718,7 @@ void fragment() {
 		if (y>.672) {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
-			vec3 face = c*skin/vec3(1.,.79,.66);
+			vec3 face = face_skin(c);
 			float painted = c.g;
 			// The brow of the atlas cannot move: once shifted, it is drawn like the other styles.
 			bool custom_brow = brow_type>0 || ex_brows || brow_gap!=1. || brow_height!=1.;
@@ -1718,7 +1727,7 @@ void fragment() {
 				float ridge = .823+.155*(x-.04)+(female ? .005 : 0.);
 				float patch = (1.-smoothstep(.007,.023,abs(e.y-ridge)))
 					*smoothstep(.018,.039,x)*(1.-smoothstep(.114,.135,x))*smoothstep(.05,.075,z);
-				face = mix(face,skin*(1.-.10*smoothstep(.058,.15,x)),patch);
+				face = mix(face,skin,patch);
 				// Soften the raised ridge left by the original brow geometry.
 				vec3 forehead = normalize(mat3(VIEW_MATRIX*MODEL_MATRIX)*vec3(rest.x,e.y-.789,z));
 				NORMAL = normalize(mix(NORMAL,forehead,patch));
@@ -1889,7 +1898,7 @@ void fragment() {
 			// These mouths open too wide to stay inside a painted beard.
 			if (ex_mouth>0 && z>.061) c = draw_expression_mouth(c,rest.xy);
 		} else if (outfit >= 3) {
-			vec3 neck_skin = mix(skin*.88,c*skin/vec3(1.,.79,.66),smoothstep(.646,.672,y));
+			vec3 neck_skin = mix(skin*.88,face_skin(c),smoothstep(.646,.672,y));
 			c = mix(inner,neck_skin,smoothstep(.60,.632,y));
 		} else if (x>.235 && y>.30 && y<.53) {
 			// Keep the fingertips out of the clothing masks and soften baked palm shadows.
@@ -1905,7 +1914,7 @@ void fragment() {
 		} else if (y>.257 && (x<.17 || y<.36) && shade<.53) {
 			c = inner*(.65+shade*1.3);
 		} else {
-			c = mix(body_skin(c),c*skin/vec3(1.,.79,.66),smoothstep(.646,.672,y));
+			c = mix(body_skin(c),face_skin(c),smoothstep(.646,.672,y));
 		}
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? c : pow(max(c,vec3(0.)),vec3(2.2));
