@@ -238,7 +238,7 @@ func _setup_rules() -> void:
 	skills.setup(combat_grid, manager, attacks, elements, los)
 	skill_db = SkillDatabase.new()
 	add_child(skill_db)
-	skill_db.configure_phase_11_5_scaling()
+	attacks.setup_reactions(skill_db, manager)
 	_sync_units()
 
 func _data_unit(id: String, title: String, team: String, cell: Vector2i, health: int, power: int, defense: int, speed: int) -> BattleUnit:
@@ -288,6 +288,12 @@ func _setup_hud() -> void:
 	for spec in [["move", "移動"], ["attack", "攻撃"], ["skill", "スキル"], ["wait", "待機 / 行動終了"], ["confirm", "実行する"], ["cancel", "キャンセル [Esc]"], ["north", "北を向く"], ["east", "東を向く"], ["south", "南を向く"], ["west", "西を向く"], ["power_slash", "強斬り  AP 5"], ["guard_stance", "ガードスタンス  AP 6"], ["retreat", "退却"]]:
 		var button := Button.new()
 		button.text = spec[1]
+		var skill := skill_db.get_skill(spec[0])
+		if skill:
+			button.text = "%s  AP %d" % [skill.skill_name, skill.ap_cost]
+			button.icon = skill.get_icon()
+			button.expand_icon = true
+			button.add_theme_constant_override("icon_max_width", 24)
 		button.focus_mode = Control.FOCUS_ALL
 		button.custom_minimum_size.y = 30
 		button.pressed.connect(_command.bind(spec[0]))
@@ -323,6 +329,9 @@ func _refresh(message: String) -> void:
 	status.text += "左スティック：カメラ移動　右：視点回転\n十字キー：行動・マス選択\nA：決定　B：戻る　Y：待機\nLB/RB：回転　LT/RT：距離\n右押込：旅人へ\n"
 	for key: String in buttons:
 		var show_button := (stage == "menu" and key in ["move", "attack", "skill", "wait", "cancel", "retreat"]) or (stage == "confirm" and key in ["confirm", "cancel"]) or (stage in ["move", "attack", "skill_target"] and key == "cancel") or (stage == "skills" and key in ["power_slash", "guard_stance", "cancel"]) or (stage == "facing" and key in ["north", "east", "south", "west"])
+		if key in ["power_slash", "guard_stance"]:
+			var skill := skill_db.get_skill(key)
+			show_button = show_button and skill != null and skill.skill_type != SkillData.SkillType.PASSIVE
 		buttons[key].visible = show_button and not busy
 		buttons[key].disabled = busy or resolved
 	buttons.move.disabled = moved and attacked
@@ -446,13 +455,18 @@ func _execute_pending() -> void:
 			stage = "menu"
 			_refresh("スキルを使用できません。")
 			return
-		message = selected_skill.skill_name + " を使用した。"
+		message = result.message
 	else:
 		var result := await attacks.execute_attack(hero_data, _target_at(pending_target))
 		message = "%d ダメージ" % int(result.damage) if result.hit else "Miss"
+		for reaction: String in result.get("reaction_messages", []):
+			message += "\n" + reaction
 	attacked = true
 	hero_data.has_used_action = true
 	_sync_units()
+	if not hero_data.is_alive():
+		_complete(false)
+		return
 	if manager.are_all_enemies_defeated():
 		_complete(true)
 		return
@@ -495,11 +509,15 @@ func _act_enemy(actor: BattleUnit) -> void:
 	await _walk(enemy.actor, route)
 	if not route.is_empty(): enemy.cell = route.back()
 	_sync_units()
-	if _can_attack(enemy.cell, hero_cell): await attacks.execute_attack(actor, hero_data)
+	var message := "敵の行動終了"
+	if _can_attack(enemy.cell, hero_cell):
+		var result := await attacks.execute_attack(actor, hero_data)
+		for reaction: String in result.get("reaction_messages", []):
+			message += "\n" + reaction
 	if not hero_data.is_alive():
 		_complete(false)
 		return
-	_refresh("敵の行動終了")
+	_refresh(message)
 	turn_manager.finish_actor_turn(actor, false)
 
 func _complete(won: bool) -> void:
