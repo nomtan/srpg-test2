@@ -70,19 +70,20 @@ var battle_result := ""
 
 
 func _ready() -> void:
+	GameDataLoader.load_jobs(job_database.jobs, skill_database.skills)
 	grid.generate_grid()
 	world_map.apply_to_grid(grid)
 	unit_manager.setup(grid)
-	unit_progress.setup(job_database)
+	skill_unlock_system.setup(job_database, skill_database)
+	unit_progress.setup(job_database, skill_unlock_system)
 	save_manager.setup(player_profile, unit_progress, stage_progress)
 	save_manager.status_message.connect(_on_save_status)
 	save_manager.load_or_create(unit_manager.get_player_units())
 	unit_progress.apply_progress_to_units(unit_manager.get_player_units())
-	status_calculator.setup(job_database, equipment_database)
+	status_calculator.setup(job_database, equipment_database, skill_database)
 	equipment_system.setup(equipment_database, job_database, status_calculator)
 	weapon_power_calculator.setup(status_calculator)
 	job_unlock_system.setup(job_database)
-	skill_database.configure_phase_11_5_scaling()
 	skill_database.equipment_database = equipment_database
 	for unit: BattleUnit in unit_manager.units:
 		if unit.team == "player": job_unlock_system.unlock_available_jobs(unit)
@@ -90,10 +91,10 @@ func _ready() -> void:
 		unit.refresh_build_stats(status_calculator)
 	line_of_sight.setup(grid)
 	attack_system.setup(grid, line_of_sight, equipment_database, weapon_power_calculator)
+	attack_system.setup_reactions(skill_database, unit_manager)
 	skill_system.setup(grid, unit_manager, attack_system, element_system, line_of_sight, status_calculator, equipment_database, weapon_power_calculator)
 	job_system.setup(job_database)
 	experience_system.setup(job_database)
-	skill_unlock_system.setup(job_database)
 	threat_system.setup(unit_manager, attack_system, pathfinding, grid, skill_database, skill_system)
 	unit_mover.setup(grid)
 	enemy_ai.setup(grid, unit_manager, pathfinding, attack_system, unit_mover, skill_database, skill_system)
@@ -270,6 +271,11 @@ func _on_skill_confirmed() -> void:
 	await _play_spell(unit_manager.selected_unit, selected_skill, selected_skill_target)
 	var result := skill_system.execute_skill(unit_manager.selected_unit, selected_skill, selected_skill_target)
 	var acting_unit := unit_manager.selected_unit
+	if not result.success:
+		selected_skill = null
+		_return_to_action_menu()
+		_update_status(result.message)
+		return
 	var total_exp := 0
 	var defeat_count := 0
 	for target_result: Dictionary in result.results:
@@ -333,20 +339,28 @@ func _on_combat_confirmed() -> void:
 	await _play_pending_movement()
 	camera_controller.pulse_focus()
 	var result: Dictionary = await attack_system.execute_attack(attacker, target)
+	selected_attack_target = null
+	if not result.success:
+		_after_primary_action(result.message)
+		return
 	var gained_exp := experience_system.calculate_action_exp(attacker, target, bool(result.hit) and int(result.damage) > 0)
 	if bool(result.defeated): gained_exp += 30
 	_grant_growth(attacker, gained_exp, 5 + (5 if result.defeated else 0))
 	_show_floating_result(target, "critical" if bool(result.get("critical", false)) else ("damage" if result.hit else "miss"), int(result.damage))
 	battle_log.show_attack_result(attacker, target, result)
+	for message: String in result.reaction_messages:
+		battle_log.add_message(message)
 	_update_status(result.message)
 	if not target.is_alive(): unit_manager.remove_unit(target)
-	selected_attack_target = null
 	attacker.has_used_action = true
 	_after_primary_action("攻撃しました")
 
 
 func _after_primary_action(message: String) -> void:
 	var unit := unit_manager.selected_unit
+	if not unit.is_alive():
+		_finish_action()
+		return
 	if unit.has_moved:
 		_request_final_facing("%s。向きを選択してください" % message)
 	else:
@@ -619,10 +633,13 @@ func _on_battle_ended(result: String) -> void:
 	_update_status(result)
 	battle_message.show_message("Mission Complete" if result == "Victory" else "Defeat", 4.0)
 	if result == "Victory":
-		unit_progress.update_progress_from_units(unit_manager.get_player_units())
+		var survivors := unit_manager.get_player_units()
+		for unit: BattleUnit in survivors:
+			unit.refresh_build_stats(status_calculator)
+		unit_progress.update_progress_from_units(survivors)
 		stage_progress.mark_stage_cleared(player_profile.current_stage_id, turn_manager.turn_count)
 		var saved := save_manager.save_game()
-		growth_panel.show_results(unit_manager.get_player_units(), saved)
+		growth_panel.show_results(survivors, saved)
 	else:
 		_update_status("Defeat - Enter / Space / Click to retry")
 
