@@ -1,4 +1,5 @@
-"""Bakes scripts/character_edit/mini_drawn_eyes.png: the outlines of the drawn eye shapes (目の形 8 to 23).
+"""Bakes scripts/character_edit/mini_drawn_eyes.png, the outlines of the drawn eye shapes (目の形 8 to 30), and
+mini_drawn_brows.png, those of the brows drawn along with some of them (眉毛の種類 17 to 23).
 
 Every eye is traced as contours in the eye's own coordinates, as in mini.gdshader: x from the nose (-1) to the temple
 (+1), y up, both in half-widths. The shader squeezes y to open and shut the lids, and paints the iris itself.
@@ -15,7 +16,8 @@ import cv2
 import numpy as np
 
 OUT = Path(__file__).resolve().parent.parent / "scripts/character_edit/mini_drawn_eyes.png"
-CELL = (384, 312)            # one eye; the atlas is 4 x 5, filled in reading order
+BROWS_OUT = OUT.with_name("mini_drawn_brows.png")
+CELL = (384, 312)            # one eye; the atlas is 4 x 6, filled in reading order
 LEFT, RIGHT = -1.35, 1.35    # what a cell shows. Keep in step with DRAWN_* in mini.gdshader
 LOW, HIGH = -1.0, 1.2
 FINE = 1600                  # width the contours are filled at
@@ -199,6 +201,105 @@ WRINKLES = {
     "folds": [([(.9, -.38), (.4, -.66), (-.1, -.72), (-.7, -.50)], .22, .35), ([(-.8, .32), (0, .58), (.9, .34)], .16, .25)],
 }
 
+# Eyes (目の形 24 to 30) and brows (眉毛の種類 17 to 23) drawn in lines, traced in the pixels of a sketch with the nose
+# on its right. frame: the middle of the eye and its half-width. Both are placed by it, so that a pair fits together.
+# lines: curve, width in pixels and, unless rounded, the share of it left at either end. fills: curves around solid ink.
+SKETCHES = [
+    {   # 切れ長目, 先細つり眉
+        "frame": (81, 108, 61),
+        "under": [(131, 101.5), (120, 100), (100, 97.5), (75, 95), (45, 94), (24, 94.5), (20, 97)],
+        "white": [(20, 97), (35, 107), (50, 117), (58, 121), (70, 124), (85, 124.5), (105, 122.5), (130, 119), (141, 116), (135, 107), (131, 101.5)],
+        "lines": [([(15, 97), (24, 94.5), (45, 94), (75, 95), (100, 97.5), (120, 100), (131, 101.5), (141, 104.5)], 4.6, .3, .3),
+            ([(20, 97), (35, 107), (50, 117), (58, 121), (70, 124), (85, 124.5), (105, 122.5), (130, 119), (148, 115.5)], 4, .8, .4),
+            ([(131, 101), (135, 107), (141, 115)], 4, 1, .2),
+            ([(24, 82), (30, 79), (45, 76), (65, 75), (90, 76.5), (115, 80), (135, 84), (150, 88)], 3.6, .4, .6)],
+        "brow_fills": [[[(22, 33), (60, 48), (100, 64), (140, 81), (156, 87.5), (163, 88)], [(163, 88), (155, 91.5), (145, 89.5), (120, 80), (100, 70), (60, 51.5), (22, 33)]]],
+        "brow_lines": [([(157, 121), (167, 110), (173, 99), (177, 88)], 4.4, .4, .6), ([(163, 118), (171, 114), (177, 106)], 4, .7, .4)],
+    },
+    {   # 伏せ目, 折れ線眉
+        "frame": (90, 85, 64),
+        "under": [(149.5, 91), (140, 83.5), (131, 76.5), (115, 74), (95, 71), (70, 68.5), (48, 65), (30, 72)],
+        "white": [(30, 72), (34, 82), (50, 91), (70, 100), (88, 105.5), (100, 107), (112, 104.5), (125, 100), (141, 94), (149.5, 91)],
+        "lines": [([(30, 72), (40, 68.5), (48, 65)], 4, .8, 1), ([(48, 65), (70, 68.5), (95, 71), (115, 74), (131, 76.5)], 4, 1, 1),
+            ([(131, 76.5), (140, 83.5), (149.5, 91)], 4, 1, .8),
+            ([(34, 62), (42, 58.5), (50, 57.5), (70, 60), (95, 64), (110, 66), (125, 66.5)], 4),
+            ([(34, 82), (50, 91), (70, 100), (88, 105.5), (100, 107), (112, 104.5), (125, 100), (141, 94)], 4)],
+        "brow_lines": [([(14, 49), (30, 43), (48, 36), (54, 35), (62, 37.5), (90, 50), (120, 63), (150, 76), (160, 80), (166, 82), (178, 82), (187, 82), (193, 78), (197, 70), (199.5, 58), (198, 48)], 4.4)],
+    },
+    {   # 半月目, 波形眉
+        "frame": (90, 118, 72),
+        "under": [(160, 132), (135, 122), (110, 113), (78, 101), (50, 91), (22, 83)],
+        "white": [(22, 83), (24.5, 103), (32, 118), (43, 132), (57, 141.5), (72, 146), (90, 147), (112, 144.5), (135, 139), (160, 132)],
+        "lines": [([(22, 83), (50, 91), (78, 101), (110, 113), (135, 122), (162, 133)], 4.4, 1, 1),
+            ([(38, 137), (36.5, 141), (35, 146)], 4, 1, .8), ([(73.5, 149), (72.5, 155), (72, 162)], 4, 1, .8), ([(114, 148), (114.5, 153), (115.5, 158)], 4, 1, .8),
+            ([(124, 155.5), (145, 150), (167, 141.5)], 4), ([(151, 154), (163, 150.5), (173, 144)], 4)],
+        "fills": [[[(21, 82), (17.5, 92), (16.5, 101), (20, 114), (28, 126), (40, 137), (55, 145), (72, 150), (90, 151), (112, 149), (135, 144), (164, 134.5)],
+            [(160, 131.5), (135, 139), (112, 144.5), (90, 147), (72, 146), (57, 141.5), (43, 132), (32, 118), (25.5, 103), (24, 85)]]],
+        "brow_lines": [([(39, 38.5), (46, 30), (55, 23.5), (64, 21.5), (73, 25), (81, 32.5), (83.5, 38), (86, 54), (91, 72), (99, 88), (110, 102), (123, 114), (138, 123), (160, 132.5), (170, 135), (177, 136)], 4.8, .6, 1),
+            ([(177, 136), (182, 128), (185, 112), (186.5, 95), (186, 79)], 4.6, 1, .8), ([(172, 135), (180, 136), (186, 130), (189, 120)], 4)],
+    },
+    {   # ぱっちり目, 細線眉
+        "frame": (89, 98, 59),
+        "under": [(148.5, 94), (142, 87), (133, 76), (120, 65), (105, 58), (88, 56), (68, 61), (52, 72), (40, 84), (29, 97)],
+        "white": [(29, 97), (36, 107), (31, 117), (45, 130), (60, 139), (75, 143.5), (88, 144.5), (102, 142), (120, 134), (135, 124), (148.5, 116.5), (142, 105), (148.5, 94)],
+        "lines": [([(29, 97), (40, 84), (52, 72), (68, 61), (88, 56), (105, 58), (120, 65), (133, 76), (142, 87), (148.5, 94)], 5, .3, .3),
+            ([(39, 73), (52, 61), (68, 53), (88, 49.5), (105, 52), (120, 59), (131, 66), (141, 75)], 3.8),
+            ([(31, 117), (45, 130), (60, 139), (75, 143.5), (88, 144.5), (102, 142), (120, 134), (135, 124), (148.5, 116.5)], 4, .5, .5),
+            ([(48, 73), (40, 72), (31, 70)], 3.4, 1, 0), ([(61, 64), (56, 58.5), (52, 54)], 3.4, 1, 0), ([(81, 56), (79.5, 50), (78.5, 43)], 3.4, 1, 0)],
+        "brow_lines": [([(43, 26), (50, 24.5), (70, 26), (90, 27.5), (108, 30), (120, 32.5), (126, 35)], 4.4, .4, .4)],
+    },
+    {   # 老け目, かすれ眉
+        "frame": (100, 97, 62),
+        "under": [(138, 87.5), (128, 86), (110, 84.5), (92, 85), (75, 88), (61, 93)],
+        "white": [(61, 93), (75, 97.5), (90, 100), (103, 99.5), (120, 96), (138, 87.5)],
+        "lines": [([(48, 100), (60, 93), (75, 88), (92, 85), (110, 84.5), (128, 86), (150, 89)], 4, .5, .5),
+            ([(61, 93), (75, 97.5), (90, 100), (103, 99.5), (120, 96), (138, 88)], 4, 1, 1),
+            ([(61, 76), (66, 75.5), (85, 62), (98, 51.5), (105, 47.5), (113, 51), (124, 61), (138, 76)], 4), ([(96, 42), (103, 38.5), (112, 38.5)], 3.6),
+            ([(35, 106), (45, 105), (56, 108), (66, 114.5)], 3.6),
+            ([(57, 115.5), (70, 127), (85, 138), (97, 143.5), (106, 145), (117, 141), (130, 128), (140, 113), (148, 103)], 4),
+            ([(31, 116.5), (35, 115), (39, 113)], 3.8), ([(23, 80), (32, 84), (41, 88)], 3.8), ([(22, 91), (29, 93.5), (36, 95.5)], 3.8)],
+        "brow_fills": [[[(71, 34), (80, 23)], [(80, 23), (90, 22), (100, 20), (115, 12), (130, 2)], [(130, 2), (118, 14), (105, 22.5), (88, 30), (71, 34)]]],
+        "brow_lines": [([(24, 56), (24.5, 59), (25, 63)], 4), ([(30, 49), (30, 55), (29, 61)], 4), ([(36, 41.5), (36, 48), (35.5, 55)], 4), ([(43, 36.5), (42, 43), (40.5, 49.5)], 4),
+            ([(50, 31), (48.5, 38), (47, 44.5)], 4), ([(56, 26), (54.5, 33), (53, 41)], 4), ([(65, 24), (62.5, 30), (60, 36)], 4), ([(73, 23), (69.5, 29), (66, 35)], 4),
+            ([(140, 33), (150, 50), (160, 66)], 4, .8, .5), ([(146, 28), (155, 44), (160, 58), (160.5, 66)], 4, .8, .5)],
+    },
+    {   # 角目, 稲妻じわ: creases on the forehead without a brow
+        "frame": (88, 45, 68),
+        "under": [(148.5, 57), (115, 44), (85, 33), (42, 17)],
+        "white": [(42, 17), (44, 28), (50, 45), (60, 61), (72, 72), (100, 72.5), (125, 72.5), (141, 72), (148.5, 57)],
+        "lines": [([(15, 7), (85, 33), (155, 59)], 4.4), ([(58, 72.5), (100, 73), (141, 72)], 4.4, 1, 1), ([(141, 72), (145, 64), (148.5, 57)], 4.4, 1, 1),
+            ([(154, 40), (155.5, 50), (155, 59)], 4), ([(103, 92), (120, 91), (135, 87.5), (148, 80)], 4)],
+        "fills": [[[(20, 9), (27, 30), (36, 49), (47, 64), (58, 74)], [(58, 74), (72, 74)], [(72, 74), (60, 61), (50, 45), (44, 28), (42, 17)]]],
+        "brow_lines": [([(134, -9), (133, 0)], 4.4, .8, 1), ([(133, 0), (136, 3), (151, 9)], 4.4, 1, 1), ([(151, 9), (153, 16), (155, 25)], 4.4, 1, .8),
+            ([(141, -7), (158, 4)], 4.4, .8, 1), ([(158, 4), (160, 12), (162, 21)], 4.4, 1, .8)],
+    },
+    {   # 大目, つながり眉: the brow runs along the upper lid
+        "frame": (108, 62, 72),
+        "under": [(166, 60), (140, 50), (110, 38), (80, 26)],
+        "white": [(80, 26), (68, 31), (58, 44), (53, 60), (52.5, 75), (55, 91), (70, 94), (85, 95.5), (105, 95.5), (130, 92), (155, 86.5), (168, 84), (168, 70), (166, 60)],
+        "lines": [([(78, 25.5), (110, 38), (140, 50), (166, 60)], 4.4, 1, 1), ([(80, 25.5), (68, 31), (58, 44), (53, 60), (52.5, 75), (55, 91)], 4.4, 1, 1),
+            ([(28, 83), (40, 87.5), (60, 92.5), (85, 95.5), (105, 95.5), (130, 92), (155, 86.5), (175, 81)], 4.4, .7, .4),
+            ([(104, 101.5), (125, 96), (150, 90), (168, 85)], 4.2), ([(166, 59), (168, 70), (168, 84)], 4.4, 1, 1),
+            ([(80, 111), (95, 113.5), (115, 113.5), (140, 110), (158, 104.5), (169, 100)], 4.2)],
+        "brow_lines": [([(12, 25), (18, 17), (26, 12.5), (36, 11), (48, 13.5), (62, 19), (80, 26), (110, 38), (140, 50), (165, 60), (177, 64), (188, 60), (194, 52), (195, 45), (189, 31), (180, 15)], 4.8),
+            ([(190, 68), (194.5, 62.5), (199.5, 56)], 4.4)],
+    },
+]
+
+
+def sketched_eye(sketch):
+    """The entry of EYES that a sketch stands for."""
+    x, y, half = sketch["frame"]
+    place = lambda points: [((x - px) / half, (y - py) / half) for px, py in points]
+    return {
+        "under": place(sketch["under"]), "white": place(sketch["white"]), "shade": 0, "faint": [],
+        "lines": [(place(points), width / half, *ends) for points, width, *ends in sketch["lines"]],
+        "fills": [[place(curve) for curve in curves] for curves in sketch.get("fills", [])],
+    }
+
+
+EYES += [sketched_eye(sketch) for sketch in SKETCHES]
+
 
 def smooth(points, per=14):
     """A centripetal Catmull-Rom curve through the points."""
@@ -269,8 +370,10 @@ def bake(eye):
     if "stroke" in eye:
         away = cv2.distanceTransform(255 - sclera, cv2.DIST_L2, 5) / SCALE
         ink[away < eye["stroke"]] = 255
-    for points, width in eye.get("lines", []):
-        fill(ink, band(points, width, .6, .6))
+    for points, width, *ends in eye.get("lines", []):
+        fill(ink, band(points, width, *(ends or (.6, .6))))
+    for curves in eye.get("fills", []):
+        fill(ink, np.vstack([smooth(curve) for curve in curves]))
     if "outline" in eye or "stroke" in eye:
         ink[sclera > 0] = 0
     shade = blank()
@@ -299,12 +402,40 @@ def bake_wrinkles():
     return np.dstack([cv2.resize(layer, CELL, interpolation=cv2.INTER_AREA) for layer in (distance(ink), empty, empty, folds)])
 
 
+# A brow's cell in thousandths of the model: from the middle of the face outwards, and up from the painted brow. The
+# channel spans BROW_REACH on either side of an edge. Keep in step with drawn_brow() in mini.gdshader.
+BROW_WIDTH, BROW_LOW, BROW_HIGH, BROW_REACH = 135, -80, 20, 4
+BROW_FINE, BROW_SCALE = 12, 3   # pixels per thousandth, while filling and in the atlas
+
+
+def bake_brow(sketch):
+    x, y, half = sketch["frame"]
+    # As the shader places the eyes, at the default opening of the lids.
+    place = lambda points: np.array([(74 + (x - px) / half * 38, 766 - 828.5 + (y - py) / half * 36.9) for px, py in points])
+    ink = np.zeros(((BROW_HIGH - BROW_LOW) * BROW_FINE, BROW_WIDTH * BROW_FINE), np.uint8)
+
+    def ink_in(points):
+        p = (points * (1, -1) + (0, BROW_HIGH)) * BROW_FINE
+        cv2.fillPoly(ink, [np.round(p * 16).astype(np.int32)], 255, cv2.LINE_8, 4)
+
+    for points, width, *ends in sketch["brow_lines"]:
+        ink_in(band(place(points), width / half * 38, *(ends or (.6, .6))))
+    for curves in sketch.get("brow_fills", []):
+        ink_in(np.vstack([smooth(place(curve)) for curve in curves]))
+    inside = cv2.distanceTransform(ink, cv2.DIST_L2, 5) - cv2.distanceTransform(255 - ink, cv2.DIST_L2, 5)
+    cell = np.clip(.5 + inside / BROW_FINE / BROW_REACH * .5, 0, 1).astype(np.float32)
+    return cv2.resize(cell, (BROW_WIDTH * BROW_SCALE, (BROW_HIGH - BROW_LOW) * BROW_SCALE), interpolation=cv2.INTER_AREA)
+
+
 def main():
+    brows = [bake_brow(sketch) for sketch in SKETCHES]
+    brows += [np.zeros_like(brows[0])] * (8 - len(brows))
+    cv2.imwrite(str(BROWS_OUT), np.round(np.vstack([np.hstack(brows[:4]), np.hstack(brows[4:])]) * 255).astype(np.uint8))
     cells = [bake(eye) for eye in EYES]
     # Far from every edge, so that the empty cells stay blank.
     cells.insert(WRINKLE_CELL, bake_wrinkles())
-    cells += [np.zeros_like(cells[0])] * (20 - len(cells))
-    atlas = np.vstack([np.hstack(cells[i:i + 4]) for i in range(0, 20, 4)])
+    cells += [np.zeros_like(cells[0])] * (24 - len(cells))
+    atlas = np.vstack([np.hstack(cells[i:i + 4]) for i in range(0, 24, 4)])
     rgba = np.round(atlas * 255).astype(np.uint8)
     cv2.imwrite(str(OUT), cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
     # The curves that expressions and lashes measure the lids by: height = a + b*x + c*x*x.

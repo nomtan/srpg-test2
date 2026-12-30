@@ -18,7 +18,7 @@ const POSES := {
 			"R": [Vector3(-1.02, .74, .14), Vector3(-1, -1, 0), -75.],
 			"L": [Vector3(.56, -.70, .16), Vector3(1, .1, -.35), 0.],
 		},
-		"face": {"mouth_shape": 12, "brow_type": 0},
+		"face": {"mouth_shape": 17, "brow_type": 0},
 	},
 	"confident": {
 		"label": "ポーズ：自信",
@@ -28,7 +28,7 @@ const POSES := {
 			"R": [Vector3(.16, -.44, .47), Vector3(-1, -.7, .1), 0., Vector3(1, .2, -.35)],
 			"L": [Vector3(-.16, -.26, .53), Vector3(1, -.7, .1), 0., Vector3(-1, .1, -.45)],
 		},
-		"face": {"mouth_shape": 13, "brow_type": 3},
+		"face": {"mouth_shape": 18, "brow_type": 3},
 	},
 	"shy": {
 		"label": "ポーズ：照れ",
@@ -39,7 +39,7 @@ const POSES := {
 			"L": [Vector3(.10, -.84, .46), Vector3(1, -.3, -.2), 60.],
 		},
 		"fists": ["L"],
-		"face": {"mouth_shape": 13, "brow_type": 4, "blush": 1., "sweat": 1.},
+		"face": {"mouth_shape": 18, "brow_type": 4, "blush": 1., "sweat": 1.},
 	},
 	"proud": {
 		"label": "ポーズ：得意げ",
@@ -50,7 +50,7 @@ const POSES := {
 			"L": [Vector3(.56, -.70, .10), Vector3(1, .1, -.2), 0.],
 		},
 		"fists": ["R", "L"],
-		"face": {"mouth_shape": 11, "brow_type": 3},
+		"face": {"mouth_shape": 16, "brow_type": 3},
 	},
 	"ready": {
 		"label": "ポーズ：構え",

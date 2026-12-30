@@ -6,6 +6,7 @@ global uniform vec3 night_tint;
 uniform sampler2D atlas : filter_linear_mipmap;
 uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
 uniform sampler2D drawn_eyes : filter_linear_mipmap, repeat_disable; // outlines of shapes 8 and up, from tools/bake_mini_drawn_eyes.py
+uniform sampler2D drawn_brows : filter_linear_mipmap, repeat_disable; // brow types 17 and up, from the same tool
 uniform int part; // body, hair, scarf, torso, arms, boots, skirt, cloak, one-piece suit, gauntlets
 uniform bool gauntlets = false; // they are worn: the hands, and the ends of the sleeves, are inside
 uniform vec3 cloak_color;
@@ -943,16 +944,22 @@ vec3 patterned_eye(vec2 p, float white, float iris_mask, float paint_red) {
 // Shapes 8 and up are drawn: their outlines come from drawn_eyes. These curves (a+b*u+c*u*u, printed by its baker) only
 // tell expressions and lashes where the lids are.
 const int DRAWN = 8;
-const vec3 DRAWN_TOP[16] = {vec3(.24,.24,-.24),vec3(.21,.20,-.19),vec3(.54,.04,-.59),vec3(.18,.13,-.20),
+const vec3 DRAWN_TOP[23] = {vec3(.24,.24,-.24),vec3(.21,.20,-.19),vec3(.54,.04,-.59),vec3(.18,.13,-.20),
 	vec3(.20,0.,-.01),vec3(.28,-.03,-.05),vec3(.12,-.10,-.11),vec3(.23,.14,-.17),
-	vec3(.16,.39,-.03),vec3(.06,.10,-.12),vec3(.26,.05,-.20),vec3(.09,-.02,-.06),vec3(.17,-.23,-.45),vec3(.22,0.,-.40),vec3(.12,0.,0.),vec3(.18,.15,-.09)};
-const vec3 DRAWN_BOTTOM[16] = {vec3(-.68,.29,.56),vec3(-.69,.32,.58),vec3(-.84,.28,.59),vec3(-.59,.28,.48),
+	vec3(.16,.39,-.03),vec3(.06,.10,-.12),vec3(.26,.05,-.20),vec3(.09,-.02,-.06),vec3(.17,-.23,-.45),vec3(.22,0.,-.40),vec3(.12,0.,0.),vec3(.18,.15,-.09),
+	vec3(.23,.09,-.06),vec3(.29,.18,-.18),vec3(.20,.42,-.02),vec3(.83,-.03,-.78),
+	vec3(.23,-.07,-.28),vec3(.19,.43,-.01),vec3(.40,.46,.01)};
+const vec3 DRAWN_BOTTOM[23] = {vec3(-.68,.29,.56),vec3(-.69,.32,.58),vec3(-.84,.28,.59),vec3(-.59,.28,.48),
 	vec3(-.74,.10,.51),vec3(-.65,.16,.42),vec3(-.57,.05,.36),vec3(-.55,.21,.51),
-	vec3(-.72,.12,.61),vec3(-.30,.08,.18),vec3(-.15,-.04,.31),vec3(-.56,.03,.29),vec3(-.64,.04,.66),vec3(-.47,.04,.34),vec3(-.52,-.02,.41),vec3(-.35,.07,.13)};
+	vec3(-.72,.12,.61),vec3(-.30,.08,.18),vec3(-.15,-.04,.31),vec3(-.56,.03,.29),vec3(-.64,.04,.66),vec3(-.47,.04,.34),vec3(-.52,-.02,.41),vec3(-.35,.07,.13),
+	vec3(-.31,.09,.33),vec3(-.37,.13,.53),vec3(-.46,.03,.38),vec3(-.90,-.07,.57),
+	vec3(-.05,-.08,.48),vec3(-.48,.32,.52),vec3(-.52,-.08,.17)};
 // Middle and radius of the iris.
-const vec3 DRAWN_IRIS[16] = {vec3(-.27,.02,.43),vec3(-.33,.02,.45),vec3(-.28,-.16,.32),vec3(-.26,-.07,.50),
+const vec3 DRAWN_IRIS[23] = {vec3(-.27,.02,.43),vec3(-.33,.02,.45),vec3(-.28,-.16,.32),vec3(-.26,-.07,.50),
 	vec3(-.22,.14,.52),vec3(-.21,.03,.54),vec3(-.18,.07,.49),vec3(-.28,.18,.47),
-	vec3(-.10,-.12,.46),vec3(-.08,-.08,.36),vec3(.10,.24,.20),vec3(-.10,-.10,.46),vec3(-.18,-.14,.42),vec3(-.06,-.06,.43),vec3(0.,-.15,.36),vec3(.05,.06,.17)};
+	vec3(-.10,-.12,.46),vec3(-.08,-.08,.36),vec3(.10,.24,.20),vec3(-.10,-.10,.46),vec3(-.18,-.14,.42),vec3(-.06,-.06,.43),vec3(0.,-.15,.36),vec3(.05,.06,.17),
+	vec3(-.17,.16,.160),vec3(.03,.22,.200),vec3(.06,.18,.135),vec3(.01,.12,.660),
+	vec3(-.04,.16,.100),vec3(-.03,.12,.125),vec3(-.01,.02,.065)};
 
 float drawn_curve(vec3 curve, float u) {
 	return curve.x+u*(curve.y+u*curve.z);
@@ -1034,10 +1041,30 @@ vec3 small_iris(vec2 p) {
 	return mix(mix(eye*1.3,eye*.20,dark),vec3(1.),glint);
 }
 
-// The iris of shape 23: a dark pupil with a glint, nothing around it.
-vec3 pupil_iris(vec2 p) {
-	float aa = max(.05,fwidth(length(p))*.6);
-	return mix(eye*.16,vec3(1.),1.-smoothstep(.21-aa,.21+aa,length(p-vec2(0.,.05))));
+// What the standard iris of a drawn eye looks like: 0 plain, 1 small with a pupil and two glints, 2 a dark pupil with a
+// glint, 3 a pupil in a ring, 4 a dark pupil, 5 large and sparkling.
+const int DRAWN_LOOK[23] = {0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,2,3,4,4,5,2,3,4};
+
+float iris_spot(vec2 p, vec2 middle, vec2 radius, float aa) {
+	return 1.-smoothstep(1.-aa/radius.x,1.+aa/radius.x,length((p-middle)/radius));
+}
+
+// Looks 2 to 5, in iris radii, y up.
+vec3 lined_iris(vec2 p, int look) {
+	float r = length(p);
+	float aa = max(.05,fwidth(r)*.6);
+	vec3 dark = eye*.16;
+	if (look==2) return mix(dark,vec3(1.),iris_spot(p,vec2(0.,.05),vec2(.21),aa));
+	if (look==3) return mix(vec3(.99),dark,max(smoothstep(.62-aa,.62+aa,r),1.-smoothstep(.28-aa,.28+aa,r)));
+	if (look==4) return dark;
+	aa = max(.015,fwidth(r)*.6);
+	float crescent = (1.-smoothstep(.86-aa,.86+aa,r))*smoothstep(.70-aa,.70+aa,length(p-vec2(0.,.12)))*(1.-smoothstep(-.24,-.12,p.y));
+	float glints = iris_spot(p,vec2(.545,.22),vec2(.39),aa);
+	glints = max(glints,iris_spot(p,vec2(.30,-.54),vec2(.065,.12),aa));
+	glints = max(glints,iris_spot(p,vec2(.45,-.49),vec2(.05),aa));
+	glints = max(glints,iris_spot(p,vec2(-.20,-.54),vec2(.10,.15),aa));
+	glints = max(glints,iris_spot(p,vec2(-.45,-.52),vec2(.06,.09),aa));
+	return mix(mix(dark,eye*.95,crescent),vec3(1.),glints);
 }
 
 vec3 drawn_eye(vec2 q, float opening, float shut, float gaze) {
@@ -1050,16 +1077,18 @@ vec3 drawn_eye(vec2 q, float opening, float shut, float gaze) {
 	int index = shape-DRAWN;
 	vec2 cell = clamp(vec2((u+1.35)/2.7,(1.2-v)/2.2),.004,.996);
 	int place = index<15 ? index : index+1; // cell 15 has the wrinkles of shape 21
-	vec4 map = texture(drawn_eyes,(vec2(float(place%4),float(place/4))+cell)/vec2(4.,5.));
+	vec4 map = texture(drawn_eyes,(vec2(float(place%4),float(place/4))+cell)/vec2(4.,6.));
 	// The channels span .16 on either side of an edge.
 	float ink = eye_fill((.5-map.r)*.32,aa);
 	float white = eye_fill((.5-map.g)*.32,aa+(index>=14 ? 0. : .07*smoothstep(-.70,-.95,u))); // fades into the skin at the nose, but for the eyes drawn in lines
 	vec3 iris = DRAWN_IRIS[index];
 	// The iris stays round however far the lids are open.
 	vec2 p = vec2(u-gaze,pos.y-mix(-.36,0.,min(opening,1.)))-vec2(iris.x,iris.y*opening);
-	bool small = index==10 || index==15;
-	if (index==15 && eye_kind()>=2) iris.z = .38; // the patterns need more room than its black pupil
-	if (small && eye_kind()==10) iris.z = .42; // the dot is a part of the iris: as large as in the other eyes
+	int look = DRAWN_LOOK[index];
+	bool small = look>0 && look<5;
+	if (small && look>1 && eye_kind()>=2) iris.z = .38; // the patterns need more room than a black pupil
+	if (look==1 && eye_kind()==10) iris.z = .42; // the dot is a part of the iris: as large as in the other eyes
+	if (index==21 && eye_kind()<2) p.y *= .6; // an upright iris
 	p /= iris.z*(small ? max(iris_scale(),.6) : iris_scale());
 	float r = length(p);
 	float mask = eye_fill(r-1.,aa/iris.z);
@@ -1068,7 +1097,7 @@ vec3 drawn_eye(vec2 q, float opening, float shut, float gaze) {
 	if (eye_kind()>=2) {
 		detail = patterned_eye(vec2(p.x,-p.y),mix(.99,.79,map.b),mask,1.-r);
 	} else {
-		detail = mix(sclera,index==15 ? pupil_iris(p) : small ? small_iris(p) : eerie_iris(p),mask);
+		detail = mix(sclera,look>1 ? lined_iris(p,look) : look==1 ? small_iris(p) : eerie_iris(p),mask);
 	}
 	vec3 paint = mix(skin,mix(skin*vec3(.62,.42,.36),liner_color,.35),map.a);
 	paint = mix(paint,detail,white);
@@ -1082,7 +1111,7 @@ float eye_wrinkles(vec2 q) {
 	vec2 pos = (q-vec2(.074,.766))/.038;
 	float aa = clamp(fwidth(pos.y)*.55,.012,.11);
 	vec2 cell = clamp(vec2((pos.x+1.35)/2.7,(1.2-pos.y/.84)/2.2),.004,.996);
-	vec4 map = texture(drawn_eyes,(vec2(3.,3.)+cell)/vec2(4.,5.));
+	vec4 map = texture(drawn_eyes,(vec2(3.,3.)+cell)/vec2(4.,6.));
 	return max(map.a,eye_fill((.5-map.r)*.32,aa));
 }
 
@@ -1224,7 +1253,7 @@ vec3 draw_mouth(vec3 base, vec2 pos) {
 	vec2 cell = vec2(offset.x,-offset.y)/vec2(.080,.040)+.5;
 	if (cell.x<=0. || cell.x>=1. || cell.y<=0. || cell.y>=1.) return base;
 	vec2 tile = vec2(float((mouth_shape-1)%5),float((mouth_shape-1)/5));
-	vec4 ink = texture(mouths,(tile+cell)/vec2(5.,3.));
+	vec4 ink = texture(mouths,(tile+cell)/vec2(5.,4.));
 	return mix(clean_mouth(base,offset),ink.rgb,ink.a);
 }
 
@@ -1631,6 +1660,16 @@ float frown_brow(vec2 p) {
 	return max(mask,whisker(p*.001,vec2(.018,-.0415),vec2(-.0082,.0085),.0014));
 }
 
+// Brow types 17 and up. p.y counts from the painted brow. The cells are described in tools/bake_mini_drawn_eyes.py.
+float drawn_brow(vec2 p) {
+	p *= 1000.;
+	int index = brow_type-17;
+	vec2 cell = clamp(vec2(p.x/135.,(20.-p.y)/100.),.004,.996);
+	float edge = texture(drawn_brows,(vec2(float(index%4),float(index/4))+cell)/vec2(4.,2.)).r;
+	float aa = clamp(fwidth(p.y)*.55,.3,1.5);
+	return smoothstep(-aa,aa,(edge-.5)*8.);
+}
+
 // Mirrored face coordinates. t runs from the inner end to the temple.
 // pose: raise, tilt, arch and pinch of an expression, in thousandths.
 float styled_brow(vec2 p, vec4 pose, out float outline) {
@@ -1662,6 +1701,7 @@ float styled_brow(vec2 p, vec4 pose, out float outline) {
 		bar *= smoothstep(.0285,.0300,p.x)*(1.-smoothstep(.1168,.1178,p.x));
 		return max(bar,whisker(p,vec2(.0360,base-.0355-slant*.0385),vec2(-.0044,-.0116),.0011));
 	}
+	if (brow_type>=17) return drawn_brow(vec2(p.x,p.y-base+.015*(1.-own)*(t-.5)));
 	if (brow_type==15) return frown_brow(vec2(p.x,p.y-base+.015*(1.-own)*(t-.5)));
 	float r = .0055;
 	if (brow_type==0) {
@@ -1898,8 +1938,9 @@ void fragment() {
 				}
 			}
 			// Further out, the face curves away.
-			if (z>.058-2.*max(eye_shift().x,0.) && ex<.128 && ey>.709 && ey<.816) {
-				float edge = smoothstep(.0,.016,min(.128-ex,min(ey-.709,.816-ey)))
+			float reach = shape>=24 ? .136 : .128; // some eyes drawn in lines have creases far out
+			if (z>.058-2.*max(eye_shift().x,0.) && ex<reach && ey>.709 && ey<.816) {
+				float edge = smoothstep(.0,.016,min(reach-ex,min(ey-.709,.816-ey)))
 					*smoothstep(.006,.038,ex);
 				float local = ex-.067;
 				// Mirror one contour and keep lashes in the same coordinates as the lids.

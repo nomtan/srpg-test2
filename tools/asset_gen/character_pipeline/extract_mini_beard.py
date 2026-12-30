@@ -22,6 +22,7 @@ FITS = {
     "0003": (1.04, (0., -.028, -.009)),  # full beard
     "0004": (1., (0., 0., 0.)),  # long hermit's beard
 }
+SIDEBURNS = .014  # how far those of 0001 move forward, to where 0003 has them
 DARK = 135  # the brightest channel of the painted hair stays below this, that of the shaded skin above
 SPECK = 1e-3  # area of the pale patches closed inside a beard
 
@@ -55,7 +56,7 @@ def seat_chin(points, faces, base):
     """Sink the cut edge under the mouth just below the skin of both base heads.
 
     Only this edge is fitted, and the rings next to it follow with a fading share.
-    The moustache, the sideburns, the cheek line and the hanging strands stay as Tripo made them.
+    The moustache, the cheek line and the hanging strands stay as Tripo made them.
     """
     p, index = np.unique(points[faces].reshape(-1, 3).round(6), axis=0, return_inverse=True)
     tri = index.reshape(-1, 3)
@@ -88,6 +89,20 @@ def seat_chin(points, faces, base):
     delta[rim] = target
     points[faces] = (p + delta)[tri]
     return points
+
+
+def seat_sideburns(points):
+    """Bring the sideburns in front of the ears, below those of the hair: the source wears them further back.
+
+    They move as they are. The shift fades out down the jaw, and before the cheek line reaches the moustache.
+    """
+    def fade(value, low, high):
+        t = np.clip((value - low) / (high - low), 0., 1.)
+        return t * t * (3. - 2. * t)
+
+    _, y, z = points.T
+    share = fade(y, .672, .742) * (1. - fade(z, .045, .095))
+    return points + np.outer(share, [0., 0., SIDEBURNS])
 
 
 def smooth_normals(points, faces):
@@ -141,7 +156,7 @@ def extract_bust(folder):
     # One fit of the whole beard, matching the ears, nose and mouth of the source to the base heads.
     # The base heads are slightly wider: x keeps the sideburns and the cheek line above their skin.
     points = points * [.525, .47, .46] + [0, .48, .023]
-    points = seat_chin(points, beard, FOLDER.parent / "base")
+    points = seat_sideburns(seat_chin(points, beard, FOLDER.parent / "base"))
     normals = smooth_normals(points, beard)
     save(folder, points, normals, uv, beard, image)
 

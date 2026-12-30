@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="384" viewBox="0 0 320 96">
-  <!-- 5 x 3 cells, each 64 x 32, in mouth_shape order starting at 1.
-       The third row is for standing poses only (mini_stand_poses.gd), not in the editor's menu -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="512" viewBox="0 0 320 128">
+  <!-- 5 x 4 cells, each 64 x 32, in mouth_shape order starting at 1.
+       The editor's menu goes up to 11; the fourth row, from 16, is for standing poses only (mini_stand_poses.gd) -->
   <g stroke="#803e34" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none">
     <path d="M19 16 Q23 18 30 18 M34 18 Q40 18 45 16"/>
     <g transform="translate(64 0)">
@@ -32,15 +32,34 @@
       <path fill="#fffaf2" stroke="none" d="M21 6 Q32 7 43 6 L41 8 Q32 10 23 8Z"/>
       <path fill="#ef9289" stroke="none" d="M15 22 Q32 7 49 22 Q49 27 42 26 Q32 25 22 26 Q15 27 15 22"/>
     </g>
-    <g transform="translate(0 64)">
+    <g transform="translate(0 96)">
       <path fill="#fffcfa" d="M12 11 Q32 15 52 11 Q51 24 32 24 Q13 24 12 11Z"/>
       <path stroke-width=".9" stroke="#c79a90" d="M14 18 Q32 21 50 18"/>
     </g>
-    <g transform="translate(64 64)">
+    <g transform="translate(64 96)">
       <path fill="#b05b55" d="M12 7 Q32 11 52 7 Q51 28 32 28 Q13 28 12 7Z"/>
       <path fill="#fffaf2" stroke="none" d="M13.5 8.2 Q32 12 50.5 8.2 L49.5 11.5 Q32 15.5 14.5 11.5Z"/>
       <path fill="#ef9289" stroke="none" d="M19 23.5 Q32 15 45 23.5 Q40 27.2 32 27.2 Q24 27.2 19 23.5Z"/>
     </g>
-    <path d="M143 78 Q160 88 177 78"/>
+    <path d="M143 110 Q160 120 177 110"/>
+    <!-- 11: black and white, without the colours of the others -->
+    <g transform="translate(32 80) scale(.28) translate(-104 -63.5)" stroke="none">
+      <path fill="#231f20" d="M27 39 C26.5 36 29.5 34.5 32 36 C50 46 78 45 100 43.2 C122 41 146 36.5 160 32 C168 29 174 25.5 181 21 C181.5 38 171 53 161 69.5 C152 84 145 92 137 96.5 C126 103.5 112 106.5 98 106.3 C82 106 71 102 60 95 C42 83 32 63 27 39Z"/>
+      <g fill="#fff">
+        <path d="M35 44 C37 42.5 41 43.5 42 45 C43 47.5 44 50.5 42.5 52 C40 53 36.5 51.5 35 49.5 C33.5 47.5 33.5 45 35 44Z"/>
+        <path d="M47.8 46 Q58 48 66.5 47.8 Q68 48 67.3 50.5 L63.5 69 C53 66 50 56 47.8 46Z"/>
+        <path d="M75 48 Q79 47 83 48 Q86 50 85.8 53.5 Q85.5 58 83 59 Q78 60 74 59 Q71.5 57 71.7 53.5 Q72 49.5 75 48Z"/>
+        <path d="M91 47.5 Q94 46.5 97 47.2 Q100 46 102.5 46.5 Q104.5 49 104 52.5 Q103 55 100 54.5 Q97.5 53.8 95.5 54.6 Q91.5 55.5 90 53.5 Q89 50 91 47.500Z"/>
+        <path d="M111 45 Q116 43.5 122 42.5 Q124.5 43 124 46.5 Q123 51.5 120 53.3 Q115 54.3 110.5 53.5 Q108 52 108.7 49 Q109 46 111 45Z"/>
+        <path d="M130 41.5 Q136 40.5 142 39.5 Q144 40 142.8 43 C140 50 135 53 129 53.3 Q126.5 53 127 49 Q127.5 43 130 41.500Z"/>
+        <path d="M148 39 Q152 36.5 157.5 36 Q160.5 36.5 160 41 C158.5 50 153 57 147.5 60.7 Q147 50 147.5 41Z"/>
+        <path d="M166 34 Q169 31 172.5 30.2 Q173.7 31 172.5 34.5 Q171 40 168.5 42 Q165.5 42.5 164.2 40 Q164 36.5 166 34Z"/>
+        <path d="M80.2 81.5 Q82.5 90 86.2 99.5 Q82.5 100 79.5 98 Q78 90 80.2 81.500Z"/>
+        <path d="M90 91.3 Q94 90.8 97.5 91.3 Q99 95 98.5 101 Q96 102.2 93.5 101.3 Q89 97 89 92.500Z"/>
+        <path d="M104 90 Q108 88.8 112.5 89.5 Q114.5 94 113.5 99.5 Q109 101.8 104 101 Q102 96 102.3 91.500Z"/>
+        <path d="M118.5 88 Q122 86.8 125.5 87.7 Q128.5 92 127 97 Q124 99.3 119.5 98.5 Q117 93.5 117 89.500Z"/>
+        <path d="M129.5 74.5 C135 78 139 85 137.5 90 Q135.5 92.5 132.5 92 Q129 84 129.5 74.500Z"/>
+      </g>
+    </g>
   </g>
 </svg>

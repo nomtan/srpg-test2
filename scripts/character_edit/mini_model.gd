@@ -167,8 +167,8 @@ static func _hair_reach(item: MeshInstance3D, fit: Vector4) -> Vector2:
 	hair_reaches[key] = reach
 	return reach
 
-const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 24,
-	"eye_type": 12, "brow_type": 17, "mouth_shape": 11, "gradient_on": 2,
+const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 31,
+	"eye_type": 12, "brow_type": 24, "mouth_shape": 12, "gradient_on": 2,
 	"two_tone": 2, "scar": 4, "closed_eye": 3, "outfit": 19, "cloak": 4, "cloak_crest": 5, "ears": 2}
 
 ## The crests on the back of the cloaks, in the order of the menu.
@@ -508,6 +508,7 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	if part == 0:
 		mat.set_shader_parameter("eyes",preload("res://scripts/character_edit/mini_eyes.png"))
 		mat.set_shader_parameter("drawn_eyes",preload("res://scripts/character_edit/mini_drawn_eyes.png"))
+		mat.set_shader_parameter("drawn_brows",preload("res://scripts/character_edit/mini_drawn_brows.png"))
 		mat.set_shader_parameter("mouths",preload("res://scripts/character_edit/mini_mouths.svg"))
 		mat.set_shader_parameter("ex_mouths",preload("res://scripts/character_edit/mini_expression_mouths.svg"))
 	item.material_override = mat
