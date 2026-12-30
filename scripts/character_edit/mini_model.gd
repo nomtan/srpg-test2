@@ -143,12 +143,14 @@ var mouth := 0
 var brow := 0
 
 # Asset IDs remain stable when the editor menu order changes.
+const Guardians := preload("res://scripts/guardian_edit/guardians.gd")
 static func asset_choices() -> Dictionary:
 	var cuts := []
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
 	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
-		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values(), "headgear": [""] + HEADGEAR.values()}
+		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values(), "headgear": [""] + HEADGEAR.values(),
+		"guardian": Guardians.ids(), "guardian_place": Guardians.PLACES.keys()}
 
 ## How far the hair reaches out over the nape, to the side and back, for the hood of cloak 0001 to go around it.
 ## Zero for hair that falls past the hood: it hangs over it.
@@ -518,6 +520,8 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	materials.append(mat)
 
 func _change(key: String, value: Variant) -> void:
+	# Not of the body: shown by the edit screen (guardian_page.gd).
+	if key.begins_with("guardian"): return
 	match key:
 		"mouth_shape":
 			mouth = value

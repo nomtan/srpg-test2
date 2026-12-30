@@ -91,7 +91,7 @@ func run() -> void:
 	await create_timer(1.2).timeout
 
 	# Choosing 影２: picked while hidden, then summoned; choosing 影 while it is out swaps them.
-	check(world.guardian_choice_buttons.size() == 2 and world.guardian_choice_buttons["shadow1"].button_pressed, "影 / 影２ choice, 影 equipped at start")
+	check(world.guardian_choice_buttons.size() == 3 and world.guardian_choice_buttons["shadow1"].button_pressed, "影 / 影２ / ハーデス choice, 影 equipped at start")
 	world._on_guardian_chosen("shadow2")
 	check(world.guardian_id == "shadow2" and world.guardian_name_label.text == "影２（シャドウ２）", "影２ equipped, its name shown")
 	check(world.guardian_choice_buttons["shadow2"].button_pressed, "影２ lit")

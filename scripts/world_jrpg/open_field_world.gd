@@ -2891,6 +2891,7 @@ func _spawn_characters() -> void:
 	if character_text and player.model:
 		character_text.text = "操作キャラ：" + player.model.display_name
 	_sync_weapon_buttons()
+	_bring_own_guardian()
 	if place_sparring_partner: _spawn_sparring_partner(spawn)
 	_spawn_enemies(spawn)
 	player.attack_impact.connect(_on_player_attack_impact)

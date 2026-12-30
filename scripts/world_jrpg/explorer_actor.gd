@@ -70,7 +70,7 @@ var sit_pose := "knees"
 const MINI_SITS := {"knees": "sit_cross", "stretch": "sit_long"}
 var mini_sit := ""
 const Horse := preload("res://scripts/character_edit/preview_horse.gd")
-## Speeds from which the horse trots and gallops. Walking any faster its hooves would slide, so the ordinary
+## Speeds from which the horse trots and gallops. Walkin	g any faster its hooves would slide, so the ordinary
 ## riding speed (6) is a trot and only a half-tilted stick walks.
 const TROT_SPEED := 3.0
 const GALLOP_SPEED := 14.0

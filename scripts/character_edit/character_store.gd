@@ -84,10 +84,11 @@ static func read(path: String) -> Dictionary:
 		"mini":
 			if not data.get("settings") is Dictionary: return {}
 			# Version 1 recipes saved before riding, the mane's own colour, the weapon stances, the way they face, the elf ears, the scars, the eye kept shut,
-			# the crest of the cloak (it was always the kingdom's), the places of the eyes and brows or the headgear lack these.
+			# the crest of the cloak (it was always the kingdom's), the places of the eyes and brows, the headgear or the guardian lack these.
 			data.settings.merge({"stance": "", "facing": "front", "mount": 0, "horse_color": "ffffff", "horse_mane": "3d3f41", "horse_tail": "3d3f41",
 				"ears": 0, "ear_length": 1.0, "scar": 0, "closed_eye": 0, "eye_gap": 1.0, "eye_height": 1.0, "brow_gap": 1.0, "brow_height": 1.0,
-				"cloak_crest": Mini.KINGDOM_CREST, "headgear": "", "weapon_look": "", "gear_base": Mini.GEAR_BASE, "gear_trim": Mini.GEAR_TRIM})
+				"cloak_crest": Mini.KINGDOM_CREST, "headgear": "", "weapon_look": "", "gear_base": Mini.GEAR_BASE, "gear_trim": Mini.GEAR_TRIM,
+				"guardian": "", "guardian_place": "follow", "guardian_size": 1.0, "guardian_lift": 0.0})
 			# The scholar's robe was dyed with the shared cloth colour before its hood and inner garment had their own.
 			var dyed: bool = data.settings.get("outfit") == Mini.SCHOLAR_ROBE and data.settings.get("suit_cloth", Mini.SUIT_CLOTH) != Mini.SUIT_CLOTH
 			data.settings.merge({"robe_hood": data.settings.suit_cloth if dyed else Mini.SCHOLAR_HOOD,

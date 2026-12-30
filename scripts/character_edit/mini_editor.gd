@@ -35,11 +35,15 @@ const EXPRESSION_SECONDS := 1.4
 var expression_buttons := {}
 var expression_tour := CheckButton.new()
 var expression_time := 0.0
+## The guardian with the character, and its category.
+var guardians := preload("res://scripts/guardian_edit/guardian_page.gd").new()
 var monster_editor: Node3D # the other side of the screen, made when first opened
 
 func _ready() -> void:
 	_build_model()
 	pivot.add_child(ground)
+	guardians.screen = self
+	pivot.add_child(guardians)
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.position.z = 20
@@ -89,6 +93,9 @@ func _change(key: String, value: Variant) -> void:
 			_set_gesture("")
 		else:
 			_change("weapon", weapon_index)
+		return
+	if key.begins_with("guardian"):
+		guardians.change(key, value)
 		return
 	if key in HORSE_COLORS:
 		if horse: horse.material.set_shader_parameter(HORSE_COLORS[key], value)
@@ -388,6 +395,8 @@ func _ui() -> void:
 	_color_reset()
 	_label(column,"騎乗中は両手で手綱を持ちます。",14)
 	_label(column,"武器としぐさは降馬後に使えます。",14)
+	_category("ガーディアン")
+	guardians.build()
 	_category("保存・読み込み")
 	var library := preload("res://scripts/character_edit/character_library.gd").new()
 	column.add_child(library)
@@ -504,11 +513,15 @@ func _layout() -> void:
 	if mounted:
 		height += Horse.SIZE * Horse.SEAT - combat.HIP.y * leg_ratio
 		span = 1.70
-	camera.size = maxf((height+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
+	var headroom: float = guardians.headroom()
+	camera.size = maxf((height+headroom+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
 	# Orbit around the torso at normal zoom and the face at close range.
-	var focus := lerpf(height*(.5+.08*armed),height-.33+.155*(head_scale-1.),clampf(zoom-1.,0.,1.))
+	var focus := lerpf((height+headroom)*(.5+.08*armed),height-.33+.155*(head_scale-1.),clampf(zoom-1.,0.,1.))
 	camera.rotation = Vector3(pitch, 0., 0.)
 	var target := Vector3(0,focus,0)
+	if guardians.close:
+		target = guardians.guardian.global_position + Vector3.UP*guardians.guardian.height*.42
+		camera.size = guardians.guardian.height*2.1/zoom
 	camera.position = target + camera.basis * Vector3(-sidebar*.5*camera.size/size.y,-42.*camera.size/size.y,20.)
 	ground.look(Vector3.ZERO, camera.size)
 
@@ -521,6 +534,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				MOUSE_BUTTON_WHEEL_UP: zoom = minf(3.,zoom*1.12)
 				MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(.4,zoom/1.12)
 				MOUSE_BUTTON_RIGHT:
+					guardians.close = false
 					zoom = 1.
 					pivot.rotation.y = 0
 					pitch = PITCH
@@ -548,7 +562,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else GEAR_BASE if key == "gear_base" else GEAR_TRIM if key == "gear_trim" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else GEAR_BASE if key == "gear_base" else GEAR_TRIM if key == "gear_trim" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 1. if key == "guardian_size" else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

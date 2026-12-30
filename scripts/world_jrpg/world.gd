@@ -106,11 +106,12 @@ var talk_buttons: Dictionary = {}
 var sit_row: HBoxContainer
 var sit_menu: OptionButton
 var _shown_posture := ""
-## Guardians (the stand-like spirit the explorer equips, one at a time): [id, button label, scene].
+## Guardians (the stand-like spirit, or the cat, the explorer equips, one at a time): [id, button label, scene].
 ## Each is made on its first summon and kept.
 const GUARDIANS := [
 	["shadow1", "影", preload("res://scenes/characters/guardians/shadow.tscn")],
 	["shadow2", "影２", preload("res://scenes/characters/guardians/shadow2.tscn")],
+	["hades", "ハーデス", preload("res://scenes/characters/guardians/hades_guardian.tscn")],
 ]
 ## The equipped guardian's id, and its instance once summoned (others stay cached in guardian_nodes).
 var guardian_id := "shadow1"
@@ -121,6 +122,10 @@ var guardian_buttons: Dictionary = {}
 ## Guardian choice buttons by id.
 var guardian_choice_buttons: Dictionary = {}
 var guardian_name_label: Label
+## Where Hades keeps to the explorer (guardians.gd's PLACES), shown while he is the one equipped.
+var guardian_place_menu: OptionButton
+## The current character was saved with a guardian of its own, which came with it.
+var guardian_came_along := false
 const Skirmish = preload("res://scripts/world_jrpg/skirmish.gd")
 @export_file("*.json") var story_path := "res://assets/world_jrpg/story.json"
 var player: Node3D
@@ -1033,7 +1038,8 @@ func _setup_guardian_panel(beside: PanelContainer) -> void:
 	guardian_name_label.modulate = Color("e07a86")
 	guardian_name_label.add_theme_font_size_override("font_size", 15)
 	box.add_child(guardian_name_label)
-	var choices := HBoxContainer.new()
+	var choices := GridContainer.new()
+	choices.columns = 2
 	box.add_child(choices)
 	var choice_group := ButtonGroup.new()
 	for entry: Array in GUARDIANS:
@@ -1049,6 +1055,14 @@ func _setup_guardian_panel(beside: PanelContainer) -> void:
 		guardian_choice_buttons[entry[0]] = button
 	guardian_choice_buttons[guardian_id].button_pressed = true
 	guardian_name_label.text = _guardian_display_name(guardian_id)
+	guardian_place_menu = OptionButton.new()
+	guardian_place_menu.custom_minimum_size.y = 34
+	guardian_place_menu.focus_mode = Control.FOCUS_NONE
+	var places: Dictionary = preload("res://scripts/guardian_edit/guardians.gd").PLACES
+	for place: String in places: guardian_place_menu.add_item(places[place])
+	guardian_place_menu.item_selected.connect(func(index: int) -> void: _guardian_node("hades").seat = places.keys()[index])
+	guardian_place_menu.hide()
+	box.add_child(guardian_place_menu)
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	var group := ButtonGroup.new()
@@ -1095,6 +1109,7 @@ func _guardian_node(id: String) -> Node3D:
 			node.name = "Guardian_" + id
 			add_child(node)
 			node.dismissed.connect(_sync_guardian_buttons)
+			if node.has_method("set_field"): node.set_field(_surface, _can_walk)
 			guardian_nodes[id] = node
 	return guardian_nodes[id]
 
@@ -1109,6 +1124,26 @@ func _guardian_display_name(id: String) -> String:
 func _sync_guardian_buttons() -> void:
 	var out: bool = guardian != null and guardian.is_summoned()
 	if guardian_buttons.has(out): guardian_buttons[out].button_pressed = true
+	if guardian_place_menu:
+		guardian_place_menu.visible = guardian_id == "hades"
+		if guardian_id == "hades": guardian_place_menu.select(_guardian_place())
+
+func _guardian_place() -> int:
+	return preload("res://scripts/guardian_edit/guardians.gd").PLACES.keys().find(_guardian_node("hades").seat)
+
+## A character saved with a guardian in the edit screen comes with it; the next one without sends it back.
+func _bring_own_guardian() -> void:
+	if guardian_choice_buttons.is_empty() or player == null or player.model == null: return
+	var settings: Dictionary = player.model.get_meta("field_recipe", {}).get("recipe", {}).get("settings", {})
+	var own: String = preload("res://scripts/guardian_edit/guardians.gd").ids()[int(settings.get("guardian", 0))]
+	if own == "":
+		if guardian_came_along and guardian_id == "hades": _on_guardian_selected(false)
+		guardian_came_along = false
+		return
+	guardian_came_along = true
+	_guardian_node(own).wear(settings)
+	_on_guardian_chosen(own)
+	_on_guardian_selected(true)
 
 ## Body buttons under the equipment panel, in the same style; they follow its height.
 func _setup_body_panel(above: PanelContainer) -> void:
@@ -1484,6 +1519,7 @@ func _input(event: InputEvent) -> void:
 			player.set_model_scene(character_roster[player_roster_index], true)
 			character_text.text = "操作キャラ：" + player.model.display_name
 			_sync_weapon_buttons()
+			_bring_own_guardian()
 		else:
 			use_3d_player = not use_3d_player
 			player.set_3d_enabled(use_3d_player)

@@ -1,0 +1,12 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/character/hades_guardian.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/characters/guardian/hades/model.glb" id="2"]
+
+[node name="Hades" type="Node3D"]
+script = ExtResource("1")
+guardian_id = "hades"
+display_name = "ハーデス"
+model_scene = ExtResource("2")
+
+[node name="Model" type="Node3D" parent="."]

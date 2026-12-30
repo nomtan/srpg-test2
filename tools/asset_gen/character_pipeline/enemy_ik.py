@@ -5,7 +5,7 @@ A pose is build_enemy's {bone: (x, y, z) turn in armature axes, 'loc': offset of
     'foot.<bone>': (x, y, z, p)    where the ankle stands, from its rest place, and the foot's pitch.
                                    Armature space: a planted foot stays put however the body moves.
     'hand.<bone>': (x, y, z)       where the wrist is, in the rest space of the bone the arm hangs from
-    'grip.<bone>': Quaternion      turn of the hand away from rest, in armature space
+    'grip.<bone>': Quaternion      turn of the hand away from rest, in armature space (of a foot: instead of its pitch)
     'pole.<bone>': (x, y, z)       which way the joint of that limb points, in armature space (else as it bends at rest)
 solve() turns those into Quaternion turns of the three bones of the limb.
 """
@@ -115,7 +115,7 @@ def solve(bones, pose):
         start = heads[parent] + base @ (s0 - Vector(bones[parent][0]))
         if kind == 'foot':
             target = a0 + Vector(value[:3]) + travel
-            end_turn = euler((value[3], 0, 0))
+            end_turn = pose.get('grip.' + end) or euler((value[3], 0, 0))
         else:
             target = heads[parent] + base @ (Vector(value) - Vector(bones[parent][0]))
             end_turn = pose.get('grip.' + end, base)
