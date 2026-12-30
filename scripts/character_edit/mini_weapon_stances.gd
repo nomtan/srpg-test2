@@ -24,6 +24,8 @@ extends RefCounted
 ## faces: where the palm of an empty hand looks, its fingers along the forearm or as "fingers" says; open: not a fist.
 ## mirrors: turned to the left, the stance is its own mirror image, the right hand and foot leading (instead of LEFT).
 ## aside: turned aside as it is written (LEFT, RIGHT), not by TURN.
+## down: the way the rifle's trigger looks (else the ground); by_wood: the right hand round its wood, not on its grip; elbow_l:
+##   the left hand under the wood, its elbow that way.
 ## breath: seconds per breath.
 ##
 ## Every stance also comes with the body turned aside (FACINGS), saved with the character: the whole of it is turned by
@@ -35,7 +37,7 @@ const FACINGS := {
 	"front": {"label": "正面", "turn": 0.},
 	"right": {"label": "右半身", "turn": -TURN},
 }
-const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana", "spear", "fists", "greataxe"]
+const WEAPONS := ["sword_only", "sword_shield", "greatsword", "dual_daggers", "staff", "bow", "katana", "spear", "fists", "greataxe", "rifle"]
 # Stances of before that are the loadout's own now; recipes may still name them (CharacterStore.read).
 const RETIRED := ["sword_point", "sword_shield_point", "staff_point"]
 # The greatsword's, the one-handed sword's and the katana's alike: on the shoulder, and stuck into the ground.
@@ -123,6 +125,15 @@ const AXE_FRONT_ASIDE := {
 		"L": AXE_FORE_HAND,
 	},
 }
+# The rifle at rest before the body, the muzzle down to the left, and with the bayonet up across the chest.
+const RIFLE_BODY := {"hip": Vector3(0, -.05, 0), "stance": .14, "yaw": -14., "hip_yaw": -6., "pitch": 2., "look": 1.,
+	"step": Vector3(0, 0, -.06), "back": Vector3(0, 0, .06)}
+const RIFLE_TURN := {"R": 26., "L": 14.}
+const RIFLE_HAND := {"at": Vector3(-.16, -.62, .36), "elbow": Vector3(-1, -.1, -.7), "blade": Vector3(.80, -.42, .46), "elbow_l": Vector3(1, -.4, -.2)}
+const RIFLE_PORT_BODY := {"hip": Vector3(0, -.20, 0), "stance": .40, "yaw": -16., "hip_yaw": -8., "pitch": 6., "look": 1.,
+	"step": Vector3(0, 0, -.18), "back": Vector3(0, 0, .18)}
+const RIFLE_PORT_TURN := {"R": 40., "L": 18.}
+const RIFLE_PORT_HAND := {"at": Vector3(-.16, -.74, .40), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.76, .56, .44), "elbow_l": Vector3(1, -.8, 0)}
 const STANCES := {
 	"sword_shoulder": {
 		"label": "肩に担ぐ",
@@ -391,6 +402,38 @@ const STANCES := {
 			"L": {"hip": true},
 		},
 	},
+	"rifle_port": {
+		"label": "斜めに構える",
+		"weapon": "rifle",
+		"breath": 3.2,
+		"body": RIFLE_PORT_BODY,
+		"turn": RIFLE_PORT_TURN,
+		"hands": {"R": RIFLE_PORT_HAND, "L": {}},
+	},
+	"rifle_shoulder": {
+		"label": "肩に担ぐ",
+		"weapon": "rifle",
+		"breath": 4.,
+		"body": CARRY_BODY,
+		"turn": {"R": 16., "L": 14.},
+		"hands": {
+			# CARRY_HAND, further back and flatter: the thin barrel would sink into the hair at the back of the head.
+			"R": {"at": Vector3(-.62, .04, .16), "elbow": CARRY_HAND.elbow, "blade": Vector3(.66, .26, -.74)},
+			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
+		},
+	},
+	"rifle_planted": {
+		"label": "地面に立てる",
+		"weapon": "rifle",
+		"breath": 4.,
+		"planted": true,
+		"body": {"hip": Vector3(.03, -.01, 0), "stance": .05},
+		"turn": {"R": 12., "L": 16.},
+		"hands": {
+			"R": {"at": Vector3(-.40, 0, .44), "elbow": Vector3(-.6, -1, -.2), "blade": Vector3(0, 1, 0), "down": Vector3(0, 0, 1), "by_wood": true},
+			"L": {"hip": true},
+		},
+	},
 	"fists_karate": {
 		"label": "拳法の構え",
 		"weapon": "fists",
@@ -488,6 +531,13 @@ const STANDARD := {
 			"L": SPEAR_FORE_HAND,
 		},
 	},
+	"rifle": {
+		"weapon": "rifle",
+		"breath": 3.6,
+		"body": RIFLE_BODY,
+		"turn": RIFLE_TURN,
+		"hands": {"R": RIFLE_HAND, "L": {}},
+	},
 	# A boxer's: both fists before the chin.
 	"fists": {
 		"weapon": "fists",
@@ -511,6 +561,22 @@ const LEFT := {
 	"greataxe_spear": AXE_FRONT_ASIDE,
 	"spear": SPEAR_ASIDE,
 	"spear_low": SPEAR_LOW_ASIDE,
+	"rifle": {
+		"weapon": "rifle",
+		"breath": 3.6,
+		"body": {"hip": RIFLE_BODY.hip, "stance": RIFLE_BODY.stance, "yaw": -22., "hip_yaw": 6., "pitch": 2., "look": 1.,
+			"step": Vector3(0, 0, .06), "back": Vector3(0, 0, -.06)},
+		"turn": {"R": 14., "L": 26.},
+		"hands": {"R": RIFLE_HAND, "L": {}},
+	},
+	"rifle_port": {
+		"weapon": "rifle",
+		"breath": 3.2,
+		"body": {"hip": RIFLE_PORT_BODY.hip, "stance": RIFLE_PORT_BODY.stance, "yaw": -22., "hip_yaw": 8., "pitch": 6., "look": 1.,
+			"step": Vector3(0, 0, .18), "back": Vector3(0, 0, -.18)},
+		"turn": {"R": 18., "L": 40.},
+		"hands": {"R": RIFLE_PORT_HAND, "L": {}},
+	},
 	"sword_only": {
 		"weapon": "sword_only",
 		"breath": 3.2,

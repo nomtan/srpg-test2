@@ -538,6 +538,10 @@ func _change(key: String, value: Variant) -> void:
 		"facing":
 			combat.facing = Stances.FACINGS.keys()[int(value)]
 			return
+		"closed_eye":
+			combat.materials = materials
+			combat.closed_eye = int(value)
+			return
 		"build": combat.body = value
 		"arms":
 			combat.reach = value

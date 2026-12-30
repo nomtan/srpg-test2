@@ -75,6 +75,9 @@ uniform mat3 rig_upper_l;
 uniform mat3 rig_fore_l;
 uniform vec4 rig_joint_r = vec4(0.,0.,0.,1.); // the upper arm's turn from the chest
 uniform vec4 rig_joint_l = vec4(0.,0.,0.,1.);
+// The part of that turn that only twists the arm about itself: none at the shoulder, all of it at the elbow, so that the pauldron stays upright.
+uniform float rig_twist_r = 0.;
+uniform float rig_twist_l = 0.;
 uniform float rig_floor = -1000.; // sitting: cloth hanging below this height is laid out on it
 uniform bool rig_cloaked = false; // and a cloak hangs behind it
 uniform float rig_round = 0.; // how far the shoulder seams turn with the arms instead of being blended straight
@@ -751,6 +754,14 @@ void vertex() {
 				vec3 offset = l-palm;
 				l += 2.*cross(rot.xyz,cross(rot.xyz,offset)+rot.w*offset);
 				n += 2.*cross(rot.xyz,cross(rot.xyz,n)+rot.w*n);
+			}
+			float twist = side < 0. ? rig_twist_r : rig_twist_l;
+			if (twist != 0.) {
+				float back = -twist*(1.-smoothstep(.055,.125,rest_along));
+				float c = cos(back);
+				float d = sin(back);
+				l = l*c+cross(axis,l)*d+axis*dot(axis,l)*(1.-c);
+				n = n*c+cross(axis,n)*d+axis*dot(axis,n)*(1.-c);
 			}
 			vec3 straight_r = mix(r,mix(s+u*l,e+f*(l-axis*arm_landmarks.x*arms),fore_w),arm);
 			vec3 straight_n = mix(rn,mix(u*n,f*n,fore_w),arm);

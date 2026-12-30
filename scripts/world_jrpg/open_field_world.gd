@@ -3181,7 +3181,7 @@ func _sync_hp_gauges(on: bool) -> void:
 func _within_strike(target: Node3D) -> bool:
 	var to := _struck_spot(target) - player.position
 	to.y = 0.0
-	var reach := BOW_REACH if player.sword_combat.is_ranged() else MELEE_REACH
+	var reach := BOW_REACH if player.sword_combat.is_ranged(player.animation_player.current_animation) else MELEE_REACH
 	if to.length() > reach: return false
 	if target.get("rooted"): return Vector3(target.position.x - player.position.x, 0, target.position.z - player.position.z).normalized().dot(player.world_facing.normalized()) >= 0.2
 	# A wide cone up close, a narrow one for arrows at range.

@@ -1,21 +1,25 @@
 extends RefCounted
 ## The looks of the mini body's weapons (武器の見た目) other than the loadouts' own models: which weapons a series has, and
-## its models, cut out of their sheets by tools/asset_gen/character_pipeline/split_weapon_sheet.py. A model lies in the
+## its models, cut out of their sheets by tools/asset_gen/character_pipeline/split_weapon_sheet.py; the katana is built by
+## build_kingdom_rifle_katana.py there, and so is the rifle. A model lies in the
 ## frame of the hand that holds it, at its size, so that it is mounted as it is.
 const KINGDOM := "kingdom"
 const LABELS := {"": "標準", KINGDOM: "王国"}
 const FOLDERS := {KINGDOM: "res://assets/characters/tripo/weapon/kingdom/"}
 ## The loadouts of each series. The others keep their own models.
-const HAS := {KINGDOM: ["sword_only", "sword_shield", "greatsword", "greataxe", "dual_daggers", "bow", "staff", "spear", "fists"]}
+const HAS := {KINGDOM: ["sword_only", "sword_shield", "greatsword", "greataxe", "dual_daggers", "bow", "staff", "spear", "fists", "katana", "rifle"]}
 ## The loadouts that have no model but a series' (id -> the series they always take).
-const ONLY := {"greataxe": KINGDOM}
+const ONLY := {"greataxe": KINGDOM, "rifle": KINGDOM}
 const GAUNTLETS := "gauntlets"
+## The katana in its scabbard and the empty one, both where the hand on the hilt holds the drawn blade.
+const SHEATHED := "katana_sheathed"
+const SCABBARD := "katana_scabbard"
 ## The end of the cuff of the gauntlets on the arms at rest (left; the right mirrors): CUFF of split_weapon_sheet.py down
 ## the arm from the shoulder.
 const GAUNTLET_CUFF := Vector3(.18525, .52575, .012)
 ## From the palm to the tip of the weapons that are not as long as the loadouts' own (MiniCombat.TIPS), and to the foot of
 ## the staff and the shield: the sizes split_weapon_sheet.py gives them.
-const TIPS := {KINGDOM: {"sword_only": .6075, "sword_shield": .6075, "greatsword": .9281, "dual_daggers": .4309, "staff": .525}}
+const TIPS := {KINGDOM: {"sword_only": .6075, "sword_shield": .6075, "greatsword": .9281, "dual_daggers": .4309, "staff": .525, "katana": .8506}}
 const STAFF_FOOT := {KINGDOM: .5625}
 const SHIELD_FOOT := {KINGDOM: .3167}
 ## The flat back of the shield from the middle of the fist on its handle, and from its place on the wearer's back.

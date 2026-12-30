@@ -87,6 +87,7 @@ func _run() -> void:
 					var foot: Vector3 = _weapons()[0][1]
 					if rig.kind == "staff": foot = rig.staff.transform * Vector3(0, -rig.staff_foot(), 0)
 					if rig.kind == "spear": foot = rig.hands.R.transform * Vector3(0, -rig.Spear.Prop.FOOT, 0)
+					if rig.kind == "rifle": foot = rig.hands.R.transform * Vector3(0, -rig.Rifle.FOOT, 0)
 					if rig.kind == "greataxe": foot = rig.hands.R.transform * Vector3(0, -rig.Axe.FOOT, 0)
 					if rig.kind in rig.STANDING: _check(absf(foot.y) < .001, at + ": planted weapon off the ground")
 					feet.append(foot)

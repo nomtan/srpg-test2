@@ -512,6 +512,8 @@ var off_grip: Node3D
 # Bow loadout: the bow model (authored frame) and the drawing hand's nock point.
 var bow_model: Node3D
 var nock: Node3D
+## A weapon other than the bow that strikes from afar (the mini body's rifle).
+var shoots := false
 # Skeleton-space shield orientation in the idle pose; the guard pose rotates the hand from it.
 var _shield_rest := Basis.IDENTITY
 # Right arm length to the palm; ready-stance and greatsword grip offsets are measured in it.
@@ -804,8 +806,9 @@ func hit_scale(clip: String) -> float:
 func stun_time(clip: String) -> float:
 	return float((impacts.get(clip, {}) as Dictionary).get("stun", 0.0))
 
-func is_ranged() -> bool:
-	return bow_model != null
+## Whether the weapon strikes from afar, or one of its clips does (the bayonet's stab does not).
+func is_ranged(clip := "") -> bool:
+	return (bow_model != null or shoots) and not bool((impacts.get(clip, {}) as Dictionary).get("melee", false))
 
 func is_attack_clip(clip: String) -> bool:
 	return not clip.is_empty() and (clip in [slash_clip, alt_slash_clip, overhead_clip, skill_clip] or clip in more_clips.values())

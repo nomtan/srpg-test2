@@ -49,7 +49,7 @@ func check_models() -> void:
 				pick(id, look)
 				var at := "%s '%s'%s" % [id, look, " put away" if sheathed else ""]
 				rig.animate(STEP, 0., 0)
-				check(editor.fields.weapon_look.get_parent().visible == (id not in ["", "katana", "greataxe"]), at + ": the menu")
+				check(editor.fields.weapon_look.get_parent().visible == (id not in ["", "greataxe", "rifle"]), at + ": the menu")
 				var kingdom: bool = Arsenal.of(id, look) != ""
 				check(rig.gauntlets.visible == (id == "fists" and kingdom and not sheathed), at + ": gauntlets")
 				check(editor.models[0].material_override.get_shader_parameter("gauntlets") == rig.gauntlets.visible, at + ": hands in the gauntlets")
@@ -59,6 +59,9 @@ func check_models() -> void:
 				check(not held.is_empty() and held.all(func(item: MeshInstance3D) -> bool: return is_kingdom(item) == kingdom), at + ": the wrong model")
 				if id == "sword_shield": check(meshes(rig.hands.L).size() == 1 and is_kingdom(meshes(rig.hands.L)[0]) == kingdom, at + ": shield")
 				if id == "dual_daggers": check(is_kingdom(meshes(rig.hands.L)[0]) == kingdom, at + ": left dagger")
+				if id == "katana" and not sheathed:
+					var worn: Array = meshes(rig.sheath)
+					check(worn.size() == 2 and worn.all(func(item: MeshInstance3D) -> bool: return is_kingdom(item) == kingdom), at + ": scabbard")
 				if not kingdom or sheathed: continue
 				var box: AABB = held[0].mesh.get_aabb()
 				if id == "bow":
