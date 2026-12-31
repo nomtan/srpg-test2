@@ -150,7 +150,8 @@ static func asset_choices() -> Dictionary:
 	cuts.append("")
 	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values(), "headgear": [""] + HEADGEAR.values(),
-		"guardian": Guardians.ids(), "guardian_place": Guardians.PLACES.keys()}
+		"guardian": Guardians.ids(), "guardian_place": Guardians.PLACES.keys(),
+		"guardian_eyes": Guardians.EYES.keys()}
 
 ## How far the hair reaches out over the nape, to the side and back, for the hood of cloak 0001 to go around it.
 ## Zero for hair that falls past the hood: it hangs over it.

@@ -43,6 +43,7 @@ func _run() -> void:
 	_check(page.guardian != null and page.rows.visible, "Hades comes")
 	_check_clips()
 	_check_expressions()
+	_check_eyes()
 	_check_places()
 	_check_beside()
 	_check_saving()
@@ -128,6 +129,19 @@ func _check_expressions() -> void:
 	page.set_expression("")
 
 
+func _check_eyes() -> void:
+	var cat: Node3D = page.guardian
+	for which: String in Guardians.EYES:
+		var shape: int = Guardians.EYES[which][1]
+		_check(shape <= 0 or screen.fields.shape.get_item_text(shape) == Guardians.EYES[which][0], "the characters' shape of " + which)
+		_pick("guardian_eyes", which)
+		for id: String in ["", "fury"]:
+			page.set_expression(id)
+			for material: ShaderMaterial in cat._materials:
+				_check(cat.eyes == which and material.get_shader_parameter("eye_shape") == Guardians.EYES[which][1], "eyes: " + which)
+	page.set_expression("")
+
+
 func _advance(seconds: float) -> void:
 	for k in roundi(seconds / STEP):
 		screen._process(STEP)
@@ -188,24 +202,25 @@ func _check_saving() -> void:
 	screen.fields.guardian_size.value = 130
 	screen.fields.guardian_lift.value = -4
 	_check(is_equal_approx(page.guardian.height, .52 * Page.METRE * 1.3), "larger")
+	_pick("guardian_eyes", "line_large")
 	var path := "user://check_guardian_page.json"
 	var before: Dictionary = screen.recipe()
 	_check(Store.save(path, "check", "mini", before) == OK, "saved")
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
-	_check(raw.recipe.settings.guardian == "hades" and raw.recipe.settings.guardian_place == "head", "saved by id")
+	_check(raw.recipe.settings.guardian == "hades" and raw.recipe.settings.guardian_place == "head" and raw.recipe.settings.guardian_eyes == "line_large", "saved by id")
 	screen.apply_recipe(_plain(before))
 	_check(page.guardian == null, "a character without a guardian")
 	screen.apply_recipe(Store.read(path).recipe)
-	_check(page.guardian != null and page.place == "head" and is_equal_approx(page.size, 1.3) and is_equal_approx(page.lift, -.04), "read again")
+	_check(page.guardian != null and page.place == "head" and page.guardian.eyes == "line_large" and is_equal_approx(page.size, 1.3) and is_equal_approx(page.lift, -.04), "read again")
 	_check(JSON.stringify(screen.recipe()) == JSON.stringify(before), "the same recipe")
 	# A field character takes the recipe as it is.
 	var actor := Saved.spawn(screen, path)
 	_check(actor.model != null, "the field reads it")
 	actor.queue_free()
-	for key: String in ["guardian", "guardian_place", "guardian_size", "guardian_lift"]: raw.recipe.settings.erase(key)
+	for key: String in ["guardian", "guardian_place", "guardian_eyes", "guardian_size", "guardian_lift"]: raw.recipe.settings.erase(key)
 	_write(path, raw)
 	var old := Store.read(path)
-	_check(not old.is_empty() and old.recipe.settings.guardian == 0 and old.recipe.settings.guardian_size == 1., "a character saved before the guardians")
+	_check(not old.is_empty() and old.recipe.settings.guardian == 0 and old.recipe.settings.guardian_eyes == 0 and old.recipe.settings.guardian_size == 1., "a character saved before the guardians")
 	raw.recipe.settings.guardian = "nonsense"
 	_write(path, raw)
 	_check(Store.read(path).is_empty(), "an unknown guardian is refused")
@@ -214,7 +229,7 @@ func _check_saving() -> void:
 
 func _plain(recipe: Dictionary) -> Dictionary:
 	var out := recipe.duplicate(true)
-	for key: String in ["guardian", "guardian_place", "guardian_size", "guardian_lift"]: out.settings.erase(key)
+	for key: String in ["guardian", "guardian_place", "guardian_eyes", "guardian_size", "guardian_lift"]: out.settings.erase(key)
 	return out
 
 

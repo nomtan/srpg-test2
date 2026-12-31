@@ -1,6 +1,6 @@
 extends Node3D
 ## ガーディアン, a category of the character edit (mini_editor.gd): which guardian goes with the character, where it keeps to it,
-## its clips and its expressions. It stays with the character in every other category too. Which one, its place, size and
+## its clips and its expressions. It stays with the character in every other category too. Which one, its place, eyes, size and
 ## height are saved with the character; clips and expressions are only tried on, like the character's.
 const Guardians := preload("res://scripts/guardian_edit/guardians.gd")
 const Expressions := preload("res://scripts/character/hades_expressions.gd")
@@ -16,6 +16,7 @@ var screen: Node3D # the mini_editor.gd
 var id := ""
 var guardian: Node3D
 var place := "follow"
+var eyes := "open"
 var size := 1.
 var lift := 0.
 var repeat := false
@@ -44,6 +45,7 @@ func build() -> void:
 	screen.column = rows
 	about = _note(Guardians.LIST.hades.about)
 	screen._pick("居場所", "guardian_place", Guardians.PLACES.values())
+	screen._pick("目", "guardian_eyes", Guardians.eye_labels())
 	screen._slider("大きさ", "guardian_size", 50, 200)
 	screen._slider("乗る高さ", "guardian_lift", -15, 15, 0)
 	var views := HBoxContainer.new()
@@ -114,6 +116,9 @@ func change(key: String, value: Variant) -> void:
 			place = Guardians.PLACES.keys()[int(value)]
 			if guardian: guardian.attach(screen, place)
 			_show_note()
+		"guardian_eyes":
+			eyes = Guardians.EYES.keys()[int(value)]
+			if guardian: guardian.set_eyes(eyes)
 		"guardian_size":
 			size = value
 			if guardian: guardian.set_height(.52 * METRE * size)
@@ -142,6 +147,7 @@ func _bring(which: String) -> void:
 	guardian.seat_lift = lift * METRE
 	guardian.clip_finished.connect(func(done: String) -> void: if repeat and done == wished: play_clip.call_deferred(done))
 	guardian.attach(screen, place, true)
+	guardian.set_eyes(eyes)
 	set_expression("")
 	_show_note()
 

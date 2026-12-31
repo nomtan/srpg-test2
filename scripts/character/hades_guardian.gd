@@ -7,7 +7,6 @@ signal dismissed
 
 const InkFx := preload("res://scripts/character/guardian_ink_fx.gd")
 const Saved := preload("res://scripts/character_edit/saved_character.gd")
-const Guardians := preload("res://scripts/guardian_edit/guardians.gd")
 const SUMMON_SECONDS := .7
 const DISMISS_SECONDS := .55
 ## Height at the size 1 of the edit (metres).
@@ -62,6 +61,7 @@ func set_field(surface: Callable, can_walk: Callable) -> void:
 func wear(settings: Dictionary) -> void:
 	seat = Guardians.PLACES.keys()[int(settings.get("guardian_place", 0))]
 	seat_lift = settings.get("guardian_lift", 0.)
+	set_eyes(Guardians.EYES.keys()[int(settings.get("guardian_eyes", 0))])
 	set_height(HEIGHT * float(settings.get("guardian_size", 1.)))
 
 

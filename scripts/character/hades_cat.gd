@@ -7,6 +7,8 @@ signal clip_finished(clip: String)
 const Perch := preload("res://scripts/character/perch.gd")
 const Expressions := preload("res://scripts/character/hades_expressions.gd")
 const Ears := preload("res://scripts/character/hades_ears.gd")
+const Guardians := preload("res://scripts/guardian_edit/guardians.gd")
+const DRAWN_EYES := preload("res://scripts/character_edit/mini_drawn_eyes.png")
 const SHADER := preload("res://scripts/character/hades.gdshader")
 const FACE := preload("res://assets/characters/guardian/hades/hades_face.png")
 const MOUTHS := preload("res://scripts/character/hades_mouths.svg")
@@ -54,6 +56,8 @@ var clip_speed := 1.
 var velocity := Vector3.ZERO
 ## Id in hades_expressions.gd, or "" for his own face. Change it with set_expression().
 var expression := ""
+## Change them with set_eyes().
+var eyes := "open"
 var _materials: Array[ShaderMaterial] = []
 var _ears: Ears
 var _mouth_bone := -1
@@ -96,6 +100,7 @@ func _paint(mesh: MeshInstance3D) -> void:
 	material.set_shader_parameter("base_color_texture", source.albedo_texture)
 	material.set_shader_parameter("face_texture", FACE)
 	material.set_shader_parameter("mouths", MOUTHS)
+	material.set_shader_parameter("drawn_eyes", DRAWN_EYES)
 	material.set_shader_parameter("eye_sheet", mesh.name.begins_with("Eyes"))
 	mesh.set_surface_override_material(0, material)
 	_materials.append(material)
@@ -115,6 +120,12 @@ func set_expression(id: String) -> bool:
 	_ears.right = Expressions.ear(id, "r")
 	_ears.left = Expressions.ear(id, "l")
 	return true
+
+
+## An id of guardians.gd's EYES; "open" are his own.
+func set_eyes(which: String) -> void:
+	eyes = which
+	_uniform("eye_shape", Guardians.EYES[which][1])
 
 
 func set_height(metres: float) -> void:

@@ -18,7 +18,7 @@ import numpy as np
 OUT = Path(__file__).resolve().parent.parent / "scripts/character_edit/mini_drawn_eyes.png"
 BROWS_OUT = OUT.with_name("mini_drawn_brows.png")
 CELL = (384, 312)            # one eye; the atlas is 4 x 6, filled in reading order
-LEFT, RIGHT = -1.35, 1.35    # what a cell shows. Keep in step with DRAWN_* in mini.gdshader
+LEFT, RIGHT = -1.35, 1.35    # what a cell shows. Keep in step with drawn_eye() in mini.gdshader and shaped_eye() in hades.gdshader
 LOW, HIGH = -1.0, 1.2
 FINE = 1600                  # width the contours are filled at
 REACH = 0.16                 # distance that takes a channel from the edge to 0 or 1

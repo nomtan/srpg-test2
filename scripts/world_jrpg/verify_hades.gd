@@ -77,6 +77,7 @@ func run() -> void:
 	var plain := recipe("")
 	var walking := recipe("hades", "follow")
 	var riding := recipe("hades", "head", 1.2)
+	riding.recipe.settings.guardian_eyes = Guardians.EYES.keys().find("line_large")
 	world = load("res://samples/JRPGWorldSample2.tscn").instantiate()
 	root.add_child(world)
 	player = world.player
@@ -125,7 +126,7 @@ func run() -> void:
 	check(cat.is_summoned() and seat_gap(cat, 1.) < .1, "Other equipment does not shake him off")
 	await become(riding)
 	await wait(1.)
-	check(world.guardian == cat and cat.place == "head" and is_equal_approx(cat.height, .52 * 1.2), "The next character has him on its head, larger")
+	check(world.guardian == cat and cat.place == "head" and is_equal_approx(cat.height, .52 * 1.2) and cat.eyes == "line_large", "The next character has him on its head, larger, with the eyes chosen")
 	world._call_horse()
 	await tap(KEY_E)
 	await wait(.7)
