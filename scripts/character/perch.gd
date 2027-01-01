@@ -28,6 +28,7 @@ static func head(model: Node3D) -> Transform3D:
 static func shoulder(model: Node3D, side: float) -> Transform3D:
 	if model is Mini:
 		var at := SHOULDER + Vector3(0, SHOULDER_PADS.get(model.outfit_worn, 0.), 0)
+		if model.combat.shoulder_seat != Vector3.ZERO: at = model.combat.shoulder_seat # an orc (orc_body.gd)
 		at.x = side * (at.x + .111 * (float(model.combat.body) - 1.))
 		return _global(model, _mini_chest(model), at + Vector3(0, _rise(model) - model.combat.neck_offset, 0))
 	var skeleton: Skeleton3D = model.skeleton
@@ -62,7 +63,7 @@ static func _rigged(model: Mini) -> bool:
 static func _mini_head(model: Mini) -> Transform3D:
 	if not _rigged(model): return _stride(model)
 	var pose: Dictionary = model.combat.output
-	var neck := Vector3(0, NECK + _rise(model), 0)
+	var neck := Vector3(0, model.combat.joint_neck + _rise(model), 0)
 	return Transform3D(pose.head, (pose.chest as Transform3D) * neck) * Transform3D(Basis.IDENTITY, -neck)
 
 
@@ -90,6 +91,7 @@ static func crown(model: Mini) -> float:
 	for item in model.models.slice(0, 2) + model.hairstyles + model.headgears:
 		if item.visible: worn.append(item)
 	var top := 0.
+	if model.combat.shoulder_seat != Vector3.ZERO: worn = [model.orcs[model.base_model]] # bare, whatever the human under it wears
 	for item in worn: top = maxf(top, _top_of(item))
 	return top + (top - HEAD_BASE) * (model.head_scale - 1.) + _rise(model)
 

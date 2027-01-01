@@ -14,6 +14,7 @@ var gear_rows: Array[Control] = [] # the colours of the headgear
 var outfit_rows := {} # colour -> whether an outfit shows its row
 var categories := VBoxContainer.new()
 var category_group := ButtonGroup.new()
+var human_categories: Array[Button] = []
 var pages := TabContainer.new()
 var controls := VBoxContainer.new()
 var zoom := 1.0
@@ -102,13 +103,22 @@ func _change(key: String, value: Variant) -> void:
 		return
 	if key != "weapon":
 		super._change(key, value)
+		if key == "base_model" and fields.has("female"):
+			for button in human_categories: button.disabled = value != 0
+			fields.female.get_parent().visible = value == 0
+			fields.skin.get_parent().visible = value == 0
+			fields.body_type.get_parent().visible = value == 0
+			fields.body_scale.get_parent().get_parent().visible = value != 0
+			_layout()
+			# The attacks are laid out for the joints of the body.
+			if fields.has("weapon"): _change("weapon", weapon_index)
 		if key == "weapon_look": _change("weapon", weapon_index)
 		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1
 		if key == "outfit": _show_outfit_rows(value)
 		if key == "headgear":
 			for row in gear_rows: row.visible = value > 0
 		if key == "cloak" and crest_row: crest_row.visible = value != SCARF_CLOAK
-		if key in ["arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
+		if key in ["body_scale","arms","head_scale","neck_offset","torso_offset","legs"]: _layout()
 		return
 	for button in actions.get_children():
 		actions.remove_child(button)
@@ -245,6 +255,7 @@ func _category(title: String) -> void:
 	button.add_theme_color_override("font_pressed_color", ACCENT)
 	button.pressed.connect(func(): pages.current_tab = index)
 	categories.add_child(button)
+	if title in ["顔", "表情", "ヘア", "衣装"]: human_categories.append(button)
 
 	var stack := VBoxContainer.new()
 	pages.add_child(stack)
@@ -286,6 +297,9 @@ func _ui() -> void:
 	pages.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	details.add_child(pages)
 	_category("体型")
+	_pick("素体","base_model",BODIES.values())
+	_slider("体の大きさ","body_scale",100,200)
+	fields.body_scale.get_parent().get_parent().hide()
 	_pick("性別","female",["男性","女性"])
 	_pick("体型","body_type",["標準","パワー型","細身","がっしり","下半身太め","ぽっちゃり"])
 	_slider("頭の大きさ","head_scale",80,120)
@@ -509,14 +523,17 @@ func _layout() -> void:
 	var height := 1.14+.33*(leg_ratio-1.)+combat.torso_offset+combat.neck_offset
 	# A weapon reaches well past the body (the greatsword stands over the head): pull back and look a little higher.
 	var armed := 0. if combat.kind.is_empty() else 1.
-	var span := 1.15 + .9 * maxf(combat.reach - 1.15, 0.)
+	var span := (1.15 + .9 * maxf(combat.reach - 1.15, 0.)) * size_ratio()
+	height *= size_ratio()
 	if mounted:
-		height += Horse.SIZE * Horse.SEAT - combat.HIP.y * leg_ratio
+		height += Horse.SIZE * Horse.SEAT - combat.HIP.y * leg_ratio * size_ratio()
 		span = 1.70
 	var headroom: float = guardians.headroom()
 	camera.size = maxf((height+headroom+.30)*size.y/maxf(size.y-90,1.),span*size.y/maxf(size.x-sidebar,1.))*(1.+.25*armed)/zoom
+	# Pulled back less than a larger orc grows, so that its size shows.
+	camera.size *= pow(size_ratio(), -.25)
 	# Orbit around the torso at normal zoom and the face at close range.
-	var focus := lerpf((height+headroom)*(.5+.08*armed),height-.33+.155*(head_scale-1.),clampf(zoom-1.,0.,1.))
+	var focus := lerpf((height+headroom)*(.5+.08*armed),height-(.33-.155*(head_scale-1.))*size_ratio(),clampf(zoom-1.,0.,1.))
 	camera.rotation = Vector3(pitch, 0., 0.)
 	var target := Vector3(0,focus,0)
 	if guardians.close:
@@ -562,7 +579,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else GEAR_BASE if key == "gear_base" else GEAR_TRIM if key == "gear_trim" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 1. if key == "guardian_size" else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else GEAR_BASE if key == "gear_base" else GEAR_TRIM if key == "gear_trim" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["body_scale", "ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 1. if key == "guardian_size" else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))

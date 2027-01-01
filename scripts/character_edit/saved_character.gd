@@ -76,7 +76,7 @@ func _ready() -> void:
 		var label := Label3D.new()
 		label.name = "NameLabel"
 		label.text = display_name
-		label.position.y = 1.9 if model is Mini else model.standing_height_m() * FIELD_SCALE + 0.25
+		label.position.y = 1.9 * model.size_ratio() if model is Mini else model.standing_height_m() * FIELD_SCALE + 0.25
 		label.hide()
 		add_child(label)
 	if in_field:

@@ -1,6 +1,14 @@
 extends Node3D
 
 const BASE := "res://assets/characters/tripo/base/mini_"
+const BODIES := {"human": "人間", "orc": "オーク", "high_orc": "ハイオーク"}
+## The bodies with joints and a shader of their own.
+const OrcBody := preload("res://scripts/character_edit/orc_body.gd")
+var human_parts := Node3D.new()
+var orcs := {}
+var base_model := 0
+## The orcs' size slider; see size_ratio().
+var body_scale := 1.
 const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
 # File, then uniform scale, vertical offset, depth and pitch (degrees) around head centre.
 const MINI_CUTS := {
@@ -148,7 +156,7 @@ static func asset_choices() -> Dictionary:
 	var cuts := []
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
-	return {"cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
+	return {"base_model": BODIES.keys(), "cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values(), "headgear": [""] + HEADGEAR.values(),
 		"guardian": Guardians.ids(), "guardian_place": Guardians.PLACES.keys(),
 		"guardian_eyes": Guardians.EYES.keys()}
@@ -214,6 +222,7 @@ func _build_model(settings := {}) -> void:
 	pivot.add_child(turner)
 	combat.turner = turner
 	turner.add_child(combat)
+	turner.add_child(human_parts)
 	var parts := ["male/model", "female/model"]
 	for file in parts + MINI_CUTS.keys() + BEARDS.keys():
 		var fit: Array = MINI_CUTS.get(file, [])
@@ -516,14 +525,46 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 		mat.set_shader_parameter("ex_mouths",preload("res://scripts/character_edit/mini_expression_mouths.svg"))
 	item.material_override = mat
 	item.extra_cull_margin = 1.
-	turner.add_child(item)
+	# The gauntlets; the rest is not for an orc, which has its own painted clothing and face.
+	if part == 9: turner.add_child(item)
+	else: human_parts.add_child(item)
 	models.append(item)
 	materials.append(mat)
+
+## Makes a body of orc_body.gd, with the sliders and the pose as they are on the others.
+func _bring_orc(id: String) -> void:
+	var index := BODIES.keys().find(id)
+	if orcs.has(index): return
+	var item := OrcBody.make(id, _part_scene)
+	if item == null: return
+	var material := item.material_override as ShaderMaterial
+	for uniform: Dictionary in material.shader.get_shader_uniform_list():
+		if material.get_shader_parameter(uniform.name) != null: continue
+		var value: Variant = materials[0].get_shader_parameter(uniform.name)
+		if value != null: material.set_shader_parameter(uniform.name, value)
+	orcs[index] = item
+	turner.add_child(item)
+	models.append(item)
+	materials.append(material)
 
 func _change(key: String, value: Variant) -> void:
 	# Not of the body: shown by the edit screen (guardian_page.gd).
 	if key.begins_with("guardian"): return
 	match key:
+		"base_model":
+			base_model = int(value)
+			var id: String = BODIES.keys()[base_model]
+			if OrcBody.SHAPES.has(id): _bring_orc(id)
+			combat.take_shape(OrcBody.rig(id) if OrcBody.SHAPES.has(id) else {})
+			human_parts.visible = base_model == 0
+			for index in orcs: orcs[index].visible = index == base_model
+			_fit_size()
+			combat.cloaked = base_model == 0 and (cloaked or caped)
+			return
+		"body_scale":
+			body_scale = value
+			_fit_size()
+			return
 		"mouth_shape":
 			mouth = value
 		"brow_type":
@@ -581,6 +622,7 @@ func _change(key: String, value: Variant) -> void:
 			_fit_headgear()
 			var cut_name: String = (MINI_CUTS.keys() + [""])[int(value)]
 			for model in models:
+				if model in orcs.values(): continue
 				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < MINI_CUTS.size())
 				model.material_override.set_shader_parameter("own_sideburns", cut_name in OWN_SIDEBURNS)
 				model.material_override.set_shader_parameter("scalp_tone", SCALP_TONES.get(cut_name, 1.))
@@ -591,7 +633,7 @@ func _change(key: String, value: Variant) -> void:
 			outfit_worn = int(value)
 			_fit_headgear()
 			caped = value in [14, 18]
-			combat.cloaked = cloaked or caped
+			combat.cloaked = base_model == 0 and (cloaked or caped)
 			scarf.visible = value == 2
 			for piece in armor:
 				piece.visible = value == 3
@@ -629,7 +671,7 @@ func _change(key: String, value: Variant) -> void:
 			cloaked = value > 0
 			cloak_worn = int(value)
 			_fit_headgear()
-			combat.cloaked = cloaked or caped
+			combat.cloaked = base_model == 0 and (cloaked or caped)
 			for piece in cloak:
 				piece.visible = value == 1
 			for piece in shoulder_cloak:
@@ -683,7 +725,14 @@ func _fit_ears() -> void:
 ## Metres from the soles to the crown standing upright, without hair or gear, at the edit screen's scale.
 ## Follows mini.gdshader: the base bodies are 1 m tall and the head grows about y = .655.
 func standing_height_m() -> float:
-	return 1. + (1.-.655)*(head_scale-1.) + combat.neck_offset + combat.torso_offset + combat.HIP.y*(leg_ratio-1.)
+	return size_ratio() * (1. + (1.-.655)*(head_scale-1.) + combat.neck_offset + combat.torso_offset + combat.HIP.y*(leg_ratio-1.))
+
+## How much larger than the human mini the body stands, with all it holds.
+func size_ratio() -> float:
+	return 1. if base_model == 0 else body_scale
+
+func _fit_size() -> void:
+	turner.scale = Vector3.ONE * size_ratio()
 
 ## Lays an expression over the chosen eyes, brows and mouth; "" puts them back. False for an unknown id.
 func set_expression(id: String) -> bool:
@@ -734,7 +783,8 @@ func _process(delta: float) -> void:
 		if blink_time >= .22:
 			blink_time = -randf_range(2.6,5.0)
 	if pace:
-		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace],TAU)
+		# Longer legs take as many metres in fewer strides.
+		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace]/size_ratio(),TAU)
 		_change("phase",phase)
 	if gesture == RISE:
 		gesture_time += delta
@@ -828,7 +878,7 @@ func _hop(goal: Vector3, delta: float) -> Vector3:
 
 func _ride(delta: float) -> void:
 	horse.advance(pace, delta)
-	var seat := Vector3(0, Horse.SIZE * (Horse.SEAT + horse.bounce) - combat.HIP.y * leg_ratio, 0)
+	var seat := Vector3(0, Horse.SIZE * (Horse.SEAT + horse.bounce) - combat.HIP.y * leg_ratio * size_ratio(), 0)
 	var hopping := hop_time < HOP_SECONDS
 	pivot.position = _hop(seat, delta) if hopping else seat
 	horse.global_transform = global_transform * Transform3D(pivot.basis, pivot.basis * Vector3(0, 0, -HORSE_BACK))

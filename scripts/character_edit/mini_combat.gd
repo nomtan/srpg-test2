@@ -83,6 +83,8 @@ const BACK_SWORD_RISE := .12
 const BACK_WORN := ["stowed_greatsword", "stowed_greataxe", "stowed_bow", "stowed_staff", "stowed_spear", "stowed_rifle"]
 # Swung in both hands, off the shoulder: mini_greatsword.gd and mini_axe.gd.
 const TWO_HANDED := ["greatsword", "greataxe"]
+# On an orc's shoulder the greatsword stands on its edge: its middle this much higher than a handle's, and a little further out.
+const CARRY_EDGE := Vector3(.012, .045, 0)
 # Nothing to put away: they stay as they are.
 const NOT_WORN := ["", "none"]
 # How far down its length the spear hangs on the back.
@@ -237,6 +239,26 @@ var closed_eye := 0:
 var turned := 0.
 ## The stance a skill left the body in (Heavy.SETTLES), in place of the picked one until it walks, attacks or changes.
 var settled := ""
+## The joints of the body: the human mini's, or those of another one posed by the same rig (take_shape).
+var joint_shoulder := SHOULDER
+var joint_arm := ARM_LANDMARKS
+var joint_neck := NECK
+## How much further out than the human's an empty arm hangs (degrees), and what is worn on the hips and on the back.
+var hang_out := 0.
+var hips_out := 0.
+var rear_out := 0.
+## Half axes (width, depth) of the chest and the belly, which an empty hand stays in front of; zero on the human mini.
+var trunk_size := Vector2.ZERO
+## The top of the left shoulder, where a guardian sits (perch.gd); zero on the human mini.
+var shoulder_seat := Vector3.ZERO
+## Where a weapon carried on the left shoulder lies, and the hand that holds it there, from the shoulder in arm lengths;
+## zero on the human mini, whose stances and gaits are laid out for it.
+var carry_at := Vector3.ZERO
+var carry_hand := Vector3.ZERO
+## Arms of its own, which the gauntlets do not fit.
+var own_arms := false
+## Eyes without pupils.
+var blank_eyes := false
 ## Body sliders: build (shoulder width), arm length and leg length.
 var body := 1.
 var reach := 1.
@@ -320,9 +342,25 @@ func _ready() -> void:
 		rig.add_child(hands[side])
 
 
+## Poses a body with other joints (orc_body.gd, rig()); {} for the human mini again.
+func take_shape(shape: Dictionary) -> void:
+	joint_shoulder = shape.get("shoulder", SHOULDER)
+	joint_arm = shape.get("arm", ARM_LANDMARKS)
+	joint_neck = shape.get("neck", NECK)
+	hang_out = maxf(0., shape.get("hang", ARM_FREE.x) - ARM_FREE.x)
+	hips_out = shape.get("hips", 0.)
+	rear_out = shape.get("rear", 0.)
+	trunk_size = shape.get("trunk", Vector2.ZERO)
+	shoulder_seat = shape.get("seat", Vector3.ZERO)
+	carry_at = shape.get("carry_at", Vector3.ZERO)
+	carry_hand = shape.get("carry_hand", Vector3.ZERO)
+	own_arms = not shape.is_empty()
+	blank_eyes = shape.get("blank_eyes", false)
+
+
 func equip(id: String) -> void:
 	kind = id
-	var geared := gauntlets != null and id == "fists" and not _series().is_empty()
+	var geared := gauntlets != null and not own_arms and id == "fists" and not _series().is_empty()
 	if gauntlets != null: gauntlets.visible = geared
 	_uniform("gauntlets", geared)
 	_turn_body(0.)
@@ -506,8 +544,11 @@ func _own_stance() -> Dictionary:
 
 
 ## A pose of the chosen stance, turned the way it faces. Left in the ground by a skill, the sword stays where it is.
+## Eyes without pupils cannot go back to the foe (_look_ahead): the head does.
 func _face(pose: Dictionary) -> Dictionary:
-	if settled.is_empty(): pose.facing = deg_to_rad(Stances.FACINGS[facing].turn)
+	if settled.is_empty():
+		pose.facing = deg_to_rad(Stances.FACINGS[facing].turn)
+		if blank_eyes: pose.head = Basis(Vector3.UP, -pose.facing) * (pose.head as Basis)
 	return pose
 
 
@@ -520,7 +561,7 @@ func _turn_body(angle: float) -> void:
 ## The whole body off its place: into the air, ahead and out of sight (the spear's leap).
 func _carry_body(pose: Dictionary) -> void:
 	if turner == null: return
-	turner.position = Vector3(0, OUT_OF_SIGHT if pose.get("gone", 0.) > .5 else pose.get("lift", 0.), pose.get("leap", 0.))
+	turner.position = Vector3(0, OUT_OF_SIGHT if pose.get("gone", 0.) > .5 else pose.get("lift", 0.) * turner.scale.y, pose.get("leap", 0.) * turner.scale.y)
 
 
 func _look_ahead() -> void:
@@ -806,11 +847,11 @@ func _leg_length() -> float:
 
 func _fore_to_grip() -> float:
 	# The elbow-to-wrist segment scales; the part of the hand around the handle does not.
-	return (ARM_LANDMARKS.y - ARM_LANDMARKS.x) * reach + (ARM_LANDMARKS.z - ARM_LANDMARKS.y)
+	return (joint_arm.y - joint_arm.x) * reach + (joint_arm.z - joint_arm.y)
 
 
 func _arm_length() -> float:
-	return ARM_LANDMARKS.x * reach + _fore_to_grip()
+	return joint_arm.x * reach + _fore_to_grip()
 
 
 func _pelvis() -> Vector3:
@@ -818,7 +859,7 @@ func _pelvis() -> Vector3:
 
 
 func _shoulder_rest(side: String) -> Vector3:
-	return Vector3(_s(side) * SHOULDER.x * body, SHOULDER.y + torso_offset + HIP.y * (legs - 1.), SHOULDER.z)
+	return Vector3(_s(side) * joint_shoulder.x * body, joint_shoulder.y + torso_offset + HIP.y * (legs - 1.), joint_shoulder.z)
 
 
 func _hip_rest(side: String) -> Vector3:
@@ -1025,7 +1066,7 @@ func _plant_spec() -> Dictionary:
 
 ## The right hand on the hilt of the planted sword (pose.plant); an arm too short for the crouch keeps the body higher.
 func _hold_planted(pose: Dictionary) -> void:
-	var length := (ARM_LANDMARKS.x * reach + _fore_to_grip()) * .99
+	var length := (joint_arm.x * reach + _fore_to_grip()) * .99
 	var way: Vector3 = pose.plant - _shoulder(pose, "R")
 	if way.length() > length:
 		var flat := Vector2(way.x, way.z).length()
@@ -1175,7 +1216,7 @@ func _stowed_arm(pose: Dictionary, side: String, chest: Basis, swing := 0., spee
 	if speed >= 0.:
 		upper = swing * (.34 + .39 * speed) - .14 - .35 * speed
 		elbow = .28 + .91 * speed + .12 * swing
-	var spread := Vector2(deg_to_rad(out.x), deg_to_rad(out.y))
+	var spread := Vector2(deg_to_rad(out.x + hang_out), deg_to_rad(out.y + hang_out))
 	pose["upper_" + side] = (chest * Basis(Vector3.RIGHT, -upper) * Vector3(_s(side) * sin(spread.x), -cos(spread.x), 0)).normalized()
 	pose["fore_" + side] = (chest * Basis(Vector3.RIGHT, -upper - elbow) * Vector3(_s(side) * sin(spread.y), -cos(spread.y), 0)).normalized()
 	_rest_grip(pose, side)
@@ -1207,9 +1248,36 @@ func _hold(pose: Dictionary, side: String, point: Vector3, blade: Vector3, elbow
 ## Two-bone arm IK: the palm to target, the elbow bending toward hint.
 func _reach(pose: Dictionary, side: String, target: Vector3, hint: Vector3) -> void:
 	var shoulder := _shoulder(pose, side)
-	var joints := _two_bone(shoulder, target, ARM_LANDMARKS.x * reach, _fore_to_grip(), hint)
+	if trunk_size != Vector2.ZERO and kind.is_empty(): target = _before_trunk(pose, target)
+	var joints := _two_bone(shoulder, target, joint_arm.x * reach, _fore_to_grip(), hint)
 	pose["upper_" + side] = (joints[0] - shoulder).normalized()
 	pose["fore_" + side] = (joints[1] - joints[0]).normalized()
+
+
+## The right hand's weapon laid on the shoulder of a body broader than the human's: the hand before the chest, the weapon
+## from there over the top of the shoulder, whichever way the trunk leans.
+func _shoulder_weapon(pose: Dictionary) -> void:
+	var chest: Transform3D = pose.chest
+	var mirror := Vector3(-1, 1, 1)
+	var edge := CARRY_EDGE if kind == "greatsword" else Vector3.ZERO
+	var top := chest * ((carry_at + edge) * mirror + Vector3(-joint_shoulder.x * (body - 1.), torso_offset + HIP.y * (legs - 1.), 0))
+	_reach(pose, "R", _shoulder(pose, "R") + chest.basis * (carry_hand * _arm_length() + edge * .7) * mirror, chest.basis * Vector3(-.45, -1, .1))
+	# The greatsword stands on its edge, the axe with its bit up; the other blades lie flat.
+	var across := chest.basis * (Vector3.UP if kind in TWO_HANDED else Vector3.RIGHT)
+	pose.grip_R = _grip(across, top - (_arm_joints(pose, "R")[2] as Vector3))
+	# The fist closes round the handle, whichever way the blade is turned.
+	if kind in TWO_HANDED: pose.loose = 1.
+
+
+## The point, if it lies inside a trunk deeper than the human's, brought out to just before it.
+func _before_trunk(pose: Dictionary, target: Vector3) -> Vector3:
+	var chest: Transform3D = pose.chest
+	var at := chest.affine_inverse() * target
+	var middle := _pelvis().y
+	if at.z < .02 or at.y < middle or at.y > _shoulder_rest("R").y + .02: return target
+	var across := clampf(absf(at.x) / (trunk_size.x + .03), 0., 1.)
+	at.z = maxf(at.z, trunk_size.y * sqrt(1. - across * across) + .035)
+	return chest * at
 
 
 func _two_bone(root: Vector3, target: Vector3, a: float, b: float, hint: Vector3) -> Array:
@@ -1322,7 +1390,7 @@ func _key_weight(time: float, weight_of: Callable) -> float:
 ## The joints of a pose: per side the shoulder, elbow and palm.
 func _arm_joints(pose: Dictionary, side: String) -> Array:
 	var shoulder := _shoulder(pose, side)
-	var elbow: Vector3 = shoulder + pose["upper_" + side] * ARM_LANDMARKS.x * reach
+	var elbow: Vector3 = shoulder + pose["upper_" + side] * joint_arm.x * reach
 	return [shoulder, elbow, elbow + pose["fore_" + side] * _fore_to_grip()]
 
 
@@ -1619,7 +1687,7 @@ func _katana_frames() -> void:
 	worn.basis = Basis(Quaternion(worn.basis.y.normalized(), Vector3.FORWARD)) * worn.basis
 	# The game's clearance in leg lengths falls inside the mini's wide hips: kept clear of them instead.
 	var rest := Gear.KT_SHEATH_REST * _leg_length()
-	rest.x = SHEATH_CLEARANCE
+	rest.x = SHEATH_CLEARANCE + hips_out
 	rest.z += SHEATH_FORWARD
 	worn.origin = _pelvis() + rest
 	sheath_rest = worn
@@ -1872,7 +1940,7 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		var sign_x := _s(side)
 		var hand: Dictionary = spec.hands[side]
 		if hand.get("hip", false):
-			var hip: Vector3 = (pose.hips as Transform3D) * (_pelvis() + HAND_ON_HIP * Vector3(sign_x, 1, 1))
+			var hip: Vector3 = (pose.hips as Transform3D) * (_pelvis() + (HAND_ON_HIP + Vector3(hips_out, 0, 0)) * Vector3(sign_x, 1, 1))
 			_reach(pose, side, hip, Vector3(sign_x, .1, -.6))
 			_lay_hand(pose, side, Vector3(-sign_x * .25, -.45, 1), Vector3(-sign_x, -.15, 0))
 			_rest_grip(pose, side)
@@ -1886,6 +1954,10 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			_hold(pose, side, _arm_joints(pose, "R")[2] + along * hand.shaft, along, hand.elbow)
 			continue
 		if not hand.has("at"): continue
+		if carry_at != Vector3.ZERO and hand.get("blade") == Stances.CARRY_HAND.blade:
+			_shoulder_weapon(pose)
+			if hand.has("slide"): pose.slide_R = hand.slide
+			continue
 		var target: Vector3 = from + (hand.at + drift) * _arm_length()
 		if spec.hands.L.has("handle") or kind in TWO_HANDED and spec.hands.L.has("shaft"):
 			if side == "R":
@@ -1944,8 +2016,8 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			"greataxe": Axe.FOOT - height}.get(kind, GREATSWORD_SLIDE)
 	if kind == "staff": pose.wrist_R = 1.
 	if spec.get("mirrors", false) and facing == "left": pose = _mirrored(pose)
-	_face(pose)
 	if spec.get("aside", false): pose.facing = 0.
+	else: _face(pose)
 	return pose
 
 
@@ -2031,7 +2103,8 @@ func _walk_pose() -> Dictionary:
 			if side == "R" and kind in ["sword_shield", "sword_only"]:
 				# The walk's upright frame: a run's lean would tip the sword into the ground.
 				frame = Basis(Vector3.UP, deg_to_rad(spec.walk.turn))
-			_gait_hold(pose, side, frame, Gait._side_hold(style, side), swing[side])
+			if side == "R" and kind in TWO_HANDED and carry_at != Vector3.ZERO: _shoulder_weapon(pose)
+			else: _gait_hold(pose, side, frame, Gait._side_hold(style, side), swing[side])
 	match kind:
 		"bow":
 			_bow_arms(pose, Gear.BW_READY)
@@ -2304,7 +2377,7 @@ func _apply(pose: Dictionary) -> void:
 		staff.transform = Transform3D(held, hands.R.position + held.y * pose.get("slide_R", 0.))
 	if on_back():
 		var tip := Gear.GS_BACK_TIP.normalized()
-		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16)
+		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16 - rear_out)
 		if cloaked: back.z -= CLOAK_SHIELD_OUT
 		if kind == "stowed_greatsword":
 			back -= tip * .29
@@ -2322,22 +2395,22 @@ func _apply(pose: Dictionary) -> void:
 		hands.R.transform = pose.chest * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), back)
 	elif kind == "stowed_dual_daggers":
 		for side: String in ["R", "L"]:
-			var at := _pelvis() + Vector3(_s(side) * HIP_DAGGER_GRIP.x, HIP_DAGGER_GRIP.y * _leg_length(), HIP_DAGGER_GRIP.z)
+			var at := _pelvis() + Vector3(_s(side) * (HIP_DAGGER_GRIP.x + hips_out), HIP_DAGGER_GRIP.y * _leg_length(), HIP_DAGGER_GRIP.z)
 			hands[side].transform = pose.hips * _on_hip(at, HIP_DAGGER_DROP, HIP_DAGGER_LENGTH, HIP_DAGGER_FLARE, _s(side))
 	elif kind == "stowed_fists":
 		for side: String in ["R", "L"]:
-			var at := _pelvis() + Vector3(_s(side) * HIP_GAUNTLET_CUFF.x, HIP_GAUNTLET_CUFF.y * _leg_length(), HIP_GAUNTLET_CUFF.z)
+			var at := _pelvis() + Vector3(_s(side) * (HIP_GAUNTLET_CUFF.x + hips_out), HIP_GAUNTLET_CUFF.y * _leg_length(), HIP_GAUNTLET_CUFF.z)
 			hands[side].transform = pose.hips * _on_hip(at, HIP_GAUNTLET_DROP, HIP_GAUNTLET_LENGTH, HIP_GAUNTLET_FLARE, _s(side))
 	elif kind == "stowed_katana":
 		_katana_frames()
 		hands.R.transform = pose.hips * sheath_rest
 	elif kind in ["stowed_sword_only", "stowed_sword_shield"]:
 		var at := _pelvis() + HIP_SWORD_GRIP * _leg_length()
-		at.x = HIP_SWORD_GRIP.x
+		at.x = HIP_SWORD_GRIP.x + hips_out
 		at.z = HIP_SWORD_GRIP.z - (TIPS.sword_only - tip()) * HIP_SWORD_BACK
 		hands.R.transform = pose.hips * _on_hip(at, HIP_SWORD_DROP, HIP_SWORD_LENGTH, HIP_SWORD_FLARE, 1.)
-		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, -.14)
-		back.x = 0.
+		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, 0)
+		back = Vector3(0, back.y, SHOULDER.z - .14 - rear_out)
 		var lean := Basis.IDENTITY
 		if cloaked:
 			back.z -= CLOAK_SHIELD_OUT
@@ -2346,7 +2419,7 @@ func _apply(pose: Dictionary) -> void:
 	for material: ShaderMaterial in materials:
 		for key: String in values:
 			material.set_shader_parameter(key, values[key])
-	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, NECK + neck_offset + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
+	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, joint_neck + neck_offset + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
 	rig.reset_bone_poses()
 
 
