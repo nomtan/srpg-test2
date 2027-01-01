@@ -44,7 +44,7 @@ const LID_RISE := 0.12
 @export var enemy_id := "goblin"
 @export var display_name := "ゴブリン"
 @export var model_scene: PackedScene
-@export_enum("none", "scimitar", "hand_axe", "longsword", "staff", "zaifer_sword") var weapon_id := "scimitar"
+@export_enum("none", "scimitar", "hand_axe", "longsword", "staff", "zaifer_sword", "orc_staff") var weapon_id := "scimitar"
 @export_enum("none", "round", "kite") var shield_id := "round"
 @export var max_hp := 3
 ## Tactical cells (2 m) per side of the square the enemy takes up on the battle grid.

@@ -1,8 +1,9 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/world_jrpg/lumiere_world.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/goblin.tscn" id="goblin"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/boar.tscn" id="boar"]
+[ext_resource type="PackedScene" path="res://scenes/characters/enemies/orc_mage.tscn" id="orc_mage"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/bear_claude.tscn" id="bear_claude"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/golem.tscn" id="golem"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/chimera.tscn" id="chimera"]
@@ -24,7 +25,7 @@
 script = ExtResource("1")
 player_spawn_position = Vector3(150, 0, 300)
 seed_trees = true
-field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("boar"), ExtResource("golem"), ExtResource("chimera"), ExtResource("bear_claude"), ExtResource("zaifer")])
+field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("boar"), ExtResource("golem"), ExtResource("chimera"), ExtResource("bear_claude"), ExtResource("zaifer"), ExtResource("orc_mage")])
 enemy_offset = 9.0
 enemy_gap = 2
 field_boss = ExtResource("zaifer2")

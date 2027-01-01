@@ -37,6 +37,8 @@ func _run() -> void:
 	for id: String in Editor.MONSTERS: _check_clips(id)
 	editor.show_monster("bear_claude")
 	_check_paws()
+	editor.show_monster("orc_mage")
+	_check_orc_mage()
 	editor.show_monster("golem")
 	_check_waves()
 	editor.show_monster("chimera")
@@ -108,7 +110,7 @@ func _check_clips(id: String) -> void:
 		for entry: Array in Editor.MONSTERS[id].attacks + Editor.REACTIONS + Editor.MOVES: clips.append(entry[1] + ("" if stance.is_empty() else "_" + stance))
 	for clip in clips:
 		if not player.has_animation(clip):
-			_check(id in ["goblin", "golem", "chimera", "zaifer"] and clip.begins_with("run") or id == "zaifer2" and clip in ["walk", "run"], "%s has no %s" % [id, clip])
+			_check(id in ["goblin", "orc_mage", "golem", "chimera", "zaifer"] and clip.begins_with("run") or id == "zaifer2" and clip in ["walk", "run"], "%s has no %s" % [id, clip])
 			continue
 		player.play(clip, 0.)
 		var length := player.get_animation(clip).length
@@ -171,6 +173,79 @@ func _check_paws() -> void:
 			_check(paw.y > fx._place("Head").origin.y, "bear_claude %s: the %s paw starts over the head" % [clip, blow[0]])
 			player.seek(fx.when(blow[2]), true)
 			_check(fx._place(blow[0] + "Hand").origin.y < paw.y * .5, "bear_claude %s: the %s paw comes down" % [clip, blow[0]])
+
+
+## The orc mage: in every stance the staff comes down ahead from over the shoulder, its foot strikes the ground for the curse,
+## it stays out of the ground elsewhere, and the fire burns over the palm until it is thrown ahead. He blinks, both eyes at once.
+func _check_orc_mage() -> void:
+	var monster: Node3D = editor.monster
+	var fx: Node3D = monster.get_node("Model/Fx")
+	var player: AnimationPlayer = monster.animation_player
+	_check(monster.weapon_id == "orc_staff" and fx.reach > .5, "orc_mage: holds his staff")
+	var staff := func(clip: String, time: float, along: float) -> Vector3:
+		player.play(clip, 0.)
+		player.seek(time, true)
+		fx._follow_sword()
+		return fx.sword.transform * Vector3(0, along, 0)
+	for stance: String in Editor.MONSTERS.orc_mage.stances:
+		var suffix := "" if stance.is_empty() else "_" + stance
+		editor.play_move("idle")
+		editor.take_stance(stance)
+		_check(player.current_animation == "idle" + suffix, "orc_mage: stands in the stance picked, %s" % player.current_animation)
+		for clip: String in ["idle", "walk"]: _check(player.get_animation(clip + suffix).loop_mode == Animation.LOOP_LINEAR, "orc_mage: %s%s goes on" % [clip, suffix])
+		var grip: Vector3 = staff.call("idle" + suffix, 0., 0.)
+		var way: Vector3 = (staff.call("idle" + suffix, 0., 1.) - grip).normalized()
+		match stance:
+			"": _check(way.y > .95 and absf(way.z) < .1, "orc_mage: the staff stands upright, %s" % way)
+			"tilt": _check(way.y > .85 and way.z > .2 and way.z < .5, "orc_mage: the staff leans a little ahead, %s" % way)
+			"shoulder":
+				var shoulder: Vector3 = fx._place("RightArm").origin
+				var over := grip + way * ((shoulder.z - grip.z) / way.z)
+				_check(way.z < -.7 and way.y > .2, "orc_mage: the staff lies back over the shoulder, %s" % way)
+				_check(over.y > shoulder.y and over.y < shoulder.y + .2 and absf(over.x - shoulder.x) < .17, "orc_mage: it lies on the shoulder %s, not at %s" % [shoulder, over])
+		for entry: Array in Editor.MONSTERS.orc_mage.attacks + Editor.REACTIONS:
+			editor.play_once(entry[1])
+			_check(player.current_animation == entry[1] + suffix, "orc_mage: %s in the stance, %s" % [entry[1], player.current_animation])
+			_check(staff.call(entry[1] + suffix, 0., 0.).distance_to(grip) < .03, "orc_mage: %s%s starts from the stance" % [entry[1], suffix])
+		var drawn: Vector3 = staff.call("attack" + suffix, fx.when(14), fx.reach)
+		var struck: Vector3 = staff.call("attack" + suffix, fx.when(20), fx.reach)
+		_check(drawn.y > .8 and drawn.z < 0. and struck.z > .6 and struck.y < .5, "orc_mage attack%s: from over the shoulder %s down ahead %s" % [suffix, drawn, struck])
+		var blow: Array = fx.cues["attack" + suffix].filter(func(cue: Array) -> bool: return cue[0] == "hit")[0]
+		_check((fx._place(blow[2]).origin + blow[3]).distance_to(fx.sword.transform * Vector3(0, fx.reach * .75, 0)) < .2, "orc_mage attack%s: the hit shows at the skull" % suffix)
+		var high: Vector3 = staff.call("attack_curse" + suffix, fx.when(20), -.48)
+		var low: Vector3 = staff.call("attack_curse" + suffix, fx.when(23), -.48)
+		_check(high.y > .1 and low.y < .03, "orc_mage attack_curse%s: the staff's foot comes down on the ground, %.3f to %.3f" % [suffix, high.y, low.y])
+		for clip: String in ["idle", "walk", "attack", "attack_fire", "attack_curse", "attack_skill", "guard", "hit", "death"]:
+			var least := INF
+			var at := 0.
+			for frame in int(player.get_animation(clip + suffix).length * FPS):
+				for along: float in [-.48, fx.reach * .8]:
+					var y: float = staff.call(clip + suffix, frame / FPS, along).y
+					if y < least: at = frame
+					least = minf(least, y)
+			_check(least > -.05, "orc_mage %s%s: the staff is in the ground at %d, %.3f" % [clip, suffix, at, least])
+		_check(fx.palm_size("idle" + suffix, 0.) == 1. and fx.palm_size("attack_fire" + suffix, fx.when(25)) > 2. and fx.palm_size("attack_fire" + suffix, fx.when(30)) == 0., "orc_mage: the fire swells in the palm and leaves it")
+		player.play("attack_fire" + suffix, 0.)
+		player.seek(fx.when(27), true)
+		_check(fx.palm().z > .25, "orc_mage attack_fire%s: the palm is pushed out ahead, %s" % [suffix, fx.palm()])
+		_check(fx.roar.bursts.has("attack_skill" + suffix), "orc_mage: the skill's light")
+	editor.take_stance("")
+	editor.play_move("idle")
+	var blinks := 0
+	var was := 0.
+	for step in int(monster.BLINK_EVERY[0] * 3. * 120.):
+		monster._awake = step / 120.
+		var shut: float = monster.eyes_shut()[0]
+		if shut > .99 and was <= .99: blinks += 1
+		was = shut
+	_check(blinks == 3, "orc_mage: blinks %d times in three turns" % blinks)
+	var eyes := [0, 0]
+	for mesh: MeshInstance3D in monster._lidded:
+		var arrays := mesh.mesh.surface_get_arrays(0)
+		if arrays[Mesh.ARRAY_TEX_UV2] == null: continue
+		for index in arrays[Mesh.ARRAY_TEX_UV2].size():
+			if arrays[Mesh.ARRAY_TEX_UV2][index].distance_to(Vector2(40, 1)) < 1.2: eyes[0 if arrays[Mesh.ARRAY_VERTEX][index].x < 0. else 1] += 1
+	_check(eyes[0] > 20 and eyes[1] > 20, "orc_mage: the model records both his eyes, %s" % [eyes])
 
 
 ## The golem: every shockwave leaves when what sends it, raised high before, strikes the ground.

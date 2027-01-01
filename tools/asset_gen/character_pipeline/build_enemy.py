@@ -15,7 +15,7 @@ The cut-out weapon and shield, plus project weapons re-posed into the same frame
 assets/characters/enemy/equipment/{weapon,shield}/<id>/model.glb.
 
     blender -b --factory-startup --python tools/asset_gen/character_pipeline/build_enemy.py -- --id goblin
-    (--id wolf for the wolf, --id boar for the boar, --id chimera for the chimera, --id zaifer for Zaifer, --id zaifer2 for his second form; add --preview <dir> to render a contact sheet of every clip)
+    (--id wolf for the wolf, --id boar for the boar, --id chimera for the chimera, --id zaifer for Zaifer, --id zaifer2 for his second form, --id orc_mage for the orc mage; add --preview <dir> to render a contact sheet of every clip)
 
 Blender is metres and Z-up, the model faces -Y (glTF/Godot +Z). Bone rotations below are given in
 armature axes: +X pitches an upward bone forward and swings a downward bone back, +Z turns toward
@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import enemy_bear_claude  # noqa: E402
 import enemy_chimera  # noqa: E402
 import enemy_golem  # noqa: E402
+import enemy_orc_mage  # noqa: E402
 import enemy_zaifer  # noqa: E402
 import enemy_zaifer2  # noqa: E402
 import enemy_zaifer2_2  # noqa: E402
@@ -244,6 +245,9 @@ ENEMIES = {
     'chimera': {'bones': enemy_chimera.BONES, 'clean': enemy_chimera.clean, 'midline': ((-.2, enemy_chimera.MID), (.2, enemy_chimera.MID)),
                 'skin_smooth': enemy_chimera.smoothing, 'rigid': enemy_chimera.RIGID, 'weights': enemy_chimera.weights, 'finish': enemy_chimera.eyelids,
                 'preview': {'scale': 1.45, 'target': (0, 0, .36), 'direction': (1, -1, .35)}},
+    'orc_mage': {'bones': enemy_orc_mage.BONES, 'clean': enemy_orc_mage.clean, 'keep_x': True, 'weights': enemy_orc_mage.weights,
+                 'held': enemy_orc_mage.STAFF | {'prepare': enemy_orc_mage.prepare_staff},
+                 'preview': {'scale': 1.9, 'target': (0, -.1, .55), 'direction': (-.6, -1, .2)}},
     # 'held': a sword that comes as a model of its own, and where the hand holds it (enemy_zaifer.py SWORD).
     'zaifer': {'source': 'devil/0001_zaifer', 'bones': enemy_zaifer.BONES, 'piece_gap': .015, 'remove_inside': [], 'keep_x': True,
                'weights': enemy_zaifer.weights, 'held': enemy_zaifer.SWORD,
@@ -614,6 +618,8 @@ def library_part(kind, part_id, entry):
     for extra in set(bpy.data.objects) - before - {obj}:
         bpy.data.objects.remove(extra)
     obj.name = obj.data.name = part_id
+    if 'prepare' in entry:
+        entry['prepare'](obj)
     co = np.array([v.co[:] for v in obj.data.vertices])
     if kind == 'weapon':
         # Grip frame in Blender terms: +Z along the blade (glTF +Y).
@@ -1195,6 +1201,7 @@ CLIPS = {
     'bear_claude': enemy_bear_claude.CLIPS,
     'boar': BOAR_CLIPS,
     'golem': enemy_golem.CLIPS,
+    'orc_mage': enemy_orc_mage.CLIPS,
     'chimera': enemy_chimera.CLIPS,
     'zaifer': enemy_zaifer.CLIPS,
     'zaifer2': enemy_zaifer2.CLIPS,
@@ -1240,7 +1247,7 @@ FINE = {'goblin': (FINE_CLIPS, FINE_FPS / FPS), 'boar': (BOAR_FAST, BOAR_PACE),
         'zaifer2_2': (enemy_zaifer2.FAST, enemy_zaifer2.FINE_FPS / FPS),
         'zaifer2_3': (enemy_zaifer2.FAST, enemy_zaifer2.FINE_FPS / FPS)}
 GROUNDED_FROM = {'goblin': {'death': death_frame(38)}, 'wolf': {'death': death_frame(38)}, 'grimm': {'death': death_frame(38)},
-                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}, 'chimera': {}, 'zaifer': {}, 'zaifer2': {}, 'zaifer2_2': {}, 'zaifer2_3': {}}
+                 'skeleton': {'death': death_frame(38)}, 'boar': {}, 'bear_claude': {}, 'golem': {}, 'orc_mage': {'death' + ending: enemy_orc_mage.FALL_TO for ending in enemy_orc_mage.STANCES}, 'chimera': {}, 'zaifer': {}, 'zaifer2': {}, 'zaifer2_2': {}, 'zaifer2_3': {}}
 
 
 def euler_quaternion(xyz):
