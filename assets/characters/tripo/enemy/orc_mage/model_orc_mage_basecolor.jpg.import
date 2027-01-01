@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4cktbkolnm4e"
-path="res://.godot/imported/model_orc_warlock_basecolor.jpg-3a0fa27698d2b6619c65a5db6862bb01.ctex"
+uid="uid://dtfsxus562om7"
+path="res://.godot/imported/model_orc_mage_basecolor.jpg-99e0f869a1b66e072f60200f0124976b.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "97a5f2156eddec6c232dbb76412b85e4"
+"md5": "aa140a55977aea927eb61bd5361b6cd2"
 }
 
 [deps]
 
-source_file="res://assets/characters/enemy/orc_mage/model_orc_warlock_basecolor.jpg"
-dest_files=["res://.godot/imported/model_orc_warlock_basecolor.jpg-3a0fa27698d2b6619c65a5db6862bb01.ctex"]
+source_file="res://assets/characters/tripo/enemy/orc_mage/model_orc_mage_basecolor.jpg"
+dest_files=["res://.godot/imported/model_orc_mage_basecolor.jpg-99e0f869a1b66e072f60200f0124976b.ctex"]
 
 [params]
 

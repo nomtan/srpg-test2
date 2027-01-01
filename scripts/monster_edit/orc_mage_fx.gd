@@ -2,7 +2,7 @@ extends "res://scripts/monster_edit/monster_fx.gd"
 ## The orc mage's effects: the fire over his left palm, the bolt he throws of it, the ring of it that rises where he
 ## rams his staff into the ground. The skill has the human sword's light, its pillar standing on the staff.
 ## The clips of his other stances (<clip>_shoulder, <clip>_tilt) go off alike.
-## Cues, frames as in enemy_orc_mage.py: monster_fx.gd's, and
+## Cues, frames as in enemy_orc.py: monster_fx.gd's, and
 ## bolt [the frame it leaves the palm], curse [the frame the staff strikes, seed].
 const CastFx := preload("res://scripts/character_edit/mini_cast_fx.gd")
 const STANCES := ["", "_shoulder", "_tilt"]
@@ -27,7 +27,7 @@ const PALM := {
 	"death": [[0, 1.], [20, .7], [36, 0.]],
 }
 ## The middle of the palm in the hand's bone space is found at rest: this far from the wrist, in the model's space.
-const PALM_AT := Vector3(.08, .065, .075)
+const PALM_AT := Vector3(-.035, -.075, .035)
 ## The bolt: how far it flies, how long, and how long its burst lasts (seconds).
 const BOLT_FAR := 1.65
 const BOLT_TIME := .34

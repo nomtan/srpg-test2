@@ -44,7 +44,7 @@ const LID_RISE := 0.12
 @export var enemy_id := "goblin"
 @export var display_name := "ゴブリン"
 @export var model_scene: PackedScene
-@export_enum("none", "scimitar", "hand_axe", "longsword", "staff", "zaifer_sword", "orc_staff") var weapon_id := "scimitar"
+@export_enum("none", "scimitar", "hand_axe", "longsword", "staff", "zaifer_sword", "orc_staff", "orc_hammer", "orc_club", "orc_axe") var weapon_id := "scimitar"
 @export_enum("none", "round", "kite") var shield_id := "round"
 @export var max_hp := 3
 ## Tactical cells (2 m) per side of the square the enemy takes up on the battle grid.
@@ -388,6 +388,7 @@ func _equip(kind: String, id: String) -> void:
 		attachment.add_child(socket_frame)
 	var frame := attachment.get_node("Frame") as Node3D
 	for child in frame.get_children():
+		_lidded = _lidded.filter(func(mesh: MeshInstance3D) -> bool: return not child.is_ancestor_of(mesh) and mesh != child)
 		child.queue_free()
 	if id == "none" or id.is_empty(): return
 	var scene := load("%s/%s/%s/model.glb" % [EQUIPMENT_ROOT, kind, id]) as PackedScene

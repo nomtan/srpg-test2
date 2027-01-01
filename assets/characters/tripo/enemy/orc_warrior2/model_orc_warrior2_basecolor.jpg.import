@@ -2,23 +2,24 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bayj2ty4mdkbg"
-path="res://.godot/imported/model_orc_warlock_basecolor_clean.png-503503e6c36e5fd5f4970d0db869a825.ctex"
+uid="uid://poustebffwd0"
+path.s3tc="res://.godot/imported/model_orc_warrior2_basecolor.jpg-c0a5a98437f7da7c14696ce2e33aa5d3.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "d0034f64459058468b743ca07fd8c5a0"
+"md5": "2fd7ea6a5651d3ccdbcf691f2c0517ab"
 }
 
 [deps]
 
-source_file="res://assets/characters/enemy/orc_mage/model_orc_warlock_basecolor_clean.png"
-dest_files=["res://.godot/imported/model_orc_warlock_basecolor_clean.png-503503e6c36e5fd5f4970d0db869a825.ctex"]
+source_file="res://assets/characters/tripo/enemy/orc_warrior2/model_orc_warrior2_basecolor.jpg"
+dest_files=["res://.godot/imported/model_orc_warrior2_basecolor.jpg-c0a5a98437f7da7c14696ce2e33aa5d3.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

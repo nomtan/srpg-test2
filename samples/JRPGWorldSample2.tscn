@@ -4,6 +4,10 @@
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/goblin.tscn" id="goblin"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/boar.tscn" id="boar"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/orc_mage.tscn" id="orc_mage"]
+[ext_resource type="PackedScene" path="res://scenes/characters/enemies/orc_warrior1.tscn" id="orc_warrior1"]
+[ext_resource type="PackedScene" path="res://scenes/characters/enemies/orc_warrior2.tscn" id="orc_warrior2"]
+[ext_resource type="PackedScene" path="res://scenes/characters/enemies/orc_warrior3.tscn" id="orc_warrior3"]
+[ext_resource type="PackedScene" path="res://scenes/characters/enemies/orc_warrior4.tscn" id="orc_warrior4"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/bear_claude.tscn" id="bear_claude"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/golem.tscn" id="golem"]
 [ext_resource type="PackedScene" path="res://scenes/characters/enemies/chimera.tscn" id="chimera"]
@@ -25,7 +29,7 @@
 script = ExtResource("1")
 player_spawn_position = Vector3(150, 0, 300)
 seed_trees = true
-field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("boar"), ExtResource("golem"), ExtResource("chimera"), ExtResource("bear_claude"), ExtResource("zaifer"), ExtResource("orc_mage")])
+field_enemies = Array[PackedScene]([ExtResource("goblin"), ExtResource("boar"), ExtResource("golem"), ExtResource("chimera"), ExtResource("bear_claude"), ExtResource("zaifer"), ExtResource("orc_mage"), ExtResource("orc_warrior1"), ExtResource("orc_warrior2"), ExtResource("orc_warrior3"), ExtResource("orc_warrior4")])
 enemy_offset = 9.0
 enemy_gap = 2
 field_boss = ExtResource("zaifer2")

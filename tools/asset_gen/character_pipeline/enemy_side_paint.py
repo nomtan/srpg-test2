@@ -56,9 +56,10 @@ def ball(p, at, radius):
     return np.linalg.norm(p - np.array(at), axis=1) < radius
 
 
-def ink_off(mesh, rules=None, dark=.15, side=.62, thick=.008, full=.72, step=.0022):
+def ink_off(mesh, rules=None, finish=None, dark=.15, side=.62, thick=.008, full=.72, step=.0022):
     """rules(place, facing) gives, for points (n, 3), any of: 'keep' those that stay as drawn, 'force' those whose ink goes whichever
-    way they face, 'bone' those that are bone, and take its colour rather than that of what it sits on, 'dark' their own `dark`.
+    way they face, 'bone' those that are bone, and take its colour rather than that of what it sits on, 'dark', 'side' and 'full' their own.
+    finish(place, facing, color) paints over the result, for texels (n, 3).
     dark: brightness below which paint is ink. side: a point faces sideways if its normal has less than this along Y.
     thick: ink filling more than `full` of a ball of this radius is a smear, not a line. step: spacing of the samples."""
     node = next(n for n in mesh.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE')
@@ -74,10 +75,10 @@ def ink_off(mesh, rules=None, dark=.15, side=.62, thick=.008, full=.72, step=.00
     pick = np.unique(key, return_index=True)[1]
     p, n, c = at[pick], way[pick], color[pick]
     lum = c @ LUM
-    rule = {'keep': np.zeros(len(p), bool), 'force': np.zeros(len(p), bool), 'bone': np.zeros(len(p), bool), 'dark': np.full(len(p), dark)}
+    rule = {'keep': np.zeros(len(p), bool), 'force': np.zeros(len(p), bool), 'bone': np.zeros(len(p), bool), 'dark': np.full(len(p), dark), 'side': np.full(len(p), side), 'full': np.full(len(p), full)}
     rule |= rules(p, n) if rules else {}
     ink = lum < rule['dark']
-    may = ((np.abs(n[:, 1]) < np.where(rule['bone'], .85, side)) | rule['force']) & ~rule['keep']
+    may = ((np.abs(n[:, 1]) < np.where(rule['bone'], .85, rule['side'])) | rule['force']) & ~rule['keep']
     everything = _tree(p)
     near = {}
     share = np.zeros(len(p))
@@ -86,7 +87,7 @@ def ink_off(mesh, rules=None, dark=.15, side=.62, thick=.008, full=.72, step=.00
         near[i] = hits
         share[i] = ink[hits].mean()
     core = np.zeros(len(p), bool)
-    core[(share > np.where(rule['force'], .1, np.where(rule['bone'], .5, full))) & may] = True
+    core[(share > np.where(rule['force'], .1, np.where(rule['bone'], .5, rule['full']))) & may] = True
     smear = core.copy()
     for i in np.nonzero(core)[0]:
         smear[near[i]] = True
@@ -141,6 +142,8 @@ def ink_off(mesh, rules=None, dark=.15, side=.62, thick=.008, full=.72, step=.00
     rows_in = (new[:, 0] >= 0) & (dim[low] < .93 * (new @ LUM))
     out[low[rows_in]] = new[rows_in]
     changed = int(rows_in.sum())
+    if finish:
+        out = finish(at, way, out)
     flat = px.reshape(h * w, -1)
     flat[rows, :3] = out
     import bpy

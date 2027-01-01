@@ -20,6 +20,8 @@ instance uniform float dissolve = 0.0;
 instance uniform vec3 lids = vec3(0.0);
 uniform vec3 lid_colors[3] : source_color;
 
+#include "orc_face.gdshaderinc"
+
 varying vec3 model_position;
 
 float hash(vec3 p) {
@@ -64,7 +66,17 @@ vec3 with_lids(vec3 color, vec2 at) {
 }
 
 void fragment() {
-	vec3 color = with_lids(texture(base_color_texture, UV).rgb, UV2) * night_tint;
+	vec3 color = texture(base_color_texture, UV).rgb;
+	// Heads 4 and 5 are no heads but an orc's face and tusks (enemy_orc_face.py).
+	if (UV2.x > 140.0) {
+		vec2 at = vec2(UV2.x, 1.0 - UV2.y);
+		vec3 shown = OUTPUT_IS_SRGB ? color : pow(color, vec3(1.0 / 2.2));
+		shown = at.x > 180.0 ? orc_tusk(at - vec2(200.0, 0.0)) : orc_face(shown, (at - vec2(160.0, 0.0)) / 50.0, lids.x);
+		color = OUTPUT_IS_SRGB ? shown : pow(shown, vec3(2.2));
+	} else {
+		color = with_lids(color, UV2);
+	}
+	color *= night_tint;
 	if (dissolve > 0.0) {
 		float n = noise(model_position * noise_scale) * 0.65 + noise(model_position * noise_scale * 2.7) * 0.35;
 		float threshold = dissolve * (1.0 + ember_width) - ember_width * 0.5;

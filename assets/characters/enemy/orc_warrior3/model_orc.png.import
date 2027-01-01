@@ -2,23 +2,24 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d07euqw3mvaex"
-path="res://.godot/imported/model_orc_staff_basecolor.jpg-304380947f2615de71f9a3ca4a3d882b.ctex"
+uid="uid://c72hrdi2bg2it"
+path.s3tc="res://.godot/imported/model_orc.png-6dcd67a07f631f174a66678ee29ad900.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "3c0374c21c65e5138eedf322cf195986"
+"md5": "e3c2d38097b3215f89d91792f1af76ca"
 }
 
 [deps]
 
-source_file="res://assets/characters/enemy/equipment/weapon/orc_staff/model_orc_staff_basecolor.jpg"
-dest_files=["res://.godot/imported/model_orc_staff_basecolor.jpg-304380947f2615de71f9a3ca4a3d882b.ctex"]
+source_file="res://assets/characters/enemy/orc_warrior3/model_orc.png"
+dest_files=["res://.godot/imported/model_orc.png-6dcd67a07f631f174a66678ee29ad900.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

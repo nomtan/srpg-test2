@@ -26,19 +26,23 @@ var roar: Node3D
 
 func setup(monster: Node3D, id: String) -> void:
 	super.setup(monster, id)
-	cues = BLOWS.duplicate(true)
-	var pace: Dictionary = PACE[id]
+	cues = _blows()
+	var pace: Dictionary = PACE.get(id, {})
 	for clip: String in cues:
 		for cue: Array in cues[clip]:
 			cue[1] = when(cue[1]) / pace.get(clip, 1.)
-			if cue[0] == "rush": cue[2] = when(cue[2]) / pace.get(clip, 1.)
+			if cue[0] in ["rush", "sweep"]: cue[2] = when(cue[2]) / pace.get(clip, 1.)
 	roar = CastFx.new()
 	roar.name = "Roar"
 	roar.player = player
 	roar.sword = sword
-	roar.bursts = {"attack_skill": when(BURST_FRAME) / pace.attack_skill}
+	roar.bursts = {"attack_skill": when(BURST_FRAME) / pace.get("attack_skill", 1.)}
 	roar.scale = Vector3.ONE * ROAR_SCALE
 	add_child(roar)
+
+
+func _blows() -> Dictionary:
+	return BLOWS.duplicate(true)
 
 
 func _cue(index: int, cue: Array, time: float, glow: bool) -> void:

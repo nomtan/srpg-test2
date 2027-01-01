@@ -13,7 +13,13 @@ const MUTED := Color("a9adb8")
 ## scene: an enemy_character.gd scene, as placed on the field. yaw: how it first stands (degrees). view: width and
 ## height to keep in sight and shadow: half its footprint (metres).
 ## stances: how it can hold its weapon (enemy_character.gd stance), where there is more than one.
+## race: the heading it stands under in the list, next to the others of its kind.
 ## attacks: [label, clip, note, how much wider the view opens]. fx: its own effects script, where monster_fx.gd is not it.
+const ORC_WEAPONS := {"orc_staff": "髑髏の杖", "orc_hammer": "石の大槌", "orc_club": "棍棒", "orc_axe": "戦斧", "none": "なし"}
+const ORC_BLOWS := [["振り下ろし", "attack", "通常攻撃。武器を肩の後ろへ振りかぶり、正面へ振り下ろす", 1.35],
+	["横薙ぎ", "attack_sweep", "右へ大きくひねり、踏み込んで正面を左へ薙ぎ払う", 1.45],
+	["叩きつけ", "attack_slam", "跳び上がって振りかぶり、地面へ叩きつけて衝撃波を放つ", 1.7],
+	["スキル発動１", "attack_skill", "身をかがめて溜め、胸を張って咆哮", 1.6]]
 const MONSTERS := {
 	"boar": {"label": "猪", "scene": "res://scenes/characters/enemies/boar.tscn", "yaw": 58., "view": Vector2(2.5, 1.5), "shadow": Vector2(.45, .86),
 		"attacks": [["突進", "attack_charge", "地面を掻いて溜め、高速で駆けて体当たり", 1.8], ["頭突き攻撃", "attack_headbutt", "軽く溜めて踏み込み、頭突きから牙を振り上げる", 1.55],
@@ -23,13 +29,21 @@ const MONSTERS := {
 			["３段突き", "attack_thrust", "素早く２回突き、溜めて踏み込み突き", 1.2], ["スキル発動１", "attack_skill", "低く構えて溜め、胸を張って咆哮", 1.4]],
 		"weapons": {"scimitar": "曲刀", "hand_axe": "片手斧", "longsword": "ロングソード", "staff": "杖", "none": "なし"},
 		"shields": {"round": "円盾", "kite": "カイトシールド", "none": "なし"}},
-	"orc_mage": {"label": "オーク魔術師", "scene": "res://scenes/characters/enemies/orc_mage.tscn", "fx": preload("res://scripts/monster_edit/orc_mage_fx.gd"),
+	"orc_mage": {"race": "オーク族", "label": "魔術師", "scene": "res://scenes/characters/enemies/orc_mage.tscn", "fx": preload("res://scripts/monster_edit/orc_mage_fx.gd"),
 		"yaw": 24., "view": Vector2(2.6, 2.3), "shadow": Vector2(.62, .48),
 		"attacks": [["杖の殴打", "attack", "通常攻撃。杖を肩の後ろへ振りかぶり、髑髏を正面へ叩きつける", 1.3],
 			["炎弾", "attack_fire", "左手の炎を大きく燃え上がらせ、正面へ撃ち出す", 1.75],
 			["亡者の呪い", "attack_curse", "杖を掲げて地面へ突き立て、周囲に亡者の炎を呼び起こす", 1.5],
 			["スキル発動１", "attack_skill", "身をかがめて溜め、杖と左手を天へ掲げる", 1.6]],
-		"stances": {"": "標準", "shoulder": "肩に担ぐ", "tilt": "前に傾ける"}, "weapons": {"orc_staff": "髑髏の杖", "none": "なし"}},
+		"stances": {"": "標準", "shoulder": "肩に担ぐ", "tilt": "前に傾ける"}, "weapons": ORC_WEAPONS},
+	"orc_warrior1": {"race": "オーク族", "label": "戦士１", "scene": "res://scenes/characters/enemies/orc_warrior1.tscn", "fx": preload("res://scripts/monster_edit/orc_warrior_fx.gd"),
+		"yaw": 24., "view": Vector2(2.6, 2.3), "shadow": Vector2(.62, .48), "attacks": ORC_BLOWS, "stances": {"": "標準", "shoulder": "肩に担ぐ"}, "weapons": ORC_WEAPONS},
+	"orc_warrior2": {"race": "オーク族", "label": "戦士２", "scene": "res://scenes/characters/enemies/orc_warrior2.tscn", "fx": preload("res://scripts/monster_edit/orc_warrior_fx.gd"),
+		"yaw": 24., "view": Vector2(2.6, 2.3), "shadow": Vector2(.62, .48), "attacks": ORC_BLOWS, "stances": {"": "標準", "shoulder": "肩に担ぐ"}, "weapons": ORC_WEAPONS},
+	"orc_warrior3": {"race": "オーク族", "label": "戦士３", "scene": "res://scenes/characters/enemies/orc_warrior3.tscn", "fx": preload("res://scripts/monster_edit/orc_warrior_fx.gd"),
+		"yaw": 24., "view": Vector2(2.6, 2.3), "shadow": Vector2(.62, .48), "attacks": ORC_BLOWS, "stances": {"": "標準", "shoulder": "肩に担ぐ"}, "weapons": ORC_WEAPONS},
+	"orc_warrior4": {"race": "オーク族", "label": "戦士４", "scene": "res://scenes/characters/enemies/orc_warrior4.tscn", "fx": preload("res://scripts/monster_edit/orc_warrior_fx.gd"),
+		"yaw": 24., "view": Vector2(3.1, 2.7), "shadow": Vector2(.80, .55), "attacks": ORC_BLOWS, "stances": {"": "標準", "shoulder": "肩に担ぐ"}, "weapons": ORC_WEAPONS},
 	"bear_claude": {"label": "熊", "scene": "res://scenes/characters/enemies/bear_claude.tscn", "fx": preload("res://scripts/monster_edit/bear_claude_fx.gd"),
 		"yaw": 48., "view": Vector2(2.6, 1.8), "shadow": Vector2(.53, .83),
 		"attacks": [["通常攻撃", "attack", "右手を振りかぶって振り下ろす", 1.5],
@@ -303,8 +317,17 @@ func _ui() -> void:
 	_label(stack, "モンスターエディット", 17)
 	stack.add_child(HSeparator.new())
 	var group := ButtonGroup.new()
+	var race := ""
 	for key: String in MONSTERS:
-		var button := _button(stack, "%02d    %s" % [list_buttons.size() + 1, MONSTERS[key].label], 48, show_monster.bind(key))
+		var kin: String = MONSTERS[key].get("race", "")
+		if kin != race and not kin.is_empty(): _label(stack, kin, 15, ACCENT)
+		race = kin
+		var parent: Control = stack
+		if not kin.is_empty():
+			parent = MarginContainer.new()
+			parent.add_theme_constant_override("margin_left", 16)
+			stack.add_child(parent)
+		var button := _button(parent, "%02d    %s" % [list_buttons.size() + 1, MONSTERS[key].label], 48, show_monster.bind(key))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.button_group = group
 		list_buttons[key] = button
@@ -378,7 +401,7 @@ func _fill_details() -> void:
 		old.queue_free()
 	clip_buttons.clear()
 	var info: Dictionary = MONSTERS[id]
-	_label(column, info.label, 23, ACCENT)
+	_label(column, (info.get("race", "") + "　" + info.label).lstrip("　"), 23, ACCENT)
 	if info.has("stances"):
 		_section("構え")
 		var ways := HBoxContainer.new()

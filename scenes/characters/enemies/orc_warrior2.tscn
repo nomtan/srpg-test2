@@ -1,0 +1,26 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/character/enemy_character.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/characters/enemy/orc_warrior2/model.glb" id="2"]
+
+[node name="OrcWarrior2" type="Node3D"]
+script = ExtResource("1")
+enemy_id = "orc_warrior2"
+display_name = "オーク戦士２"
+model_scene = ExtResource("2")
+weapon_id = "orc_club"
+shield_id = "none"
+max_hp = 4
+lid_colors = PackedColorArray(0.53, 0.67, 0.42, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+
+[node name="Model" type="Node3D" parent="."]
+scale = Vector3(1.95, 1.95, 1.95)
+
+[node name="NameLabel" type="Label3D" parent="."]
+position = Vector3(0, 2.3, 0)
+billboard = 1
+text = "オーク戦士２"
+font_size = 24
+pixel_size = 0.010
+modulate = Color(1, 0.72, 0.62, 1)
+no_depth_test = false
