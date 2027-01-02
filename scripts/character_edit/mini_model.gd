@@ -12,6 +12,8 @@ var head_parts := Node3D.new()
 ## The cuts that have been fitted to the broad shoulders of those bodies, next to none at all, and how far each is moved
 ## up and forward there.
 const BROAD_CUTS := {"ショート": Vector2(.012,0), "ショート2": Vector2.ZERO, "オールバック": Vector2.ZERO, "オールバック３": Vector2.ZERO, "モヒカン": Vector2.ZERO, "ウルフカット": Vector2(.030,-.010)}
+## The cuts that have been fitted to the heads of the tall humans, and what that adds to the fit in MINI_CUTS or BROAD_MODELS.
+const TALL_CUTS := {"ショート": Vector4.ZERO, "ショート2": Vector4.ZERO, "セミロング": Vector4.ZERO, "ロングヘアー": Vector4.ZERO, "ちょんまげ": Vector4(-.06,.052,.002,0), "モヒカン": Vector4(.08,-.035,-.006,0)}
 ## The cuts that are another model on those bodies, with its fit and shade: the mohawk is that of オーク戦士0001.
 const BROAD_MODELS := {"モヒカン": ["mohawk-broad/hair", Vector4(.942,.088,-.018,0), 1.9]}
 var cut_looks := {} # [cut, broad] -> [mesh, texture]
@@ -22,8 +24,9 @@ var orc_faces := {}
 var base_model := 0
 ## The id of the outfit each body of OrcBody.OUTFITS wears, "" for none.
 var orc_outfits := {}
-## The outfit of the same body that the armour of 人間 - 強靭 has its lower half from, "" for its own, and what is painted on that face.
-var tough_lower := ""
+## The outfit of the same body that an armour of OrcBody.PARTED has its lower half from, by the body, "" for its own.
+var lowers := {}
+## What is painted on the face of 人間 - 強靭. The patch and the ears are for the tall humans too.
 var tough_eyes := 0
 var tough_patch := 0
 var tough_mouth := 0 # OrcBody.paint_mouth()
@@ -189,12 +192,13 @@ static func asset_choices() -> Dictionary:
 	var cuts := []
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
-	return {"base_model": BODIES.keys(), "cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
-		"orc_outfit": [""] + OrcBody.OUTFITS.orc.keys(), "tough_outfit": [""] + OrcBody.OUTFITS.tough.keys(),
-		"tough_lower": [""] + OrcBody.OUTFITS.tough.keys(),
+	var dress := {}
+	for body: String in OrcBody.OUTFITS: dress[body + "_outfit"] = [""] + OrcBody.OUTFITS[body].keys()
+	for body: String in OrcBody.PARTED: dress[body + "_lower"] = [""] + OrcBody.OUTFITS[body].keys()
+	return dress.merged({"base_model": BODIES.keys(), "cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values(), "headgear": [""] + HEADGEAR.values(),
 		"guardian": Guardians.ids(), "guardian_place": Guardians.PLACES.keys(),
-		"guardian_eyes": Guardians.EYES.keys()}
+		"guardian_eyes": Guardians.EYES.keys()})
 
 ## How far the hair reaches out over the nape, to the side and back, for the hood of cloak 0001 to go around it.
 ## Zero for hair that falls past the hood: it hangs over it.
@@ -606,15 +610,28 @@ func orc_id() -> String:
 func has_human_face() -> bool:
 	return orc_id() == "" or OrcBody.shape(orc_id()).has("human_face")
 
-## Whether the body on show can wear the human's hair and beards.
+## Whether the body on show can wear the human's hair.
 func has_human_hair() -> bool:
 	return orc_id() == "" or OrcBody.shape(orc_id()).has("human_hair")
+
+## And its modelled beards.
+func has_human_beard() -> bool:
+	return orc_id() == "" or OrcBody.shape(orc_id()).has("human_beard")
+
+## The cuts that the body on show can have, {} for all.
+func body_cuts() -> Dictionary:
+	if orc_id() == "" or not has_human_hair(): return {}
+	return TALL_CUTS if OrcBody.shape(orc_id()).has("human") else BROAD_CUTS
 
 ## Whether the skin of the body on show takes the human colours.
 func has_human_skin() -> bool:
 	return orc_id() == "" or OrcBody.human(orc_id())
 
-## Whether OrcBody.EYES and the eyepatch can be painted on the face on show.
+## Whether the face on show can have the eyepatch and the other ears.
+func has_patch() -> bool:
+	return OrcBody.patched(orc_id())
+
+## Whether OrcBody.EYES and OrcBody.MOUTHS can be painted on the face on show.
 func has_own_features() -> bool:
 	return OrcBody.featured(orc_id())
 
@@ -641,18 +658,19 @@ func _fit_head() -> void:
 		material.set_shader_parameter("head_only", orc_id() != "")
 		material.set_shader_parameter("head_place", jaw if item in beards else place)
 		material.set_shader_parameter("head_neck", combat.joint_neck)
+		material.set_shader_parameter("head_legs", combat.own_legs)
 		material.set_shader_parameter("outfit", outfit_worn if orc_id() == "" else 0)
 		material.set_shader_parameter("female", female and orc_id() == "")
 	for item in hairstyles:
 		var index: int = item.get_meta("index")
-		var move: Vector2 = BROAD_CUTS.get(MINI_CUTS.keys()[index], Vector2.ZERO) if orc_id() != "" else Vector2.ZERO
 		var cut_name: String = MINI_CUTS.keys()[index]
+		var move: Variant = body_cuts().get(cut_name, Vector2.ZERO)
 		var fit: Vector4 = MINI_CUTS[cut_name][1]
 		if BROAD_MODELS.has(cut_name):
 			var broad := orc_id() != ""
 			if broad: fit = BROAD_MODELS[cut_name][1]
 			_swap_cut(item, cut_name, broad)
-		item.material_override.set_shader_parameter("hair_fit", fit + Vector4(0, move.x, move.y, 0))
+		item.material_override.set_shader_parameter("hair_fit", fit + (move if move is Vector4 else Vector4(0, move.x, move.y, 0)))
 	for i in 2: models[i].visible = orc_id() == "" and female == (i == 1)
 	_fit_ears()
 	_fit_headgear()
@@ -676,6 +694,9 @@ func _dress_orc() -> void:
 	var id := orc_id()
 	if id != "": _bring_orc(id)
 	combat.take_shape(OrcBody.rig(id) if id != "" else {})
+	# Long legs are posed without a weapon as well.
+	combat.materials = materials
+	combat._uniform("rigged", combat.posed() or gesture != "" or mounted)
 	human_parts.visible = id == ""
 	_fit_head()
 	for other: String in orcs: orcs[other].visible = other == id
@@ -684,11 +705,12 @@ func _dress_orc() -> void:
 		if orc_horns > 0: worn.append(ORC_HORNS[orc_horns])
 		if orc_spikes and OrcBody.SHAPES.has(id): worn.append("spikes") # the outfits cover the back and the crown
 		if orc_tail: worn.append("tail")
-	var below: String = OrcBody.OUTFITS.tough.get(tough_lower, "") if OrcBody.wearer(id) == "tough" else ""
+	var wearer := OrcBody.wearer(id)
+	var below: String = OrcBody.OUTFITS[wearer].get(lowers.get(wearer, ""), "") if wearer in OrcBody.PARTED else ""
 	if below != "" and below != id: worn.append(below)
 	else: below = ""
 	if id != "" and OrcBody.shape(id).has("head_of"): worn.append("head")
-	if tough_ears and has_own_features(): worn.append("ears")
+	if tough_ears and has_patch(): worn.append("ears")
 	for which in worn:
 		if orc_parts.has([id, which]): continue
 		_hang_orc(orc_parts, [id, which], OrcBody.head(id, _part_scene) if which == "head" else
@@ -699,8 +721,9 @@ func _dress_orc() -> void:
 	orcs[id].material_override.set_shader_parameter("half", 1 if below != "" else 0)
 	if has_own_features():
 		OrcBody.paint_eyes(orc_head(), tough_eyes)
-		orc_head().material_override.set_shader_parameter("eyepatch", tough_patch)
 		OrcBody.paint_mouth(orc_head(), tough_mouth)
+	if has_patch():
+		orc_head().material_override.set_shader_parameter("eyepatch", tough_patch)
 		orc_head().material_override.set_shader_parameter("ears_off", tough_ears > 0)
 	# The tail of the red subspecies always takes the colour of the skin it is on.
 	var color: Color = orc_skin if orc_tint else OrcBody.shape(id).lid
@@ -718,10 +741,10 @@ func _change(key: String, value: Variant) -> void:
 			_fit_size()
 			combat.cloaked = base_model == 0 and (cloaked or caped)
 			return
-		"orc_outfit", "tough_outfit", "tough_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail":
+		"orc_outfit", "tough_outfit", "long_male_outfit", "long_female_outfit", "tough_lower", "long_male_lower", "long_female_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail":
 			match key:
-				"orc_outfit", "tough_outfit": orc_outfits[key.trim_suffix("_outfit")] = asset_choices()[key][int(value)]
-				"tough_lower": tough_lower = asset_choices().tough_lower[int(value)]
+				"orc_outfit", "tough_outfit", "long_male_outfit", "long_female_outfit": orc_outfits[key.trim_suffix("_outfit")] = asset_choices()[key][int(value)]
+				"tough_lower", "long_male_lower", "long_female_lower": lowers[key.trim_suffix("_lower")] = asset_choices()[key][int(value)]
 				"tough_eyes", "tough_patch", "tough_mouth", "tough_ears": set(key, int(value))
 				"orc_skin": orc_skin = value
 				"orc_horns": orc_horns = int(value)
@@ -871,7 +894,7 @@ func _fit_headgear() -> void:
 	var room := maxf(COLLAR_ROOM.get(outfit_worn, 0.), CLOAK_ROOM.get(cloak_worn, 0.))
 	for item in headgears: item.material_override.set_shader_parameter("cloth_room", room)
 	for item in hairstyles: item.visible = cover == 0 and cut == item.get_meta("index")
-	for item in beards: item.visible = cover != 1 and beard == PAINTED_BEARDS.size() + int(item.get_meta("index"))
+	for item in beards: item.visible = cover != 1 and has_human_beard() and beard == PAINTED_BEARDS.size() + int(item.get_meta("index"))
 	# The hood of cloak 0001 goes around whatever stands out over the nape.
 	var reach := Vector2.ZERO
 	for item in hairstyles:
@@ -951,7 +974,8 @@ func _process(delta: float) -> void:
 			blink_time = -randf_range(2.6,5.0)
 	if pace:
 		# Longer legs take as many metres in fewer strides.
-		phase = fmod(phase+delta*TAU*[0.,.92,1.64,1.86][pace]/size_ratio(),TAU)
+		var strides: float = combat.Stride.cadence(pace,size_ratio()) if combat.long_legged() else [0.,.92,1.64,1.86][pace]/size_ratio()
+		phase = fmod(phase+delta*TAU*strides,TAU)
 		_change("phase",phase)
 	if gesture == RISE:
 		gesture_time += delta
@@ -972,7 +996,7 @@ func _process(delta: float) -> void:
 		elif combat.SitPoses.POSES.has(gesture):
 			var face: Dictionary = combat.SitPoses.POSES[gesture].get("face", {})
 			for key: String in face: combat._uniform(key, face[key])
-	elif combat.kind != "":
+	elif combat.kind != "" or combat.long_legged():
 		combat.animate(delta,phase,pace)
 	if mounted: _ride(delta)
 	elif hop_time < HOP_SECONDS:

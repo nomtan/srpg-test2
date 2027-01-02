@@ -114,6 +114,7 @@ uniform vec3 face_place = vec3(1.,0.,0.);
 #include "res://scripts/character_edit/human_skin.gdshaderinc"
 uniform vec3 head_place = vec3(1.,0.,0.);
 uniform float head_neck = .64;
+uniform float head_legs = 1.; // own_legs of orc_body.gdshader, for the hair on such a body
 uniform bool own_sideburns; // the hair mesh has them: paint none in front of the ear
 uniform vec3 tips;
 uniform vec3 under;
@@ -705,7 +706,7 @@ void vertex() {
 	if (part == 0 || part == 1) {
 		p.y += neck_offset*(part == 1 && !is_hood ? 1. : smoothstep(.605,.660,y));
 	}
-	float extra = (legs-1.)*.33;
+	float extra = (legs*head_legs-1.)*.33;
 	// Stretch between hip and shoulder in rest space. Arms and hair move as units.
 	float spine = (part == 1 || part == 2) ? 1. : clamp((y-.33)/.27,0.,1.);
 	float rise = torso_offset*spine;
@@ -718,6 +719,8 @@ void vertex() {
 		float head_w = (part == 3 || part == 4 || part == 8) ? 0. : smoothstep(.62,.68,y);
 		if (part == 7 && cloak_fitted) head_w = 0.; // it lies on the shoulders
 		if (is_beard) head_w = 1.;
+		// Long hair lies on the shoulders, which are further below the chin on a tall human.
+		if (part == 1 && head_legs != 1.) head_w = smoothstep(head_neck-.10,head_neck-.02,y);
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
 		r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head_w);
 		vec3 rn = mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w);

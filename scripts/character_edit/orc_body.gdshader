@@ -34,6 +34,8 @@ uniform bool throat_only = false; // the head for such an armour, with a neck in
 // An armour parted at the waist: 1 what is above it and the arms, 2 what is below.
 uniform int half = 0;
 uniform float waist_cut = .467;
+uniform float waist_rise = 0.; // how much higher the belt is at the sides
+uniform float waist_lift = 0.; // the lower half up to the belt of the other armour
 uniform vec3 steel_gain = vec3(1.);
 // Painted on the face: other eyes (EYES in orc_body.gd) with their brows and nose, and a patch over an eye (1 the right, 2 the left).
 uniform int eye_design = 0;
@@ -49,6 +51,7 @@ uniform sampler2D mouth_paint : filter_linear_mipmap, repeat_disable;
 // Other ears on a human's head: it lays its own down, and the other body shows nothing but its ears, in the human's skin.
 uniform bool ears_off = false;
 uniform bool ears_only = false;
+uniform vec3 ears_out = vec3(0.); // how far each goes out to its side, and in by y for each metre below z, as a slimmer jaw does
 uniform vec3 ears_skin = vec3(.584,.741,.447); // as painted
 uniform sampler2D eye_design_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D eyepatch_paint : filter_linear_mipmap, repeat_disable;
@@ -194,7 +197,8 @@ vec3 skirt_pose(vec3 p, float y, vec3 flap, inout vec3 n) {
 		right = mix(right,posed_angles(rig_thigh_r,rig_shin_r,-1.),rig_legs);
 		left = mix(left,posed_angles(rig_thigh_l,rig_shin_l,1.),rig_legs);
 	}
-	float across = smoothstep(-.085,.085,p.x);
+	float middle = own_legs == 1. ? .085 : .045; // the thighs of the tall humans are slimmer
+	float across = smoothstep(-middle,middle,p.x);
 	vec2 front = mix(max(right.xy,vec2(0.)),max(left.xy,vec2(0.)),across);
 	vec2 back = mix(min(right.xy,vec2(0.)),min(left.xy,vec2(0.)),across);
 	vec3 own = p.x < 0. ? right : left;
@@ -235,7 +239,20 @@ float above_ground(float y) {
 
 void vertex() {
 	rest = VERTEX;
-	if (throat_only && VERTEX.y < (VERTEX.z < -.045 ? .850 : .820) && !(VERTEX.y > .750 && VERTEX.z > .03)) {
+	// The heads of the tall humans (plain_face) have their own measures, in the metres of the model as it stands: .17 more
+	// than here, where the legs are drawn together.
+	float tall = VERTEX.y+.17;
+	if (throat_only && plain_face && tall < .852 && !(tall > .835 && VERTEX.z > .034)) {
+		vec2 middle = vec2(0.,.002);
+		vec2 size = vec2(.041,.040);
+		vec2 out_by = (VERTEX.xz-middle)/size;
+		float far = length(out_by);
+		if (far > 1.) {
+			VERTEX.xz = middle+out_by/far*size;
+			NORMAL = normalize(vec3(out_by.x/size.x,0.,out_by.y/size.y));
+		}
+	}
+	if (throat_only && !plain_face && VERTEX.y < (VERTEX.z < -.045 ? .850 : .820) && !(VERTEX.y > .750 && VERTEX.z > .03)) {
 		// The shoulders behind the jaw are drawn in to a neck that fits the collar.
 		bool low = VERTEX.y < .757;
 		vec2 middle = vec2(0.,low ? .020 : .035);
@@ -247,7 +264,14 @@ void vertex() {
 			NORMAL = normalize(vec3(out_by.x/size.x,0.,out_by.y/size.y));
 		}
 	}
-	if (ears_off && VERTEX.y > .8225 && VERTEX.y < .902 && VERTEX.z > -.012 && VERTEX.z < .050) {
+	if (ears_off && plain_face && tall > .8895 && tall < .938 && VERTEX.z > -.010 && VERTEX.z < .024) {
+		float cheek = mix(.038,.0495,clamp((tall-.891)/.042,0.,1.))-.005*(1.-smoothstep(-.004,.012,VERTEX.z));
+		if (abs(VERTEX.x) > cheek) {
+			NORMAL = vec3(sign(VERTEX.x),0.,0.);
+			VERTEX.x = NORMAL.x*cheek;
+		}
+	}
+	if (ears_off && !plain_face && VERTEX.y > .8225 && VERTEX.y < .902 && VERTEX.z > -.012 && VERTEX.z < .050) {
 		float cheek = mix(.0885,.0935,smoothstep(-.012,.012,VERTEX.z))-.007*smoothstep(.014,.022,VERTEX.z); // deeper where the other ear covers it
 		if (abs(VERTEX.x) > cheek) {
 			NORMAL = vec3(sign(VERTEX.x),0.,0.);
@@ -256,6 +280,7 @@ void vertex() {
 	}
 	if (ears_only) VERTEX.x += sign(VERTEX.x)*.003*smoothstep(.010,.030,VERTEX.z);
 	VERTEX = VERTEX*crown.w+crown.xyz;
+	VERTEX.x += sign(VERTEX.x)*(ears_out.x-ears_out.y*max(ears_out.z-VERTEX.y,0.));
 	vec3 p = VERTEX;
 	vec3 n = NORMAL;
 	float side = p.x < 0. ? -1. : 1.;
@@ -263,10 +288,12 @@ void vertex() {
 	float y = p.y;
 	float arm = throat_only ? 0. : CUSTOM0.w;
 	float head = CUSTOM1.w;
-	on_head = head;
+	bool long_neck = CUSTOM2.w < -.5; // "neck_turn" in orc_body.gd: the head is shaded by another weight than it turns by
+	on_head = long_neck ? -CUSTOM2.w-1. : head;
 	on_arm = arm;
 	vec3 flap = CUSTOM2.xyz;
-	float tail = CUSTOM2.w;
+	float tail = max(CUSTOM2.w,0.);
+	p.y += waist_lift*smoothstep(waist_cut-.07,waist_cut,y)*(1.-arm);
 	if (tail > 0.) {
 		// It swings from its root, wider with the steps.
 		float out_by = max(0.,-.12-p.z);
@@ -324,8 +351,18 @@ void vertex() {
 		neck.y += neck_offset+extra+torso_offset;
 		float upper_w = smoothstep(.36+own_waist,.46+own_waist,y);
 		vec3 r = mix((rig_hips*vec4(q,1.)).xyz,(rig_chest*vec4(q,1.)).xyz,upper_w);
-		r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head);
-		vec3 rn = mix(mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w),rig_head*n,head);
+		vec3 rn = mix(mat3(rig_hips)*n,mat3(rig_chest)*n,upper_w);
+		if (long_neck) {
+			// Each height of the neck turns by its part of the angle, which keeps its girth.
+			if (head > 0.) {
+				mat3 twist = part_turn(mat3(rig_chest),rig_head,head);
+				r = (rig_chest*vec4(neck,1.)).xyz+twist*(q-neck);
+				rn = twist*n;
+			}
+		} else {
+			r = mix(r,(rig_chest*vec4(neck,1.)).xyz+rig_head*(q-neck),head);
+			rn = mix(rn,rig_head*n,head);
+		}
 		if (arm > 0.) {
 			float fore_w = smoothstep(elbow-.032,elbow+.032,along);
 			l = scale_arm(l,axis,along);
@@ -510,6 +547,10 @@ vec3 mouthless(vec3 c) {
 
 // Plain skin where its own ear was.
 vec3 earless(vec3 c) {
+	if (plain_face) {
+		float round_it = length((rest.zy-vec2(.005,.744))/vec2(.019,.027));
+		return mix(c,lid_color,step(.03,abs(rest.x))*(1.-smoothstep(.96,1.,round_it)));
+	}
 	float away = length((rest.zy-vec2(.018,.861))/vec2(.034,.042));
 	return mix(c,lid_color,step(.07,abs(rest.x))*smoothstep(0.,.001,rest.y-.829*step(.015,rest.z))*(1.-smoothstep(.96,1.,away)));
 }
@@ -562,6 +603,37 @@ vec2 scarred(vec3 paint) {
 }
 
 // The strap goes all round the head, under the hair: up over the brow from the patch, down under the ear, and straight across the back.
+// On the tall humans the ears are lower for the eyes, and the strap steeper.
+vec3 patched_tall(vec3 c) {
+	vec3 p = rest+vec3(0.,.17,0.);
+	if (eyepatch == 2) p.x = -p.x;
+	bool low = p.x < -.026 || p.x < 0. && p.z < .020;
+	float front = low ? .887+.48*max(p.z-.004,0.) : .9345+.55*p.x-1.6*p.x*p.x;
+	float rise = low ? .48 : .55-3.2*p.x;
+	float round_back = 1.-smoothstep(-.040,.004,p.z);
+	float middle = mix(front,.921+.79*p.x,round_back);
+	float away = abs(p.y-middle)/sqrt(1.+pow(mix(rise,.79,round_back),2.));
+	float aa = max(fwidth(p.y)*.7,.0002);
+	float strap = (1.-smoothstep(.0033-aa,.0033+aa,away))*(1.-smoothstep(.052,.053,abs(p.x)));
+	float ink = smoothstep(.0021-aa,.0021+aa,away);
+	c = mix(c,mix(vec3(.235,.225,.215),vec3(.045,.04,.04),ink),strap);
+	if (p.z > .025) {
+		vec2 at = vec2((p.x+.0262)*3290.-80.,(.919-p.y)*3160.+452.);
+		vec4 paint = design(eyepatch_paint,at,vec2(-145.,398.),vec2(130.,106.));
+		if (at.x > -28. && at.y > 486.) paint.a = 0.; // a speck in the corner of the drawing
+		c = mix(c,paint.rgb,paint.a);
+	}
+	return c;
+}
+
+// Plain skin where the brow and the corner of the eye would show round the patch.
+vec3 browless(vec3 c) {
+	float x = eyepatch == 1 ? -rest.x : rest.x;
+	float y = rest.y+.17;
+	float area = smoothstep(.005,.007,x)*(1.-smoothstep(.046,.048,x))*smoothstep(.902,.904,y)*(1.-smoothstep(.940,.942,y))*smoothstep(.030,.034,rest.z);
+	return mix(c,lid_color,area);
+}
+
 vec3 patched(vec3 c) {
 	vec3 p = rest;
 	if (eyepatch == 2) p.x = -p.x;
@@ -619,12 +691,17 @@ void fragment() {
 	if (ears_only) {
 		// Round the ear: the cheek before it, the neck below, the skull behind and above.
 		if (rest.z > .054 || rest.y < .8255 || rest.y > .889+.30*(.050-rest.z) || rest.z < .020 && abs(rest.x) < .0955 || abs(rest.x) < .080) discard;
+		// On a tall human the cheek below them is left to the strap of the patch.
+		vec2 at = rest.zy*.56+vec2(-.0045,.4334);
+		if (plain_face && at.y < .8910+.48*max(at.x-.004,0.)) discard;
 		c = borrowed(c);
 	}
-	if (half > 0 && (on_arm < .5 && rest.y < waist_cut) != (half == 2)) discard;
+	if (half > 0 && (on_arm < .5 && rest.y < waist_cut+waist_rise*min(rest.x*rest.x/.0072,1.)-(half == 1 && plain_face ? .0015 : 0.)) != (half == 2)) discard;
 	if (armored) {
-		if (rest.y > .70 && abs(rest.x) < .135 && (rest.y > .840 || c.r > .60 && c.r-c.g > .10 && c.r-c.b > .22*c.r)) discard;
-		if (!FRONT_FACING && rest.y > .70) c *= .22; // down inside the collar
+		// Where the collar is, and what was head above it. The armours of the tall humans are split from theirs beforehand.
+		float collar = plain_face ? .65 : .70;
+		if (!plain_face && rest.y > collar && abs(rest.x) < .135 && (rest.y > .840 || c.r > .60 && c.r-c.g > .10 && c.r-c.b > .22*c.r)) discard;
+		if (!FRONT_FACING && rest.y > collar) c *= .22; // down inside the collar
 		if (half == 2) {
 			float most = max(max(c.r,c.g),c.b);
 			c = min(c*mix(steel_gain,vec3(1.),smoothstep(.18,.34,(most-min(min(c.r,c.g),c.b))/max(most,.01))),vec3(1.));
@@ -633,7 +710,9 @@ void fragment() {
 		if (ears_off) c = earless(c);
 		if (tusks_off > 0) c = tuskless(c);
 		if (mouth_design) c = mouthless(c);
-		c = evened(eye_design > 0 ? cleared(c) : lids(c));
+		c = eye_design > 0 ? cleared(c) : lids(c);
+		if (eyepatch > 0 && plain_face) c = browless(c);
+		c = evened(c);
 		vec2 cut = scar > 0 ? scarred(c) : vec2(0.);
 		c = tinted(c);
 		c *= mix(vec3(1.),vec3(.86,.72,.73),cut.x);
@@ -643,7 +722,7 @@ void fragment() {
 			c = mix(c,paint.rgb,paint.a);
 		}
 		if (eye_design > 0) c = designed(c);
-		if (eyepatch > 0) c = patched(c);
+		if (eyepatch > 0) c = plain_face ? patched_tall(c) : patched(c);
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? c : pow(max(c,vec3(0.)),vec3(2.2));
 	if (field_toon) {

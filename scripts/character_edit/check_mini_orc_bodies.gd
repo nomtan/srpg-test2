@@ -83,7 +83,7 @@ func _run() -> void:
 			if Orc.RENAMED[old] != id: continue # a body picked before there were outfits
 			var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 			raw.recipe.settings.base_model = old
-			for key in ["body_scale", "orc_outfit", "tough_outfit", "tough_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail"]: raw.recipe.settings.erase(key)
+			for key in ["body_scale", "orc_outfit", "tough_outfit", "tough_lower", "long_male_outfit", "long_male_lower", "long_female_outfit", "long_female_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail"]: raw.recipe.settings.erase(key)
 			var file := FileAccess.open(path, FileAccess.WRITE)
 			file.store_string(JSON.stringify(raw))
 			file.close()
@@ -114,17 +114,23 @@ func _check_weapons() -> void:
 ## The hair of the human mini on a body with its own face: the cuts to be picked, none of the clothes or headgear.
 func _check_human_hair(editor: Node3D, id: String) -> void:
 	_check(not editor.hair_category.disabled and editor.fields.skin.get_parent().visible, id + ": neither hair nor skin to be picked")
-	for button: Button in editor.human_categories: _check(button == editor.hair_category or button.disabled != (editor.has_human_face() or button == editor.face_category and editor.has_own_features()), id + ": " + button.text)
+	for button: Button in editor.human_categories: _check(button == editor.hair_category or button.disabled != (editor.has_human_face() or button == editor.face_category and editor.has_patch()), id + ": " + button.text)
 	editor._change("outfit", 3)
 	editor._change("female", 1)
 	editor._change("headgear", 2)
 	_check(not editor.models[0].visible and not editor.models[1].visible and not editor.headgears.any(func(item: MeshInstance3D) -> bool: return item.visible), id + ": wears what the human does")
 	for key: String in ["outfit", "female", "headgear"]: editor._change(key, 0)
+	var fitted: Dictionary = editor.body_cuts()
+	_check(fitted == (editor.TALL_CUTS if Orc.shape(id).has("human") else editor.BROAD_CUTS), id + ": the cuts of another body")
+	_check(editor.fields.beard.get_parent().visible == Orc.shape(id).has("human_beard"), id + ": beards")
 	var menu: OptionButton = editor.fields.cut
+	# The hair and the body under it stand on the same legs.
+	var under: Variant = (editor.orcs[id].material_override as ShaderMaterial).get_shader_parameter("own_legs")
+	_check((1. if under == null else under) == editor.combat.own_legs and editor.hairstyles.all(func(item: MeshInstance3D) -> bool: return item.material_override.get_shader_parameter("head_legs") == editor.combat.own_legs), id + ": the hair is not as high as the head")
 	for i in editor.MINI_CUTS.size():
 		var cut: String = editor.MINI_CUTS.keys()[i]
-		_check(menu.is_item_disabled(i) != editor.BROAD_CUTS.has(cut), id + ": " + cut)
-		if not editor.BROAD_CUTS.has(cut): continue
+		_check(menu.is_item_disabled(i) != fitted.has(cut), id + ": " + cut)
+		if not fitted.has(cut): continue
 		editor._change("cut", i)
 		_check(editor.hairstyles.filter(func(item: MeshInstance3D) -> bool: return item.is_visible_in_tree()).map(func(item: MeshInstance3D) -> int: return item.get_meta("index")) == [i], "%s: %s not on show" % [id, cut])
 	editor._change("cut", menu.selected)
@@ -139,7 +145,7 @@ func _check_human_hair(editor: Node3D, id: String) -> void:
 	menu.select(other)
 	editor._change("cut", other)
 	editor._change("base_model", index)
-	_check(editor.MINI_CUTS.keys()[menu.selected] in editor.BROAD_CUTS and editor.cut == menu.selected, id + ": a cut that does not fit")
+	_check(editor.MINI_CUTS.keys()[menu.selected] in fitted and editor.cut == menu.selected, id + ": a cut that does not fit")
 	editor._change("base_model", 0)
 	_check(hair.mesh == editor.cut_looks[["モヒカン", false]][0], "The human's mohawk did not come back")
 	_check(menu.selected == other and editor.cut == other and not menu.is_item_disabled(other), "The human's cut did not come back")
@@ -151,15 +157,66 @@ func _check_human_hair(editor: Node3D, id: String) -> void:
 ## A tall body: nothing of the human's to be worn, a skin to be dyed, and legs of its own length under it.
 func _check_tall(editor: Node3D, id: String) -> void:
 	var rig: Node3D = editor.combat
-	for button: Button in editor.human_categories: _check(button.disabled, id + ": " + button.text)
+	for button: Button in editor.human_categories: _check(button.disabled == (button not in [editor.face_category, editor.hair_category]), id + ": " + button.text)
+	_check_tall_wear(editor, id)
 	_check(editor.fields.skin.get_parent().visible and not editor.fields.orc_tint.get_parent().visible, id + ": skin")
 	_check(is_equal_approx(editor.standing_height_m(), 1.), id + ": height")
-	var box: AABB = (editor.orcs[id] as MeshInstance3D).mesh.get_aabb()
-	_check(absf(box.end.y + rig.HIP.y * (rig.own_legs - 1.) - 1.) < .002 and absf(box.position.y) < .002, id + ": the mesh does not stand as high as the rig")
+	var box: AABB = (editor.orc_head() as MeshInstance3D).mesh.get_aabb()
+	_check(absf(box.end.y + rig.HIP.y * (rig.own_legs - 1.) - 1.) < .002 and absf((editor.orcs[id] as MeshInstance3D).mesh.get_aabb().position.y) < .002, id + ": the mesh does not stand as high as the rig")
+	# The jaw turns with the face as one piece, and the shoulders not at all.
+	var arrays := ((editor.orc_head() as MeshInstance3D).mesh as ArrayMesh).surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var turning: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
+	var drop: float = rig.HIP.y * (rig.own_legs - 1.)
+	var chin := 1.
+	var shoulders := 0.
+	for i in points.size():
+		var p := points[i] + Vector3(0, drop, -Orc.shape(Orc.shape(id).get("head_of", id)).back)
+		if p.y > .848 and p.z > .045 or p.y > .89: chin = minf(chin, turning[i * 4 + 3])
+		if p.y < .80: shoulders = maxf(shoulders, turning[i * 4 + 3])
+	_check(chin > .95 and shoulders < .01, "%s: the jaw (%.2f) or the shoulders (%.2f) do not turn as they should" % [id, chin, shoulders])
 	_check(rig.own_legs > 1.3 and is_equal_approx(rig._hip_rest("L").y, Orc.shape(id).hip.y), id + ": hips")
 	editor._change("legs", 1.2)
 	_check(is_equal_approx(editor.standing_height_m(), 1. + .2 * Orc.shape(id).hip.y), id + ": the slider of the legs")
 	editor._change("legs", 1.)
+
+
+## What a tall human can have on: the patch and the other ears, an armour with its own head in it and the lower half of another, and all of it saved.
+func _check_tall_wear(editor: Node3D, id: String) -> void:
+	var face := (editor.orc_head() as MeshInstance3D).material_override as ShaderMaterial
+	var shown := func() -> Array: return editor.orc_parts.keys().filter(func(key: Array) -> bool: return editor.orc_parts[key].visible).map(func(key: Array) -> String: return key[1])
+	var head := ["head"] if Orc.wearer(id) != "" else []
+	_check(shown.call() == head and editor.own_features.visible and not editor.human_features.visible, id + ": the head or its page")
+	if not head.is_empty(): _check((editor.orcs[id] as MeshInstance3D).mesh.get_aabb().end.y + editor.combat.HIP.y * (editor.combat.own_legs - 1.) < .88, id + ": the armour still has the head it was made with")
+	for key: String in ["tough_eyes", "tough_mouth"]: _check(not editor.fields[key].get_parent().visible, id + ": offers " + key)
+	for key: String in ["tough_patch", "tough_ears"]: _check(editor.fields[key].get_parent().visible, id + ": does not offer " + key)
+	var body: String = editor.BODIES.keys()[editor.base_model]
+	for other: String in Orc.OUTFITS: _check(editor.fields[other + "_outfit"].get_parent().visible == (other == body), id + ": the outfits of " + other)
+	for other: String in Orc.PARTED: _check(editor.fields[other + "_lower"].get_parent().visible == (other == body and not head.is_empty()), id + ": the lower halves of " + other)
+	if not head.is_empty(): _check(Orc.shape(id).head_of == body, id + ": the head of another body")
+	for side in [1, 2]:
+		editor._change("tough_patch", side)
+		_check(face.get_shader_parameter("eyepatch") == side and face.get_shader_parameter("eyepatch_paint") != null, id + ": no patch")
+	editor._change("tough_ears", 1)
+	_check(shown.call() == head + ["ears"] and face.get_shader_parameter("ears_off"), id + ": no other ears")
+	var outfits: Array = Orc.OUTFITS[body].values()
+	for i in outfits.size():
+		editor._change(body + "_lower", i + 1)
+		var other: bool = id in outfits and id != outfits[i]
+		_check((outfits[i] in shown.call()) == other and editor.orcs[id].material_override.get_shader_parameter("half") == (1 if other else 0), "%s: the lower half of %s" % [id, outfits[i]])
+	editor.fields[body + "_lower"].select(outfits.size())
+	editor.fields.tough_patch.select(2)
+	editor.fields.tough_ears.select(1)
+	var path := Store.path_for("mini", "長身確認_%d" % Time.get_ticks_usec())
+	_check(Store.save(path, "長身確認", "mini", editor.recipe()) == OK, id + ": not saved with what it wears")
+	var actor := Actor.spawn(editor, path)
+	_check(actor.model.orc_id() == id and actor.model.tough_patch == 2 and actor.model.tough_ears == 1 and actor.model.lowers[body] == Orc.OUTFITS[body].keys()[-1], id + ": what it wears not read back")
+	actor.free()
+	DirAccess.remove_absolute(path)
+	for key: String in ["tough_patch", "tough_ears", body + "_lower"]:
+		editor.fields[key].select(0)
+		editor._change(key, 0)
+	_check(shown.call() == head and not face.get_shader_parameter("ears_off"), id + ": still on")
 
 
 ## The eyes and the eyepatch on the face, the head in the collar of an armour, the lower half of another, and all of it saved.
@@ -200,7 +257,7 @@ func _check_features(editor: Node3D, id: String) -> void:
 	var path := Store.path_for("mini", "強靭確認_%d" % Time.get_ticks_usec())
 	_check(Store.save(path, "強靭確認", "mini", editor.recipe()) == OK, id + ": features not saved")
 	var actor := Actor.spawn(editor, path)
-	_check(actor.model.tough_eyes == Orc.EYES.size() and actor.model.tough_patch == 2 and actor.model.tough_mouth == 6 and actor.model.tough_ears == 1 and actor.model.tough_lower == Orc.OUTFITS.tough.keys()[-1], id + ": features not read back")
+	_check(actor.model.tough_eyes == Orc.EYES.size() and actor.model.tough_patch == 2 and actor.model.tough_mouth == 6 and actor.model.tough_ears == 1 and actor.model.lowers.tough == Orc.OUTFITS.tough.keys()[-1], id + ": features not read back")
 	actor.free()
 	DirAccess.remove_absolute(path)
 	for key: String in ["tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "tough_lower"]:
@@ -234,7 +291,7 @@ func _check_carry(editor: Node3D, id: String) -> void:
 			rig.stance = weapon + "_shoulder"
 			for pace in 4:
 				for i in 90: rig.animate(STEP, i * .07, pace)
-				var top: Vector3 = (rig.carry_at + Vector3(0, rig.HIP.y * (rig.own_legs - 1.), 0) + rig.CARRY_EDGE.get(weapon, Vector3.ZERO)) * Vector3(-1, 1, 1) - Vector3(rig.joint_shoulder.x * (build - 1.), 0, 0)
+				var top: Vector3 = (rig.carry_at + Vector3(0, rig.HIP.y * (rig.own_legs - 1.), 0) + rig.carry_edge()) * Vector3(-1, 1, 1) - Vector3(rig.joint_shoulder.x * (build - 1.), 0, 0)
 				var held: Transform3D = rig.hands.R.transform.affine_inverse() * (rig.output.chest as Transform3D)
 				var at := held * top
 				_check(Vector2(at.x, at.z).length() < .004 and at.y > .1, "%s %s: %.3f m off the shoulder at pace %d" % [id, weapon, Vector2(at.x, at.z).length(), pace])
@@ -245,6 +302,15 @@ func _check_carry(editor: Node3D, id: String) -> void:
 		rig.stance = carried[1]
 		for i in 90: rig.animate(STEP, 0., 0)
 		_check((rig.hands.R.transform.basis as Basis).x.normalized().y > .6, "%s %s: lies flat on the shoulder" % [id, carried[0]])
+		var bent: Vector4 = (editor.orcs[id].material_override as ShaderMaterial).get_shader_parameter("sword_wrist")
+		_check(rad_to_deg(2. * acos(clampf(absf(bent.w), 0., 1.))) < 10., "%s %s: the wrist is bent on the shoulder" % [id, carried[0]])
+	# The greatsword of the tall ones is narrower, and as long.
+	for weapon: String in ["greatsword", "stowed_greatsword"]:
+		rig.equip(weapon)
+		var size: Vector3 = (rig.greatsword.transform * rig.greatsword_made.affine_inverse()).basis.get_scale()
+		var wide: float = rig.SLENDER_SWORD if Orc.shape(id).has("human") else 1.
+		_check(size.is_equal_approx(Vector3(wide, 1, wide)), "%s %s: %s as wide and long" % [id, weapon, size])
+	editor._change("weapon", 0)
 	# Turned aside, the face still looks ahead; eyes with pupils do it themselves.
 	if not rig.blank_eyes: return
 	for aside: String in ["left", "right"]:

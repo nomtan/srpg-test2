@@ -116,10 +116,11 @@ func _change(key: String, value: Variant) -> void:
 		super._change(key, value)
 		if key == "base_model" and fields.has("female"):
 			var faced := has_human_face()
-			for button in human_categories: button.disabled = not (has_human_hair() if button == hair_category else faced or button == face_category and has_own_features())
+			for button in human_categories: button.disabled = not (has_human_hair() if button == hair_category else faced or button == face_category and has_patch())
 			_offer_cuts()
 			human_features.visible = faced
-			own_features.visible = has_own_features()
+			own_features.visible = has_patch()
+			for feature in ["tough_eyes", "tough_mouth"]: fields[feature].get_parent().visible = has_own_features()
 			# The scars are for both: their row goes along.
 			var scars: Node = fields.scar.get_parent()
 			var page := own_features if has_own_features() else human_features
@@ -145,8 +146,8 @@ func _change(key: String, value: Variant) -> void:
 			_layout()
 			# The attacks are laid out for the joints of the body.
 			if fields.has("weapon"): _change("weapon", weapon_index)
-		if key in ["orc_tint", "orc_outfit", "tough_outfit"]: _show_orc_rows()
-		if key in ["orc_outfit", "tough_outfit"] and fields.has("weapon"): _change("weapon", weapon_index)
+		if key == "orc_tint" or key.ends_with("_outfit"): _show_orc_rows()
+		if key.ends_with("_outfit") and fields.has("weapon"): _change("weapon", weapon_index)
 		if key == "weapon_look": _change("weapon", weapon_index)
 		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1 and base_model == 0
 		if key == "outfit": _show_outfit_rows(value)
@@ -218,17 +219,19 @@ func _show_outfit_rows(outfit: int) -> void:
 	for key: String in outfit_rows:
 		fields[key].get_parent().visible = outfit_rows[key].call(outfit)
 
-## Only the cuts fitted to it can be picked on a broad body. One that is not gives way to the first, and comes back with the human.
+## Only the cuts fitted to it can be picked on a body with a head of its own. One that is not gives way to the first, and comes back with the human.
 func _offer_cuts() -> void:
-	var broad := base_model != 0 and has_human_hair()
+	var fitted := body_cuts()
+	var broad := not fitted.is_empty()
+	fields.beard.get_parent().visible = has_human_beard()
 	# The painted beards are drawn with the human's face.
 	for i in range(1, PAINTED_BEARDS.size()): fields.beard.set_item_disabled(i, not has_human_face())
 	var menu: OptionButton = fields.cut
-	for i in MINI_CUTS.size(): menu.set_item_disabled(i, broad and MINI_CUTS.keys()[i] not in BROAD_CUTS)
+	for i in MINI_CUTS.size(): menu.set_item_disabled(i, broad and MINI_CUTS.keys()[i] not in fitted)
 	var wanted := menu.selected
 	if broad and menu.is_item_disabled(wanted):
-		human_cut = wanted
-		wanted = MINI_CUTS.keys().find(BROAD_CUTS.keys()[0])
+		if human_cut < 0: human_cut = wanted
+		wanted = MINI_CUTS.keys().find(fitted.keys()[0])
 	elif base_model == 0 and human_cut >= 0:
 		wanted = human_cut
 		human_cut = -1
@@ -238,9 +241,9 @@ func _offer_cuts() -> void:
 
 ## The colour of an orc's skin when it has one of its own, and what a body that is no subspecies can take from them.
 func _show_orc_rows() -> void:
-	if fields.has("tough_lower"):
+	if OrcBody.PARTED.all(func(body: String) -> bool: return fields.has(body + "_lower")):
 		for body: String in OrcBody.OUTFITS: fields[body + "_outfit"].get_parent().visible = body == BODIES.keys()[base_model]
-		fields.tough_lower.get_parent().visible = OrcBody.wearer(orc_id()) == "tough"
+		for body: String in OrcBody.PARTED: fields[body + "_lower"].get_parent().visible = body == OrcBody.wearer(orc_id())
 	if not fields.has("orc_tail"): return
 	var own := OrcBody.DONORS.has(BODIES.keys()[base_model])
 	fields.orc_tint.get_parent().visible = not has_human_skin()
@@ -459,7 +462,8 @@ func _ui() -> void:
 	column = body_outfits
 	for body: String in OrcBody.OUTFITS:
 		_pick(BODIES[body] + "の衣装",body + "_outfit",["なし（素体）"] + OrcBody.OUTFITS[body].values().map(func(id: String) -> String: return OrcBody.VARIANTS[id].label))
-	_pick("腰から下","tough_lower",["上と同じ"] + OrcBody.OUTFITS.tough.values().map(func(id: String) -> String: return OrcBody.VARIANTS[id].label))
+	for body: String in OrcBody.PARTED:
+		_pick("腰から下",body + "_lower",["上と同じ"] + OrcBody.OUTFITS[body].values().map(func(id: String) -> String: return OrcBody.VARIANTS[id].label))
 	column = human_outfits
 	_color("インナー","inner","544150")
 	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003","鎧 0005","セシリーローブ","神官ローブ","騎士団の鎧",

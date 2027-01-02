@@ -100,10 +100,10 @@ static func crown(model: Mini) -> float:
 
 ## The middle height over the squares of the crown, so that a single tuft does not lift the seat.
 static func _top_of(item: MeshInstance3D) -> float:
-	var key := item.mesh.get_rid()
-	if _crowns.has(key): return _crowns[key]
 	var fit: Variant = item.material_override.get_shader_parameter("hair_fit")
 	var set_in: Vector4 = fit if fit != null else Vector4(1, 0, 0, 0)
+	var key := [item.mesh.get_rid(), set_in]
+	if _crowns.has(key): return _crowns[key]
 	var squares := {}
 	for point: Vector3 in item.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 		var p := point * set_in.x + Vector3(0, set_in.y, set_in.z)
