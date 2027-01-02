@@ -40,8 +40,10 @@ var orc_spikes := false
 var orc_tail := false
 const ORC_SKIN := "de4241"
 const ORC_HORNS := ["", "horns", "small", "curled"]
-## The orcs' size slider; see size_ratio().
+## The size of a body of orc_body.gd, by the slider and by its proportions; see size_ratio().
 var body_scale := 1.
+## The sliders of OrcBody.PROPORTIONS as they are set, 1 for 100%. All else has them times the proportions of the body.
+var sliders := {}
 const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
 # File, then uniform scale, vertical offset, depth and pitch (degrees) around head centre.
 const MINI_CUTS := {
@@ -734,10 +736,14 @@ func _dress_orc() -> void:
 func _change(key: String, value: Variant) -> void:
 	# Not of the body: shown by the edit screen (guardian_page.gd).
 	if key.begins_with("guardian"): return
+	if key in OrcBody.PROPORTIONS:
+		sliders[key] = value
+		value *= OrcBody.proportion(BODIES.keys()[base_model], key)
 	match key:
 		"base_model":
 			base_model = int(value)
 			_dress_orc()
+			for slider: String in sliders: _change(slider, sliders[slider])
 			_fit_size()
 			combat.cloaked = base_model == 0 and (cloaked or caped)
 			return

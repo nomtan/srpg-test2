@@ -136,6 +136,7 @@ func _change(key: String, value: Variant) -> void:
 			human_outfits.visible = value == 0
 			body_outfits.visible = value != 0
 			_show_orc_rows()
+			_fit_sliders()
 			if outfit_category.disabled and outfit_category.button_pressed or human_categories.any(func(button: Button) -> bool: return button.disabled and button.button_pressed):
 				categories.get_child(0).button_pressed = true
 				pages.current_tab = 0
@@ -239,6 +240,15 @@ func _offer_cuts() -> void:
 	menu.select(wanted)
 	_change("cut", wanted)
 
+## A body with proportions of its own can be made as large, and at least as small, as the sliders make its model.
+func _fit_sliders() -> void:
+	for key: String in OrcBody.PROPORTIONS:
+		var slider: HSlider = fields[key]
+		var made: float = OrcBody.proportion(BODIES.keys()[base_model], key)
+		var limits: Vector2 = slider.get_meta("range")
+		slider.min_value = minf(limits.x, roundf(limits.x / made))
+		slider.max_value = roundf(limits.y / made)
+
 ## The colour of an orc's skin when it has one of its own, and what a body that is no subspecies can take from them.
 func _show_orc_rows() -> void:
 	if OrcBody.PARTED.all(func(body: String) -> bool: return fields.has(body + "_lower")):
@@ -274,6 +284,7 @@ func _slider(title: String,key: String,low: int,high: int,start := 100) -> void:
 	fields[key] = slider
 	slider.min_value = low
 	slider.max_value = high
+	slider.set_meta("range", Vector2(low, high))
 	slider.value = start
 	var box := HBoxContainer.new()
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL

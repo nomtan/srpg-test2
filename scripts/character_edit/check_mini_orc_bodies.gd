@@ -70,14 +70,14 @@ func _run() -> void:
 		_check_carry(editor, id)
 		editor._change("weapon", 0)
 		var tall: float = editor.standing_height_m()
-		editor.fields.body_scale.value = 150.
-		_check(is_equal_approx(editor.standing_height_m(), tall * 1.5) and is_equal_approx(rig.global_basis.get_scale().y, 1.5), id + ": the weapons' rig does not grow with the body")
+		editor.fields.body_scale.value = 120.
+		_check(is_equal_approx(editor.standing_height_m(), tall * 1.2) and is_equal_approx(rig.global_basis.get_scale().y, 1.2 * Orc.proportion(id, "body_scale")), id + ": the weapons' rig does not grow with the body")
 		var path := Store.path_for("mini", "オーク確認_%d" % Time.get_ticks_usec())
 		_check(Store.save(path, "オーク確認", "mini", editor.recipe()) == OK, id + ": not saved")
 		_check(JSON.parse_string(FileAccess.get_file_as_string(path)).recipe.settings.base_model == editor.BODIES.keys()[index], id + ": not saved by id")
 		var actor := Actor.spawn(editor, path)
 		_check(actor.model.orcs.keys() == [id] and actor.model.orcs[id].visible and is_equal_approx(actor.model.combat.joint_neck, Orc.rig(id).neck), id + ": missing on the map")
-		_check(is_equal_approx(actor.model.size_ratio(), 1.5), id + ": size not read back")
+		_check(is_equal_approx(actor.model.size_ratio(), 1.2 * Orc.proportion(id, "body_scale")), id + ": size not read back")
 		actor.free()
 		for old: String in Orc.RENAMED:
 			if Orc.RENAMED[old] != id: continue # a body picked before there were outfits
@@ -160,6 +160,9 @@ func _check_tall(editor: Node3D, id: String) -> void:
 	for button: Button in editor.human_categories: _check(button.disabled == (button not in [editor.face_category, editor.hair_category]), id + ": " + button.text)
 	_check_tall_wear(editor, id)
 	_check(editor.fields.skin.get_parent().visible and not editor.fields.orc_tint.get_parent().visible, id + ": skin")
+	_check_proportions(editor, id)
+	# The model as it was made.
+	for key: String in Orc.PROPORTIONS: editor._change(key, 1. / Orc.proportion(id, key))
 	_check(is_equal_approx(editor.standing_height_m(), 1.), id + ": height")
 	var box: AABB = (editor.orc_head() as MeshInstance3D).mesh.get_aabb()
 	_check(absf(box.end.y + rig.HIP.y * (rig.own_legs - 1.) - 1.) < .002 and absf((editor.orcs[id] as MeshInstance3D).mesh.get_aabb().position.y) < .002, id + ": the mesh does not stand as high as the rig")
@@ -176,9 +179,35 @@ func _check_tall(editor: Node3D, id: String) -> void:
 		if p.y < .80: shoulders = maxf(shoulders, turning[i * 4 + 3])
 	_check(chin > .95 and shoulders < .01, "%s: the jaw (%.2f) or the shoulders (%.2f) do not turn as they should" % [id, chin, shoulders])
 	_check(rig.own_legs > 1.3 and is_equal_approx(rig._hip_rest("L").y, Orc.shape(id).hip.y), id + ": hips")
-	editor._change("legs", 1.2)
+	editor._change("legs", 1.2 / Orc.proportion(id, "legs"))
 	_check(is_equal_approx(editor.standing_height_m(), 1. + .2 * Orc.shape(id).hip.y), id + ": the slider of the legs")
-	editor._change("legs", 1.)
+	for key: String in Orc.PROPORTIONS: editor._change(key, 1.)
+
+
+## The sliders at 100% are the body's own proportions, no other body has them, and a recipe from before looks as it did.
+func _check_proportions(editor: Node3D, id: String) -> void:
+	var material := (editor.orcs[id] as MeshInstance3D).material_override as ShaderMaterial
+	var index: int = editor.base_model
+	for key: String in Orc.PROPORTIONS:
+		_check(Orc.proportion(id, key) == Orc.TALL[key] and editor.fields[key].value == 100., id + ": not at 100% of its own: " + key)
+	for key: String in ["head_scale", "arms", "legs"]:
+		_check(is_equal_approx(material.get_shader_parameter(key), Orc.TALL[key]), id + ": not in its proportions: " + key)
+	editor._change("base_model", 0)
+	_check(is_equal_approx(editor.standing_height_m(), 1.) and is_equal_approx(editor.combat.reach, 1.), id + ": the human took its proportions")
+	editor._change("base_model", index)
+	_check(is_equal_approx(editor.combat.reach, Orc.TALL.arms) and is_equal_approx(editor.size_ratio(), Orc.TALL.body_scale), id + ": its proportions did not come back")
+	var path := Store.path_for("mini", "比率確認_%d" % Time.get_ticks_usec())
+	_check(Store.save(path, "比率確認", "mini", editor.recipe()) == OK, id + ": not saved")
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_check(Store.read(path).recipe.settings.body_scale == 1., id + ": a new recipe changed by reading it")
+	raw.recipe.erase("proportions")
+	for key: String in Orc.PROPORTIONS: raw.recipe.settings[key] = Orc.TALL[key]
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(raw))
+	file.close()
+	var read: Dictionary = Store.read(path).recipe.settings
+	for key: String in Orc.PROPORTIONS: _check(is_equal_approx(read[key], 1.), id + ": an old recipe changes its " + key)
+	DirAccess.remove_absolute(path)
 
 
 ## What a tall human can have on: the patch and the other ears, an armour with its own head in it and the lower half of another, and all of it saved.
@@ -291,7 +320,7 @@ func _check_carry(editor: Node3D, id: String) -> void:
 			rig.stance = weapon + "_shoulder"
 			for pace in 4:
 				for i in 90: rig.animate(STEP, i * .07, pace)
-				var top: Vector3 = (rig.carry_at + Vector3(0, rig.HIP.y * (rig.own_legs - 1.), 0) + rig.carry_edge()) * Vector3(-1, 1, 1) - Vector3(rig.joint_shoulder.x * (build - 1.), 0, 0)
+				var top: Vector3 = (rig.carry_at + Vector3(0, rig.torso_offset + rig.HIP.y * (rig.legs - 1.), 0) + rig.carry_edge()) * Vector3(-1, 1, 1) - Vector3(rig.joint_shoulder.x * (build - 1.), 0, 0)
 				var held: Transform3D = rig.hands.R.transform.affine_inverse() * (rig.output.chest as Transform3D)
 				var at := held * top
 				_check(Vector2(at.x, at.z).length() < .004 and at.y > .1, "%s %s: %.3f m off the shoulder at pace %d" % [id, weapon, Vector2(at.x, at.z).length(), pace])

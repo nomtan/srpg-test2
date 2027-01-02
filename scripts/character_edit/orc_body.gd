@@ -10,6 +10,11 @@ extends RefCounted
 ## ("fit") and take its joints. The horns, the spikes and the tail of a subspecies can be worn by any body of its
 ## kind: part() cuts them out of its marked mesh.
 
+## The sliders of the edit screen that a body can have proportions of its own for.
+const PROPORTIONS := ["body_scale", "head_scale", "neck_offset", "torso_offset", "arms", "legs"]
+## The tall humans and their armours: larger than they were made, with a larger head, a longer neck, and a shorter trunk, arms and legs.
+const TALL := {"body_scale": 1.61, "head_scale": 1.10, "neck_offset": 1.18, "torso_offset": .82, "arms": .86, "legs": .92}
+
 ## All joints are for the left side (+X), in the source's own metres; the right side mirrors them. back: how far the
 ## source is moved forward to stand over the rig's hips and feet. elbow, wrist, grip: the middle of the arm there and of
 ## what the hand closes round. seat: the top of the shoulder, where a guardian sits. carry_at, carry_hand: where a
@@ -22,6 +27,7 @@ extends RefCounted
 ## waist: how much higher than the human's it bends. hips, rear: how much further out than on a human what is worn on
 ## the hips and on the back hangs. hip, knee, ankle: the joints of legs that are not the human mini's, for a body of other
 ## proportions: see _settle(). human: a human skin, without the clothes of the human mini's. eye_shape: how high the eye is for its width, and its slope. trunk: half its width and how far its front stands out, which empty hands stay clear of. eye: its middle, the radius of the white, and that of its black rim.
+## proportions: what 100% of the sliders of PROPORTIONS is on this body, in parts of its model as it was made.
 const SHAPES := {
 	"orc": {"file": "orc_base_0001", "label": "オーク", "back": .025,
 		"shoulder": Vector3(.185,.580,-.066), "elbow": Vector3(.243,.455,-.068), "wrist": Vector3(.286,.350,-.035), "grip": Vector3(.270,.286,-.014),
@@ -33,13 +39,13 @@ const SHAPES := {
 		"seat": Vector3(.200,.770,-.030), "carry_at": Vector3(.200,.795,-.030), "carry_hand": Vector3(.00,-.06,.75), "hang": 21., "armpit": .555, "soft": .045, "neck": .775, "head": Vector3(.790,-.55,.030), "waist": .060,
 		"gap": [Vector2(.22,.250),Vector2(.32,.233),Vector2(.38,.230),Vector2(.44,.213),Vector2(.50,.197),Vector2(.56,.196),Vector2(.60,.193),Vector2(.66,.186),Vector2(.72,.172),Vector2(.78,.150)],
 		"leg": Vector4(.113,-.008,.064,.080), "belt": .43, "hips": .062, "rear": .035, "trunk": Vector2(.20,.190), "eye": Vector4(.0488,.8605,.0138,.0195), "lid": Color(.584,.741,.447)},
-	"long_male": {"folder": "res://assets/characters/tripo/base/", "file": "long_male", "label": "長身-male", "human_hair": Vector3(.41,.420,.018), "back": .012, "human": true, "cloth": "dark", "vest": 0.,
+	"long_male": {"folder": "res://assets/characters/tripo/base/", "file": "long_male", "label": "長身-male", "proportions": TALL, "human_hair": Vector3(.41,.420,.018), "back": .012, "human": true, "cloth": "dark", "vest": 0.,
 		"hip": Vector3(.058,.500,.005), "knee": Vector3(.072,.285,-.003), "ankle": Vector3(.092,.055,-.021),
 		"shoulder": Vector3(.112,.765,-.018), "elbow": Vector3(.147,.636,-.025), "wrist": Vector3(.171,.500,.009), "grip": Vector3(.158,.425,.032),
 		"seat": Vector3(.112,.805,-.010), "carry_at": Vector3(.095,.812,-.012), "carry_hand": Vector3(.00,-.12,.58), "hang": 13., "armpit": .690, "soft": .020, "neck": .845, "head": Vector3(.882,-.50,.016), "neck_turn": Vector3(.884,-.66,.050), "waist": .0,
 		"gap": [Vector2(.33,.400),Vector2(.355,.128),Vector2(.41,.128),Vector2(.43,.117),Vector2(.50,.121),Vector2(.53,.116),Vector2(.57,.105),Vector2(.60,.100),Vector2(.64,.097),Vector2(.72,.095),Vector2(.80,.085)],
 		"leg": Vector4(.060,.005,.050,.060), "belt": 0., "hips": .0, "rear": .0, "trunk": Vector2(.095,.090), "eye": Vector4(.0262,.9185,.0165,.0190), "eye_shape": Vector2(.50,.16), "lid": Color(.970,.698,.512)},
-	"long_female": {"folder": "res://assets/characters/tripo/base/", "file": "long_female", "label": "長身-female", "human_hair": Vector3(.41,.420,.014), "back": .020, "human": true, "cloth": "blue", "vest": .84, "vest_edge": Vector2(.090,.125),
+	"long_female": {"folder": "res://assets/characters/tripo/base/", "file": "long_female", "label": "長身-female", "proportions": TALL, "human_hair": Vector3(.41,.420,.014), "back": .020, "human": true, "cloth": "blue", "vest": .84, "vest_edge": Vector2(.090,.125),
 		"hip": Vector3(.058,.500,-.004), "knee": Vector3(.070,.285,-.010), "ankle": Vector3(.091,.055,-.027),
 		"shoulder": Vector3(.102,.762,-.015), "elbow": Vector3(.131,.636,-.034), "wrist": Vector3(.163,.500,-.001), "grip": Vector3(.152,.428,.016),
 		"seat": Vector3(.098,.803,-.010), "carry_at": Vector3(.083,.812,-.012), "carry_hand": Vector3(.00,-.12,.58), "hang": 13., "armpit": .690, "soft": .018, "neck": .845, "head": Vector3(.882,-.55,.016), "neck_turn": Vector3(.884,-.66,.050), "waist": .0,
@@ -142,6 +148,8 @@ const EAR_DONOR := "high_orc"
 ## The same ears on the smaller heads of the tall humans: how they are moved, their scale, and "ears_out" in the shader.
 const TALL_EARS := Vector4(0, .2634, -.0045, .56)
 const TALL_EARS_OUT := Vector3(-.0055, .40, .748)
+## How long they are there, from the root to the tip, 1 for as long as on EAR_DONOR.
+const TALL_EARS_LENGTH := 1.5
 ## The subspecies whose horns, spikes and tail a body can wear.
 const DONORS := {"orc": "orc_sub", "high_orc": "high_orc_sub"}
 ## Where those are looked for on it, in the body's metres. horns: the height above which they stand, and the distance
@@ -190,6 +198,11 @@ static func has(id: String) -> bool:
 ## Whether its skin is in human colours.
 static func human(id: String) -> bool:
 	return shape(id).has("human") or shape(id).has("human_hair")
+
+
+## What a slider at 100% is on this body; 1 on those without "proportions", and on the human mini.
+static func proportion(id: String, key: String) -> float:
+	return shape(id).get("proportions", {}).get(key, 1.) if has(id) else 1.
 
 
 ## How much longer than the human mini's the legs are.
@@ -280,6 +293,7 @@ static func ears(id: String, part_scene: Callable) -> MeshInstance3D:
 	if s.has("human"):
 		place = TALL_EARS
 		item.material_override.set_shader_parameter("ears_out", TALL_EARS_OUT)
+		item.material_override.set_shader_parameter("ears_length", TALL_EARS_LENGTH)
 		item.material_override.set_shader_parameter("plain_face", true)
 	item.material_override.set_shader_parameter("crown", place + Vector4(move.x, move.y, move.z, 0))
 	return item

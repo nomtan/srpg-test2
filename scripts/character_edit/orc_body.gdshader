@@ -52,6 +52,7 @@ uniform sampler2D mouth_paint : filter_linear_mipmap, repeat_disable;
 uniform bool ears_off = false;
 uniform bool ears_only = false;
 uniform vec3 ears_out = vec3(0.); // how far each goes out to its side, and in by y for each metre below z, as a slimmer jaw does
+uniform float ears_length = 1.; // drawn out from the root to the tip
 uniform vec3 ears_skin = vec3(.584,.741,.447); // as painted
 uniform sampler2D eye_design_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D eyepatch_paint : filter_linear_mipmap, repeat_disable;
@@ -277,6 +278,16 @@ void vertex() {
 			NORMAL = vec3(sign(VERTEX.x),0.,0.);
 			VERTEX.x = NORMAL.x*cheek;
 		}
+	}
+	if (ears_only && ears_length != 1.) {
+		// Along the line from the root to the tip; what lies on the head stays.
+		vec3 root = vec3(.098,.860,.025);
+		vec3 tip = vec3(.133,.901,-.018);
+		vec3 mirror = vec3(sign(VERTEX.x),1.,1.);
+		vec3 line = normalize(tip-root);
+		float more = (ears_length-1.)*smoothstep(.0955,.105,abs(VERTEX.x));
+		VERTEX += line*mirror*more*max(dot(VERTEX*mirror-root,line),0.);
+		NORMAL = normalize(NORMAL-line*mirror*dot(NORMAL,line*mirror)*more/(1.+more));
 	}
 	if (ears_only) VERTEX.x += sign(VERTEX.x)*.003*smoothstep(.010,.030,VERTEX.z);
 	VERTEX = VERTEX*crown.w+crown.xyz;

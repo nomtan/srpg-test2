@@ -48,6 +48,7 @@ static func save(path: String, title: String, kind: String, data: Dictionary) ->
 	if err != OK: return err
 	if kind == "mini":
 		data = data.duplicate(true)
+		data.proportions = 1 # see read()
 		if not data.settings.has("base_model"): data.settings.base_model = 0
 		for key: String in Mini.asset_choices():
 			if (key.ends_with("_outfit") or key.ends_with("_lower")) and not data.settings.has(key): data.settings[key] = 0
@@ -97,6 +98,11 @@ static func read(path: String) -> Dictionary:
 			data.settings.merge({"robe_hood": data.settings.suit_cloth if dyed else Mini.SCHOLAR_HOOD,
 				"robe_inner": data.settings.suit_cloth if dyed else Mini.SCHOLAR_INNER})
 			data.settings.base_model = Mini.OrcBody.RENAMED.get(data.settings.base_model, data.settings.base_model)
+			# Before the tall humans had proportions of their own, the sliders were set against their models as they were made.
+			if not data.has("proportions"):
+				data.proportions = 1
+				for key: String in Mini.OrcBody.PROPORTIONS:
+					if typeof(data.settings.get(key)) in [TYPE_FLOAT, TYPE_INT]: data.settings[key] /= Mini.OrcBody.proportion(str(data.settings.base_model), key)
 			if data.settings.stance in Mini.Stances.RETIRED: data.settings.stance = ""
 			# JSON numbers are floats, which never match the integers of an array.
 			if typeof(data.settings.mount) not in [TYPE_FLOAT, TYPE_INT] or not (data.settings.mount == 0 or data.settings.mount == 1): return {}
