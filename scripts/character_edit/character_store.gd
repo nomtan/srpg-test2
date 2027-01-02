@@ -49,6 +49,8 @@ static func save(path: String, title: String, kind: String, data: Dictionary) ->
 	if kind == "mini":
 		data = data.duplicate(true)
 		if not data.settings.has("base_model"): data.settings.base_model = 0
+		for key in ["orc_outfit", "tough_outfit", "tough_lower"]:
+			if not data.settings.has(key): data.settings[key] = 0
 		var choices := Mini.asset_choices()
 		for key in choices:
 			data.settings[key] = choices[key][data.settings[key]]
@@ -84,9 +86,9 @@ static func read(path: String) -> Dictionary:
 				if not Appearance.WARDROBE[key].has(item): return {}
 		"mini":
 			if not data.get("settings") is Dictionary: return {}
-			# Version 1 recipes saved before riding, the mane's own colour, the weapon stances, the way they face, the elf ears, the scars, the eye kept shut,
+			# Version 1 recipes saved before the orcs and what they wear, riding, the mane's own colour, the weapon stances, the way they face, the elf ears, the scars, the eye kept shut,
 			# the crest of the cloak (it was always the kingdom's), the places of the eyes and brows, the headgear, the guardian or its eyes lack these.
-			data.settings.merge({"base_model": "human", "body_scale": 1.0, "stance": "", "facing": "front", "mount": 0, "horse_color": "ffffff", "horse_mane": "3d3f41", "horse_tail": "3d3f41",
+			data.settings.merge({"base_model": "human", "body_scale": 1.0, "orc_outfit": "", "tough_outfit": "", "tough_lower": "", "tough_eyes": 0, "tough_patch": 0, "tough_mouth": 0, "tough_ears": 0, "orc_tint": 0, "orc_skin": Mini.ORC_SKIN, "orc_horns": 0, "orc_spikes": 0, "orc_tail": 0, "stance": "", "facing": "front", "mount": 0, "horse_color": "ffffff", "horse_mane": "3d3f41", "horse_tail": "3d3f41",
 				"ears": 0, "ear_length": 1.0, "scar": 0, "closed_eye": 0, "eye_gap": 1.0, "eye_height": 1.0, "brow_gap": 1.0, "brow_height": 1.0,
 				"cloak_crest": Mini.KINGDOM_CREST, "headgear": "", "weapon_look": "", "gear_base": Mini.GEAR_BASE, "gear_trim": Mini.GEAR_TRIM,
 				"guardian": "", "guardian_place": "follow", "guardian_eyes": "open", "guardian_size": 1.0, "guardian_lift": 0.0})

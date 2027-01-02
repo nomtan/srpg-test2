@@ -106,6 +106,14 @@ uniform float scalp_tone = 1.; // brightness of the hair painted on the scalp
 uniform vec3 ear_reach = vec3(0.); // moves the ears: outwards, then the left and the right one forwards
 uniform bool elf_ears; // the mesh is one of mini_ears.gd, with the shape of the ears in its custom channels
 uniform float ear_length = 1.;
+// Worn by another body (orc_body.gd, "human_face"): the scale, height and depth of the hair there, and the neck it all
+// turns about. own_face: this is the head of that body, with the human's face drawn on it, placed by face_place.
+uniform bool head_only = false;
+uniform bool own_face = false;
+uniform vec3 face_place = vec3(1.,0.,0.);
+#include "res://scripts/character_edit/human_skin.gdshaderinc"
+uniform vec3 head_place = vec3(1.,0.,0.);
+uniform float head_neck = .64;
 uniform bool own_sideburns; // the hair mesh has them: paint none in front of the ear
 uniform vec3 tips;
 uniform vec3 under;
@@ -117,6 +125,7 @@ uniform int eye_type;
 uniform int face_style = 0;
 // Shape the jaw and eyes together. Keep the original subtle preset at 1.0.
 float maturity() {
+	if (head_only) return 0.; // it keeps the features it has
 	return face_style == 0 ? 0. : .5 * (1. + float(clamp(face_style, 1, 4)));
 }
 uniform int mouth_shape = 0;
@@ -530,7 +539,7 @@ void vertex() {
 			p.y += shoulder_raise*max(suit_arm,smoothstep(.452,.57,p.y));
 		}
 	}
-	rest = p;
+	rest = own_face ? (p-vec3(0.,face_place.yz))/face_place.x : p;
 	if (part == 0 && outfit >= 3 && !is_robe()) {
 		// Tuck the shoulders under the breastplate, fading out at the jaw.
 		float tuck = 1.-smoothstep(.652,.668,p.y);
@@ -573,7 +582,7 @@ void vertex() {
 		p.y += over*.45;
 	}
 	// Keep rest coordinates intact so the painted features follow the face.
-	if ((part == 0 || is_beard) && face_style > 0) {
+	if ((part == 0 || is_beard) && face_style > 0 && !head_only) {
 		float amount = maturity();
 		float front = smoothstep(.008,.075,p.z);
 		float jaw = smoothstep(.640,.684,p.y)*(1.-smoothstep(.697,.772,p.y));
@@ -589,7 +598,7 @@ void vertex() {
 		float midface = smoothstep(.703,.748,p.y)*(1.-smoothstep(.788,.835,p.y));
 		p.y += .005*amount*midface*front;
 	}
-	if (part == 0 && ear_reach != vec3(0.)) {
+	if (part == 0 && ear_reach != vec3(0.) && !head_only) {
 		// Only the ear, the more the further it stands out from the head. The paint follows the rest pose.
 		float about = length((p.zy-vec2(-.022,.760))/vec2(.034,.050));
 		float out_w = clamp((abs(p.x)-.126)/.030,0.,1.)*(1.-smoothstep(1.,1.35,about));
@@ -600,6 +609,7 @@ void vertex() {
 		p += CUSTOM0.xyz+CUSTOM1.xyz*ear_length;
 		NORMAL = normalize(NORMAL+mix(CUSTOM2.xyz,CUSTOM3.xyz,clamp((ear_length-.4)/1.6,0.,1.))); // LENGTHS in mini_ears.gd
 	}
+	if (head_only && !own_face) p = p*head_place.x+vec3(0.,head_place.yz);
 	float side = sign(p.x);
 	vec3 arm_axis = vec3(side,-1.,0.)*.70710678;
 	float rest_along = dot(rest-vec3(side*.111,.60,.012),arm_axis);
@@ -678,7 +688,7 @@ void vertex() {
 		n.xz /= width;
 	}
 	// Widen the exposed neck, tapering into the shoulders and under the jaw.
-	if (part == 0 && neck_width != 1.) {
+	if (part == 0 && neck_width != 1. && !head_only) {
 		float neck_band = smoothstep(.599,.652,rest.y)*(1.-smoothstep(.670,.693,rest.y));
 		float neck_mask = neck_band*(1.-smoothstep(.052,.105,length(rest.xz)));
 		if (outfit == 9 || outfit == 13 || outfit == 14) neck_mask *= smoothstep(.660,.680,rest.y); // inside their stiff collars
@@ -690,7 +700,7 @@ void vertex() {
 	// collar fixed and sample the painted features in original rest space.
 	if (head_scale != 1. && (part == 0 || part == 1)) {
 		float weight = part == 1 && !is_hood ? 1. : smoothstep(.64,.674,y);
-		p += (p-vec3(0.,.655,0.)) * ((head_scale-1.)*weight);
+		p += (p-vec3(0.,head_only ? head_neck : .655,0.)) * ((head_scale-1.)*weight);
 	}
 	if (part == 0 || part == 1) {
 		p.y += neck_offset*(part == 1 && !is_hood ? 1. : smoothstep(.605,.660,y));
@@ -703,7 +713,7 @@ void vertex() {
 		vec3 q = p;
 		q.y += extra+rise;
 		// Pelvis below the waist, chest above it, the head turning about the neck.
-		vec3 neck = vec3(0.,.64+neck_offset+extra+torso_offset,0.);
+		vec3 neck = vec3(0.,(head_only ? head_neck : .64)+neck_offset+extra+torso_offset,0.);
 		float upper_w = smoothstep(.36,.46,y);
 		float head_w = (part == 3 || part == 4 || part == 8) ? 0. : smoothstep(.62,.68,y);
 		if (part == 7 && cloak_fitted) head_w = 0.; // it lies on the shoulders
@@ -1208,6 +1218,22 @@ vec3 draw_mouth(vec3 base, vec2 pos) {
 	vec2 tile = vec2(float((mouth_shape-1)%5),float((mouth_shape-1)/5));
 	vec4 ink = texture(mouths,(tile+cell)/vec2(5.,4.));
 	return mix(clean_mouth(base,offset),ink.rgb,ink.a);
+}
+
+// The head of another body: the skin over its tusks and the line of its mouth, in rest space. The eyes cover its own.
+vec3 own_skin(vec3 paint) {
+	float x = abs(rest.x);
+	float top = mix(.720,.738,smoothstep(.036,.050,x));
+	float mouth = (1.-smoothstep(.108,.120,x))*smoothstep(.668,.674,rest.y)*(1.-smoothstep(top,top+.006,rest.y))*smoothstep(.06,.08,rest.z);
+	return mix(dyed_skin(paint,skin),skin,mouth);
+}
+
+// Its mouth as it is modelled, along the crease of the lip.
+vec3 draw_own_mouth(vec3 base, vec2 pos) {
+	float line = abs(pos.y-.6935+1.9*pos.x*pos.x);
+	float aa = max(fwidth(pos.y),.0006);
+	float ends = 1.-smoothstep(.050,.066,abs(pos.x));
+	return mix(base,skin*vec3(.42,.27,.25),(1.-smoothstep(.0021*ends,.0021*ends+aa,line))*step(.01,ends));
 }
 
 // The mouth of an expression: larger cells than draw_mouth, reaching from the nose to the chin.
@@ -1854,14 +1880,14 @@ void fragment() {
 		}
 		bool limb = x>.135+(.51-y)*.53 && y>.365 && y<.61;
 		float shade = dot(c,vec3(.3,.55,.15));
-		if (y>.672) {
+		if (y>.672 || own_face) {
 			// Orthographic crop of the female base, including its painted lashes.
 			vec2 e = vec2(rest.x,y-(female ? 0. : .004));
-			vec3 face = face_skin(c);
+			vec3 face = own_face ? own_skin(c) : face_skin(c);
 			float painted = c.g;
 			// The brow of the atlas cannot move: once shifted, it is drawn like the other styles.
-			bool custom_brow = brow_type>0 || ex_brows || brow_gap!=1. || brow_height!=1.;
-			if (custom_brow && z>.05 && x<.135 && e.y>.812 && e.y<.890) {
+			bool custom_brow = brow_type>0 || ex_brows || brow_gap!=1. || brow_height!=1. || own_face;
+			if (custom_brow && !own_face && z>.05 && x<.135 && e.y>.812 && e.y<.890) {
 				// Remove the painted brow before compositing the scaled eyes.
 				float ridge = .823+.155*(x-.04)+(female ? .005 : 0.);
 				float patch = (1.-smoothstep(.007,.023,abs(e.y-ridge)))
@@ -2018,6 +2044,7 @@ void fragment() {
 			if (z>.061) {
 				if (ex_mouth>0) c = clean_mouth(c,rest.xy-(female ? vec2(-.002,.6965) : vec2(0.,.699)));
 				else if (mouth_shape>0) c = draw_mouth(c,rest.xy);
+				else if (own_face) c = draw_own_mouth(c,rest.xy);
 			}
 			float cheeks = max(blush,ex_blush);
 			if ((cheeks>0. || sweat>0.) && z>.045) c = draw_marks(c,rest.xy,cheeks);
@@ -2038,6 +2065,11 @@ void fragment() {
 			if (beard && z>.061) {
 				bool chin = y<.677+.54*x && x<.093;
 				bool lip = abs(y-.714+.28*x)<.008 && x<.046;
+				if (own_face) { // a longer jaw with a wider mouth
+					chin = y<.668+.42*x && x<.125;
+					lip = abs(y-.713+.16*x)<.009 && x<.066;
+					shade = .80;
+				}
 				if ((style==0 && lip)||(style==1 && chin && x<.034)||(style==2 && (lip||chin))) c=hair*shade;
 			}
 			// These mouths open too wide to stay inside a painted beard.
@@ -2068,7 +2100,7 @@ void fragment() {
 		// the small light patches that the nose and eyelids would cast.
 		// The chin of the female base reaches below the painted face: shade it and the neck as
 		// skin too, down to the clothes, or the cool armour shadows cut a grey band under the jaw.
-		float skin_area = part == 0 ? smoothstep(.60, .637, y) : 0.0;
+		float skin_area = own_face ? 1.0 : part == 0 ? smoothstep(.60, .637, y) : 0.0;
 		if (outfit > 0 && outfit < 3) skin_area *= step(.637, y);
 		vec3 n = normalize(NORMAL);
 		float facing = dot(n, normalize(vec3(-.4, .7, .6)));
@@ -2090,7 +2122,7 @@ void fragment() {
 		}
 		if (skin_area > 0.0) {
 			// The neck takes the same soft warm shadow as the underside of the jaw.
-			float shadow = smoothstep(.105, .123, rest.x) + 1.0 - smoothstep(.650, .690, y);
+			float shadow = smoothstep(.105, .123, rest.x) + 1.0 - (own_face ? smoothstep(.590, .625, y) : smoothstep(.650, .690, y));
 			vec3 warm = c * mix(vec3(1.04, 1.01, .99), vec3(.90, .80, .79), min(shadow, 1.0));
 			painted = mix(painted, warm, skin_area);
 			// Only the sides of the head are outlined; ink under the jaw reads as a smudge.

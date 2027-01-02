@@ -91,8 +91,10 @@ static func crown(model: Mini) -> float:
 	for item in model.models.slice(0, 2) + model.hairstyles + model.headgears:
 		if item.visible: worn.append(item)
 	var top := 0.
-	if model.combat.shoulder_seat != Vector3.ZERO: worn = [model.orcs[model.base_model]] # bare, whatever the human under it wears
-	for item in worn: top = maxf(top, _top_of(item))
+	if not model.has_human_hair(): worn = [] # whatever the human under it wears
+	var place: Vector3 = model.hair_place()
+	for item in worn: top = maxf(top, _top_of(item) * place.x + place.y)
+	if model.orc_id() != "": top = maxf(top, _top_of(model.orc_head()))
 	return top + (top - HEAD_BASE) * (model.head_scale - 1.) + _rise(model)
 
 

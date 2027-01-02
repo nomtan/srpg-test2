@@ -11,9 +11,50 @@ uniform vec3 own_shoulder = vec3(.111,.60,.012);
 uniform vec3 arm_landmarks; // from the shoulder to the elbow, the wrist and the grip
 uniform float own_neck = .64;
 uniform float own_waist = 0.;
+// Legs of its own: how much longer than the human mini's they are (their rest is drawn together by that, see _settle() in
+// orc_body.gd), and the joints of the left one: the middle (x, z) of the hip, the knee and the ankle from there.
+uniform float own_legs = 1.;
+#define LEGS (legs*own_legs)
+uniform vec2 own_hip = vec2(.076,.016);
+uniform vec3 own_knee = vec3(.013,-.165,-.016);
+uniform vec3 own_ankle = vec3(.022,-.276,-.011);
 uniform float arm_hang = .18; // of an empty arm, from straight down
-uniform vec4 eye_place; // middle, radius of the white, radius of its black rim
+uniform vec4 eye_place = vec4(0.,-9.,1.,1.); // middle, radius of the white, radius of its black rim
+uniform vec2 eye_shape = vec2(1.,0.); // how high it is for its width, and its slope towards the temple
 uniform vec3 lid_color;
+// The skin as painted, green or red, and the colour it is given.
+uniform bool skin_red = false;
+uniform bool skin_tinted = false;
+uniform vec3 skin_tint;
+// A human body: its skin takes the colour of the face above it (mini.gdshader).
+uniform bool human_skin = false;
+uniform bool plain_face = false; // nothing of the human's or the broad human's is painted on it
+uniform bool armored = false; // all of it is armour; what is left of the skin it came with is cut away
+uniform bool throat_only = false; // the head for such an armour, with a neck instead of the shoulders
+// An armour parted at the waist: 1 what is above it and the arms, 2 what is below.
+uniform int half = 0;
+uniform float waist_cut = .467;
+uniform vec3 steel_gain = vec3(1.);
+// Painted on the face: other eyes (EYES in orc_body.gd) with their brows and nose, and a patch over an eye (1 the right, 2 the left).
+uniform int eye_design = 0;
+uniform int eyepatch = 0;
+uniform vec4 design_window = vec4(-145.,400.,290.,130.);
+uniform vec4 design_eye = vec4(79.,440.,37.,38.);
+uniform vec2 design_top = vec2(436.5,-.12);
+uniform vec3 design_shut = vec3(456.,0.,9.);
+uniform int scar = 0; // over an eye, bits: 1 the right one, 2 the left one, as on the human
+uniform int tusks_off = 0; // bits: 1 the right one, 2 the left one
+uniform bool mouth_design = false; // another mouth, MOUTHS in orc_body.gd
+uniform sampler2D mouth_paint : filter_linear_mipmap, repeat_disable;
+// Other ears on a human's head: it lays its own down, and the other body shows nothing but its ears, in the human's skin.
+uniform bool ears_off = false;
+uniform bool ears_only = false;
+uniform vec3 ears_skin = vec3(.584,.741,.447); // as painted
+uniform sampler2D eye_design_paint : filter_linear_mipmap, repeat_disable;
+uniform sampler2D eyepatch_paint : filter_linear_mipmap, repeat_disable;
+uniform vec3 skin = vec3(1.,.791,.659);
+#include "res://scripts/character_edit/human_skin.gdshaderinc"
+uniform vec4 crown = vec4(0.,0.,0.,1.); // how a part worn on the head is moved and scaled
 // The sliders of the edit screen.
 uniform float neck_offset = 0.;
 uniform float leg_width = 1.;
@@ -70,6 +111,9 @@ uniform int closed_eye = 0;
 uniform float ex_open = 1.;
 uniform int ex_shut = 0;
 varying vec3 rest;
+varying float on_head;
+varying float on_arm;
+uniform bool soft_head = true; // not for horns and the like, which are shaded as the clothes
 
 mat2 turn(float a) {
 	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
@@ -99,20 +143,21 @@ vec2 stride_angles(float side) {
 }
 
 vec3 stride_leg(vec3 p, float y, float side, inout vec3 n) {
-	vec3 hip = vec3(p.x,.33*legs,.02);
-	vec3 b = vec3(0.,(y-.33)*legs,p.z-hip.z);
-	float knee = 1.-smoothstep(.124,.217,y);
+	vec3 hip = vec3(p.x,.33*LEGS,.02);
+	vec3 b = vec3(0.,(y-.33)*LEGS,p.z-hip.z);
+	float knee = 1.-smoothstep(.33+own_knee.y-.041/own_legs,.33+own_knee.y+.052/own_legs,y);
 	vec2 angles = stride_angles(side);
 	float recovery = max(0.,cos(phase+.46)*side);
-	float foot = 1.-smoothstep(.036,.087,y);
+	float foot = 1.-smoothstep(.33+own_ankle.y-.018/own_legs,.33+own_ankle.y+.033/own_legs,y);
+	if (own_legs != 1.) recovery *= min(1.,pace); // bare feet of their own stand flat, wherever the stride stopped
 	mat2 ankle = turn(foot*(angles.x-angles.y+.39*recovery));
-	b.y += .276*legs;
+	b.y -= own_ankle.y*LEGS;
 	b.yz = ankle*b.yz;
-	b.y -= .276*legs;
+	b.y += own_ankle.y*LEGS;
 	mat2 fold = turn(knee*angles.y);
-	b.y += .165*legs;
+	b.y -= own_knee.y*LEGS;
 	b.yz = fold*b.yz;
-	b.y -= .165*legs;
+	b.y += own_knee.y*LEGS;
 	mat2 stride = turn(-angles.x);
 	b.yz = stride*b.yz;
 	n.yz = stride*fold*ankle*n.yz;
@@ -160,13 +205,13 @@ vec3 skirt_pose(vec3 p, float y, vec3 flap, inout vec3 n) {
 		spread = flap.z*.15;
 	}
 	float side = sign(p.x);
-	vec2 knee = vec2(-.165*legs,p.z-.02);
+	vec2 knee = vec2(-.165*LEGS,p.z-.02);
 	float low = 1.-smoothstep(.10,.24,y);
 	mat2 lower = turn(-mix(bend.x,bend.y,low));
-	vec2 b = turn(-bend.x)*knee+lower*(vec2((y-.33)*legs,p.z-.02)-knee);
+	vec2 b = turn(-bend.x)*knee+lower*(vec2((y-.33)*LEGS,p.z-.02)-knee);
 	n.yz = lower*n.yz;
-	vec3 posed = vec3(p.x,.33*legs+b.x,.02+b.y);
-	posed.x += side*sin(spread)*max(.33*legs-posed.y,0.);
+	vec3 posed = vec3(p.x,.33*LEGS+b.x,.02+b.y);
+	posed.x += side*sin(spread)*max(.33*LEGS-posed.y,0.);
 	return posed;
 }
 
@@ -183,18 +228,53 @@ vec3 scale_arm(vec3 offset, vec3 axis, float along) {
 	return offset+axis*bone*(arms-1.)+radial*(width-1.);
 }
 
+// Long cloth trails on the ground when the knees are bent.
+float above_ground(float y) {
+	return y > .03 ? y : .03+(y-.03)*.08;
+}
+
 void vertex() {
 	rest = VERTEX;
+	if (throat_only && VERTEX.y < (VERTEX.z < -.045 ? .850 : .820) && !(VERTEX.y > .750 && VERTEX.z > .03)) {
+		// The shoulders behind the jaw are drawn in to a neck that fits the collar.
+		bool low = VERTEX.y < .757;
+		vec2 middle = vec2(0.,low ? .020 : .035);
+		vec2 size = low ? vec2(.088,.095) : vec2(.096,.110);
+		vec2 out_by = (VERTEX.xz-middle)/size;
+		float far = length(out_by);
+		if (far > 1.) {
+			VERTEX.xz = middle+out_by/far*size;
+			NORMAL = normalize(vec3(out_by.x/size.x,0.,out_by.y/size.y));
+		}
+	}
+	if (ears_off && VERTEX.y > .8225 && VERTEX.y < .902 && VERTEX.z > -.012 && VERTEX.z < .050) {
+		float cheek = mix(.0885,.0935,smoothstep(-.012,.012,VERTEX.z))-.007*smoothstep(.014,.022,VERTEX.z); // deeper where the other ear covers it
+		if (abs(VERTEX.x) > cheek) {
+			NORMAL = vec3(sign(VERTEX.x),0.,0.);
+			VERTEX.x = NORMAL.x*cheek;
+		}
+	}
+	if (ears_only) VERTEX.x += sign(VERTEX.x)*.003*smoothstep(.010,.030,VERTEX.z);
+	VERTEX = VERTEX*crown.w+crown.xyz;
 	vec3 p = VERTEX;
 	vec3 n = NORMAL;
 	float side = p.x < 0. ? -1. : 1.;
 	float x = abs(p.x);
 	float y = p.y;
-	float arm = CUSTOM0.w;
+	float arm = throat_only ? 0. : CUSTOM0.w;
 	float head = CUSTOM1.w;
+	on_head = head;
+	on_arm = arm;
 	vec3 flap = CUSTOM2.xyz;
+	float tail = CUSTOM2.w;
+	if (tail > 0.) {
+		// It swings from its root, wider with the steps.
+		float out_by = max(0.,-.12-p.z);
+		p.x += out_by*mix(.16*sin(TIME*1.5-out_by*6.),.30*sin(phase-out_by*6.),min(1.,pace));
+		p.y = max(p.y,.02);
+	}
 	float skirt = min(1.,flap.x+flap.y+flap.z)*(1.-arm);
-	float leg = (1.-smoothstep(.275,.374,y))*smoothstep(.0,.006+.042*smoothstep(.225,.33,y),x)*(1.-arm);
+	float leg = (1.-smoothstep(.275,.374,y))*smoothstep(.0,.006+.042*smoothstep(.225,.33,y),x)*(1.-arm)*(1.-tail);
 	float hang = 1.-smoothstep(.275,.374,y);
 	vec3 axis = vec3(side,-1.,0.)*.70710678;
 	vec3 l = CUSTOM0.xyz;
@@ -220,20 +300,22 @@ void vertex() {
 		n.xz /= fit;
 	}
 	if (leg > 0. && leg_width != 1.) {
-		vec2 middle = vec2(side*.107,.005);
+		vec2 middle = own_legs == 1. ? vec2(side*.107,.005) : vec2(side*(own_hip.x+own_knee.x),own_hip.y);
 		float width = mix(1.,leg_width,leg*(1.-skirt));
 		p.xz = middle+(p.xz-middle)*width;
 		n.xz /= width;
 	}
 	if (neck_width != 1.) {
 		float band = (1.-smoothstep(.0,.05,abs(y-own_neck)))*(1.-smoothstep(.052,.125,length(p.xz)));
+		if (human_skin) band *= 1.-head; // the head is a mesh of its own
 		p.xz *= 1.+(neck_width-1.)*band;
 	}
 	vec3 neck = vec3(0.,own_neck,0.);
 	p += (p-neck)*((head_scale-1.)*head);
 	p.y += neck_offset*head;
 
-	float extra = (legs-1.)*.33;
+	float extra = (LEGS-1.)*.33;
+	p.y += min(y-.33,0.)*(own_legs-1.); // the crotch, drawn together as the legs are
 	float spine = clamp((y-.33)/(own_shoulder.y-.33),0.,1.);
 	float rise = torso_offset*spine;
 	if (rigged) {
@@ -275,9 +357,9 @@ void vertex() {
 			rn = mix(rn,mix(u*ln,f*ln,fore_w),arm);
 		}
 		if (leg > 0.) {
-			vec3 o = vec3(q.x-side*.076,(y-.33)*legs,q.z-.016);
-			vec3 kl = vec3(side*.013,-.165*legs,-.016);
-			vec3 al = vec3(side*.022,-.276*legs,-.011);
+			vec3 o = vec3(q.x-side*own_hip.x,(y-.33)*LEGS,q.z-own_hip.y);
+			vec3 kl = own_knee*vec3(side,LEGS,1.);
+			vec3 al = own_ankle*vec3(side,LEGS,1.);
 			float shin_w = 1.-smoothstep(kl.y-.035,kl.y+.035,o.y);
 			float foot_w = 1.-smoothstep(al.y-.012,al.y+.012,o.y);
 			vec3 k = side < 0. ? rig_knee_r : rig_knee_l;
@@ -299,6 +381,13 @@ void vertex() {
 			r = mix(r,(rig_hips*vec4(mix(q,draped,hang),1.)).xyz,skirt);
 			rn = mix(rn,mat3(rig_hips)*mix(n,sn,hang),skirt);
 		}
+		if (tail > 0.) {
+			// Low down it lies along the ground.
+			float middle = mix(.33,.11,smoothstep(-.10,-.34,p.z));
+			float lies = max(rig_floor,0.)+.030-(rig_hips*vec4(p.x,middle+extra,p.z,1.)).y;
+			r.y += max(lies,0.);
+		}
+		r.y = mix(r.y,above_ground(r.y),skirt);
 		if (r.y < rig_floor) r.y = rig_floor+(r.y-rig_floor)*.02;
 		VERTEX = r;
 		NORMAL = normalize(rn);
@@ -346,10 +435,11 @@ void vertex() {
 		p.yz = lean*p.yz;
 		p.yz += vec2(-.014,.036)*sprint*smoothstep(.085,.33,y);
 		float bounce = mix(.008,-.014-.010*speed,clamp(pace-1.,0.,1.));
-		p.y += .33+extra+active_mix*legs*(-.008-.004*speed+bounce*cos(phase*2.));
+		p.y += .33+extra+active_mix*LEGS*(-.008-.004*speed+bounce*cos(phase*2.));
 		n.yz = lean*n.yz;
 		float upper = idle*mix(spine,1.,arm);
 		p += vec3(.004*sin(cycle+1.25),.0055*breath,.003*breath)*upper;
+		p.y = mix(p.y,above_ground(p.y),skirt);
 		VERTEX = p;
 		NORMAL = normalize(n);
 	}
@@ -357,14 +447,18 @@ void vertex() {
 
 // The lid comes down over the white as far as the lower rim, a dark line along its edge. What is left of the black
 // rim around it stays, as the crease of the socket.
+float shut_now() {
+	if (ex_shut > 0 || closed_eye == (rest.x < 0. ? 1 : 2)) return 1.;
+	return 1.-(1.-blink)*clamp(ex_open,0.,1.);
+}
+
 vec3 lids(vec3 c) {
 	if (rest.z < .03) return c;
-	bool right = rest.x < 0.;
-	float shut = 1.-(1.-blink)*clamp(ex_open,0.,1.);
-	if (ex_shut > 0 || closed_eye == (right ? 1 : 2)) shut = 1.;
+	float shut = shut_now();
 	if (shut <= .001) return c;
 	// In radii of the white, x towards the temple.
 	vec2 q = (vec2(abs(rest.x),rest.y)-eye_place.xy)/eye_place.z;
+	q.y = (q.y-q.x*eye_shape.y)/eye_shape.x;
 	float aa = max(length(fwidth(q))*.6,.004);
 	float around = length(q);
 	float rim = eye_place.w/eye_place.z;
@@ -379,8 +473,178 @@ vec3 lids(vec3 c) {
 	return mix(c,mix(below,lid,smoothstep(-.10-aa,-.10+aa,q.y-edge)),inside);
 }
 
+// The pixels of the front view the designs were drawn on, from the middle of the face: 1784 to the metre, the ground at 1993.
+vec2 drawing() {
+	return vec2(rest.x*1784./1.05,1993.-rest.y*1784.);
+}
+
+vec4 design(sampler2D paint, vec2 at, vec2 from, vec2 size) {
+	vec2 uv = (at-from)/size;
+	vec4 c = texture(paint,uv);
+	return any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.))) ? vec4(0.) : c;
+}
+
+// Plain skin where the painted eyes, the furrow between them and the nose were.
+vec3 cleared(vec3 c) {
+	float x = abs(rest.x);
+	float low = mix(.8215,.8325,smoothstep(.030,.034,x));
+	float area = (1.-smoothstep(.080,.086,x))*smoothstep(low-.001,low+.001,rest.y)*(1.-smoothstep(.895,.899,rest.y))*smoothstep(.05,.06,rest.z);
+	return mix(c,lid_color,area);
+}
+
+// Plain skin where a tusk was, down to the line of the mouth, which goes on to its corner.
+vec3 tuskless(vec3 c) {
+	if (rest.z < .03 || (tusks_off&(rest.x < 0. ? 1 : 2)) == 0) return c;
+	float x = abs(rest.x);
+	float line = .8110-3.05*x*x;
+	float aa = clamp(fwidth(rest.y)*.6,.0002,.001);
+	float area = smoothstep(.0285,.0300,x)*(1.-smoothstep(.062,.064,x))*smoothstep(line-aa,line+aa,rest.y)*(1.-smoothstep(.8315,.8330,rest.y));
+	return mix(c,lid_color,area);
+}
+
+// Plain skin where the whole mouth was, with the tusks and the shadow of the lip.
+vec3 mouthless(vec3 c) {
+	float x = abs(rest.x);
+	return mix(c,lid_color,smoothstep(.03,.04,rest.z)*(1.-smoothstep(.066,.068,x))*smoothstep(.7825,.7840,rest.y)*(1.-smoothstep(.8315,.8330,rest.y)));
+}
+
+// Plain skin where its own ear was.
+vec3 earless(vec3 c) {
+	float away = length((rest.zy-vec2(.018,.861))/vec2(.034,.042));
+	return mix(c,lid_color,step(.07,abs(rest.x))*smoothstep(0.,.001,rest.y-.829*step(.015,rest.z))*(1.-smoothstep(.96,1.,away)));
+}
+
+// The ear of another skin: its tones in the skin of a human, the shadows warmer.
+vec3 borrowed(vec3 c) {
+	const vec3 weights = vec3(.3,.55,.15);
+	float mask = smoothstep(.05,.11,(c.g-max(c.r,c.b))/max(c.g,.001));
+	float tone = dot(c,weights)/dot(ears_skin,weights);
+	return mix(c,lid_color*pow(vec3(tone),vec3(.75,1.15,1.15)),mask);
+}
+
+vec3 designed(vec3 c) {
+	if (rest.z < .05) return c;
+	vec2 at = drawing();
+	vec4 paint = design(eye_design_paint,at,design_window.xy,design_window.zw);
+	// No brow or corner of an eye round the patch.
+	if (eyepatch > 0 && (rest.x < 0.) == (eyepatch == 1)) paint.a *= 1.-smoothstep(24.,30.,abs(at.x))*(1.-smoothstep(470.,476.,at.y));
+	float shut = shut_now();
+	if (shut > .001) {
+		// The lid comes down from the brow, to a line that sags in the middle.
+		float out_by = abs(at.x)-design_eye.x;
+		float u = out_by/design_eye.z;
+		float top = design_top.x+design_top.y*out_by;
+		float edge = mix(top,design_shut.x+design_shut.y*out_by+design_shut.z*(1.-u*u),shut);
+		float aa = max(fwidth(at.y)*.6,.5);
+		float eye = (1.-smoothstep(.97,1.03,length(vec2(u,(at.y-design_eye.y)/design_eye.w))))*smoothstep(top-aa,top+aa,at.y);
+		paint.a *= 1.-eye*max(1.-smoothstep(edge-aa,edge+aa,at.y),smoothstep(.7,.95,shut));
+		float line = eye*(1.-smoothstep(2.6-aa,2.6+aa,abs(at.y-edge)));
+		paint = mix(paint,vec4(.13,.04,.04,1.),line*smoothstep(0.,.15,shut));
+	}
+	return mix(c,paint.rgb,paint.a);
+}
+
+// The human's cut (eye_scar in mini.gdshader), from the forehead over the eye to the cheek, in the size of this face.
+// x: the healed skin, y: its darker rim. paint: the face before it is dyed, which tells the skin from the eye.
+vec2 scarred(vec3 paint) {
+	if (plain_face || rest.z < .05 || (scar&(rest.x < 0. ? 1 : 2)) == 0) return vec2(0.);
+	vec2 p = vec2(abs(rest.x),rest.y-eye_place.y)/.76+vec2(0.,.766);
+	float t = (.880-p.y)/.180;
+	if (t <= 0. || t >= 1.) return vec2(0.);
+	float off = p.x-(.0415+.068*t-.0195*t*t);
+	float width = .0145*t*pow(1.-t,.6);
+	float aa = clamp(fwidth(off)*.6,.0003,.002);
+	float inside = (1.-smoothstep(-aa,aa,abs(off)-width))*min(1.,width/aa);
+	float rim = 1.-smoothstep(-aa,aa,width-.0008-abs(off));
+	const vec3 weights = vec3(.3,.55,.15);
+	float on_skin = smoothstep(.20,.32,(paint.r-paint.b)/max(paint.r,.001))*smoothstep(.58,.80,dot(paint,weights)/dot(lid_color,weights));
+	return vec2(inside,inside*rim)*on_skin;
+}
+
+// The strap goes all round the head, under the hair: up over the brow from the patch, down under the ear, and straight across the back.
+vec3 patched(vec3 c) {
+	vec3 p = rest;
+	if (eyepatch == 2) p.x = -p.x;
+	float front = p.x < -.045 ? .8498+.767*(p.x+.0754) : .8917+.596*p.x-2.3*p.x*p.x;
+	float front_rise = p.x < -.045 ? .767 : .596-4.6*p.x;
+	float round_back = 1.-smoothstep(-.03,.03,p.z);
+	float middle = mix(front,.8805+.4845*p.x,round_back);
+	float away = abs(p.y-middle)/sqrt(1.+pow(mix(front_rise,.4845,round_back),2.));
+	float aa = max(fwidth(p.y)*.7,.0003);
+	float strap = (1.-smoothstep(.0058-aa,.0058+aa,away))*(1.-smoothstep(.103,.105,abs(p.x)));
+	float ink = smoothstep(.0038-aa,.0038+aa,away);
+	c = mix(c,mix(vec3(.235,.225,.215),vec3(.045,.04,.04),ink),strap);
+	if (p.z > .05) {
+		vec4 paint = design(eyepatch_paint,vec2(p.x*1784./1.05,1993.-p.y*1784.),vec2(-145.,398.),vec2(130.,106.));
+		c = mix(c,paint.rgb,paint.a);
+	}
+	return c;
+}
+
+// The skin in its own colour, with the light and the lines it is painted with.
+vec3 tinted(vec3 c) {
+	if (human_skin) {
+		// A broad black contour is painted down the inside of the legs: the shade of the skin beside it takes its place.
+		float inside = (1.-smoothstep(.078,.088,abs(rest.x)))*smoothstep(.010,.018,rest.y)*(1.-smoothstep(.2560,.2575,rest.y)); // up to the hem of the shorts
+		if (plain_face) inside = (1.-smoothstep(.0,.010,abs(rest.x)-(.100-.23*rest.y)))*smoothstep(.024,.036,rest.y)*(1.-smoothstep(.31,.33,rest.y))*smoothstep(.20,.32,(c.r-c.b)/max(c.r,.001)); // slimmer legs, set apart; not the shorts
+		inside *= 1.-smoothstep(.05,.07,rest.z)*(1.-smoothstep(.05,.07,rest.y)); // not the lines of the toes
+		c = mix(c,lid_color*.84,inside*(1.-smoothstep(.72,.82,c.r)));
+		// dyed_skin() goes by the skin of the broad human: another one's is brought to that first.
+		c = mix(c,c*vec3(.93,.70,.51)/lid_color,smoothstep(.20,.32,(c.r-c.b)/max(c.r,.001)));
+		return dyed_skin(c,skin);
+	}
+	if (!skin_tinted) return c;
+	float most = max(max(c.r,c.g),max(c.b,.001));
+	float mask = skin_red ? smoothstep(.42,.56,(c.r-max(c.g,c.b))/most) : smoothstep(.05,.11,(c.g-max(c.r,c.b))/most);
+	float value = most/(skin_red ? .84 : .76);
+	vec3 dyed = mix(skin_tint*min(value,1.),vec3(1.),clamp(value-1.,0.,1.)*.6);
+	return mix(c,dyed,mask);
+}
+
+// The light painted on the skin, evened out as on the human mini (body_skin in mini.gdshader): no gloss, and softer
+// shadows in the skin's own hue, so that the light of the scene shapes it. The lines and the scars stay.
+vec3 evened(vec3 c) {
+	const vec3 weights = vec3(.3,.55,.15);
+	float most = max(max(c.r,c.g),max(c.b,.001));
+	float mask = human_skin ? smoothstep(.20,.32,(c.r-c.b)/most)*smoothstep(.02,.08,c.r-c.g)
+		: skin_red ? smoothstep(.42,.56,(c.r-max(c.g,c.b))/most) : smoothstep(.05,.11,(c.g-max(c.r,c.b))/most);
+	float tone = dot(c,weights)/dot(lid_color,weights);
+	float soft = smoothstep(.42,.66,tone);
+	float even = tone > 1. ? 1.+.15*(tone-1.) : mix(tone,1.,.38*soft);
+	return mix(c,lid_color*mix(c/lid_color*even/max(tone,.01),vec3(even),.78),mask*soft);
+}
+
 void fragment() {
-	vec3 c = lids(texture(atlas,UV).rgb);
+	vec3 c = texture(atlas,UV).rgb;
+	if (ears_only) {
+		// Round the ear: the cheek before it, the neck below, the skull behind and above.
+		if (rest.z > .054 || rest.y < .8255 || rest.y > .889+.30*(.050-rest.z) || rest.z < .020 && abs(rest.x) < .0955 || abs(rest.x) < .080) discard;
+		c = borrowed(c);
+	}
+	if (half > 0 && (on_arm < .5 && rest.y < waist_cut) != (half == 2)) discard;
+	if (armored) {
+		if (rest.y > .70 && abs(rest.x) < .135 && (rest.y > .840 || c.r > .60 && c.r-c.g > .10 && c.r-c.b > .22*c.r)) discard;
+		if (!FRONT_FACING && rest.y > .70) c *= .22; // down inside the collar
+		if (half == 2) {
+			float most = max(max(c.r,c.g),c.b);
+			c = min(c*mix(steel_gain,vec3(1.),smoothstep(.18,.34,(most-min(min(c.r,c.g),c.b))/max(most,.01))),vec3(1.));
+		}
+	} else {
+		if (ears_off) c = earless(c);
+		if (tusks_off > 0) c = tuskless(c);
+		if (mouth_design) c = mouthless(c);
+		c = evened(eye_design > 0 ? cleared(c) : lids(c));
+		vec2 cut = scar > 0 ? scarred(c) : vec2(0.);
+		c = tinted(c);
+		c *= mix(vec3(1.),vec3(.86,.72,.73),cut.x);
+		c *= mix(vec3(1.),vec3(.72,.65,.60),cut.y);
+		if (mouth_design && rest.z > .03) {
+			vec4 paint = design(mouth_paint,drawing(),vec2(-120.,490.),vec2(240.,135.));
+			c = mix(c,paint.rgb,paint.a);
+		}
+		if (eye_design > 0) c = designed(c);
+		if (eyepatch > 0) c = patched(c);
+	}
 	ALBEDO = OUTPUT_IS_SRGB ? c : pow(max(c,vec3(0.)),vec3(2.2));
 	if (field_toon) {
 		// mini.gdshader's shading of clothes and armour in the field.
@@ -393,6 +657,18 @@ void fragment() {
 		vec3 shade = mix(vec3(.64,.67,.79),vec3(1.),smoothstep(.12,.16,facing));
 		vec3 painted = mix(vec3(luma),c,1.14)*shade;
 		painted += vec3(.055,.055,.075)*smoothstep(.81,.85,facing);
+		if (soft_head) {
+			// The face as the human's: clear of the cast patches, a broad soft shadow on the far cheek and under the jaw.
+			float across = rest.x/eye_place.x*(plain_face ? .82 : 1.); // the eyes of the tall bodies lie closer together for their heads
+			// A bald head shows the whole edge of the cheek's shadow: wider there than under the human's hair. Coloured skin
+			// keeps its hue, which the human's warm shadow would turn brown.
+			float shadow = (human_skin ? smoothstep(1.42,1.66,across) : .6*smoothstep(1.1,2.3,across))+1.-smoothstep(.55,1.,on_head);
+			vec3 warm = human_skin ? c*mix(vec3(1.04,1.01,.99),vec3(.90,.80,.79),min(shadow,1.))
+				: mix(vec3(luma),c,1.14)*mix(1.,.82,min(shadow,1.));
+			float face = smoothstep(.15,.75,on_head);
+			painted = mix(painted,warm,face);
+			ink = mix(ink,ink*smoothstep(1.2,1.9,abs(across)),face);
+		}
 		painted = mix(painted,painted*.14+vec3(.012,.008,.021),ink);
 		painted = clamp(painted,vec3(0.),vec3(1.));
 		EMISSION = (OUTPUT_IS_SRGB ? painted : pow(painted,vec3(2.2)))*night_tint;

@@ -233,6 +233,9 @@ SOURCES = {
         "skin": BARE[:1] + BARE[3:] + [((.13, .69, -.04), (.16, .725, 0)), ((-.16, .69, -.04), (-.13, .725, 0))],
         "hairline": (0, 0, 0),
     },
+    "orc_warrior_0001": {  # the mohawk of the orc, for the mohawk of the broad human
+        "saturation": 0, "dark": .47, "chest": .72, "hairline": (0, 2, 9),
+    },
     "mini-odango": {
         "saturation": .6, "hue": .03, "chest": .6,
         "shade": (.53, .55, .82, [((.04, .65, -.2), (.14, .76, -.004))]),  # behind the left ear
@@ -404,7 +407,9 @@ def hair_share(uv, image, limits, centre):
     high, low = rgb.max(2), rgb.min(2)
     chroma = np.maximum(high - low, 1e-5)
     hue = (rgb[..., 1] - rgb[..., 2]) / chroma / 6.
-    if "grey" in limits:
+    if "dark" in limits:
+        coloured = high < limits["dark"]  # dark hair on a bright skin of any colour
+    elif "grey" in limits:
         # Grey hair is less saturated than the skin instead, and brighter than grey clothes.
         coloured = (chroma / np.maximum(high, 1e-5) < limits["saturation"]) & (high > limits["grey"])
     else:
@@ -667,6 +672,12 @@ def main(source, target):
         keep = part(points, faces, limits["creases"], pale)
     else:
         keep = select(points, faces, share, limits)
+    if "dark" in limits:
+        # The skin painted along the hairline would shine through a dye: it is made as dark as the strands mostly are.
+        rgb = np.asarray(image).astype(float)
+        high = np.maximum(rgb.max(2, keepdims=True), 1) / 255
+        skin = np.clip((high - limits["dark"] * .8) / (limits["dark"] * .2), 0, 1)
+        image = Image.fromarray((rgb * (1 - skin + skin * limits["dark"] * .55 / high)).astype(np.uint8))
     jpeg = io.BytesIO()
     image.resize((ATLAS, ATLAS), Image.Resampling.LANCZOS).save(jpeg, "JPEG", quality=90)
     points, normals, uv, hair = trim(points, normals, uv, faces, keep, limits)

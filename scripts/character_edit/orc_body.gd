@@ -1,11 +1,14 @@
 extends RefCounted
-## The orc bodies オーク and ハイオーク for mini_model.gd. They move by the human mini's own rig: the poses,
+## The orc bodies オーク and ハイオーク for mini_model.gd, their subspecies, the broad human, the two tall humans, and the outfits of オーク and the broad human. They move by the human mini's own rig: the poses,
 ## weapons, attacks, gestures and seats of mini_combat.gd, which takes an orc's joints through take_shape(). Each source
 ## (assets/characters/tripo/enemy/orc_base_000N/model.glb) is a whole painted body in one connected mesh and is left as
 ## it is; mesh() marks in memory how its points move, for orc_body.gdshader:
 ## CUSTOM0 the place in the arm, stretched out along the rest arm of the rig from the shoulder; w the weight of the arm.
 ## CUSTOM1 the normal there; w the weight of the head.
-## CUSTOM2 the weights of the front, the back and the sides of the skirt.
+## CUSTOM2 the weights of the front, the back and the sides of the skirt; w the weight of the tail.
+## The subspecies and the outfits are whole bodies too, of the same build: they are laid over the body they are of
+## ("fit") and take its joints. The horns, the spikes and the tail of a subspecies can be worn by any body of its
+## kind: part() cuts them out of its marked mesh.
 
 ## All joints are for the left side (+X), in the source's own metres; the right side mirrors them. back: how far the
 ## source is moved forward to stand over the rig's hips and feet. elbow, wrist, grip: the middle of the arm there and of
@@ -15,7 +18,8 @@ extends RefCounted
 ## it blend over `soft` either way. head: height of the jaw line at depth 0, its rise per metre forward, and half its width.
 ## leg: the middle (x, z) and the half axes of a thigh inside the skirt, which reaches up to `belt`.
 ## waist: how much higher than the human's it bends. hips, rear: how much further out than on a human what is worn on
-## the hips and on the back hangs. trunk: half its width and how far its front stands out, which empty hands stay clear of. eye: its middle, the radius of the white, and that of its black rim.
+## the hips and on the back hangs. hip, knee, ankle: the joints of legs that are not the human mini's, for a body of other
+## proportions: see _settle(). human: a human skin, without hair or clothes of the human mini's. eye_shape: how high the eye is for its width, and its slope. trunk: half its width and how far its front stands out, which empty hands stay clear of. eye: its middle, the radius of the white, and that of its black rim.
 const SHAPES := {
 	"orc": {"file": "orc_base_0001", "label": "オーク", "back": .025,
 		"shoulder": Vector3(.185,.580,-.066), "elbow": Vector3(.243,.455,-.068), "wrist": Vector3(.286,.350,-.035), "grip": Vector3(.270,.286,-.014),
@@ -27,6 +31,103 @@ const SHAPES := {
 		"seat": Vector3(.200,.770,-.030), "carry_at": Vector3(.200,.795,-.030), "carry_hand": Vector3(.00,-.06,.75), "hang": 21., "armpit": .555, "soft": .045, "neck": .775, "head": Vector3(.790,-.55,.030), "waist": .060,
 		"gap": [Vector2(.22,.250),Vector2(.32,.233),Vector2(.38,.230),Vector2(.44,.213),Vector2(.50,.197),Vector2(.56,.196),Vector2(.60,.193),Vector2(.66,.186),Vector2(.72,.172),Vector2(.78,.150)],
 		"leg": Vector4(.113,-.008,.064,.080), "belt": .43, "hips": .062, "rear": .035, "trunk": Vector2(.20,.190), "eye": Vector4(.0488,.8605,.0138,.0195), "lid": Color(.584,.741,.447)},
+	"long_male": {"folder": "res://assets/characters/tripo/base/", "file": "long_male", "label": "長身-male", "back": .012, "human": true, "cloth": "dark", "vest": 0.,
+		"hip": Vector3(.058,.500,.005), "knee": Vector3(.072,.285,-.003), "ankle": Vector3(.092,.055,-.021),
+		"shoulder": Vector3(.112,.765,-.018), "elbow": Vector3(.147,.636,-.025), "wrist": Vector3(.171,.500,.009), "grip": Vector3(.158,.425,.032),
+		"seat": Vector3(.112,.805,-.010), "carry_at": Vector3(.095,.812,-.012), "carry_hand": Vector3(.00,-.06,.80), "hang": 13., "armpit": .690, "soft": .020, "neck": .845, "head": Vector3(.882,-.50,.016), "waist": .0,
+		"gap": [Vector2(.33,.400),Vector2(.355,.128),Vector2(.41,.128),Vector2(.43,.117),Vector2(.50,.121),Vector2(.53,.116),Vector2(.57,.105),Vector2(.60,.100),Vector2(.64,.097),Vector2(.72,.095),Vector2(.80,.085)],
+		"leg": Vector4(.060,.005,.050,.060), "belt": 0., "hips": .0, "rear": .0, "trunk": Vector2(.095,.090), "eye": Vector4(.0262,.9185,.0165,.0190), "eye_shape": Vector2(.50,.16), "lid": Color(.970,.698,.512)},
+	"long_female": {"folder": "res://assets/characters/tripo/base/", "file": "long_female", "label": "長身-female", "back": .020, "human": true, "cloth": "blue", "vest": .84, "vest_edge": Vector2(.090,.125),
+		"hip": Vector3(.058,.500,-.004), "knee": Vector3(.070,.285,-.010), "ankle": Vector3(.091,.055,-.027),
+		"shoulder": Vector3(.102,.762,-.015), "elbow": Vector3(.131,.636,-.034), "wrist": Vector3(.163,.500,-.001), "grip": Vector3(.152,.428,.016),
+		"seat": Vector3(.098,.803,-.010), "carry_at": Vector3(.083,.812,-.012), "carry_hand": Vector3(.00,-.06,.80), "hang": 13., "armpit": .690, "soft": .018, "neck": .845, "head": Vector3(.882,-.55,.016), "waist": .0,
+		"gap": [Vector2(.33,.400),Vector2(.355,.125),Vector2(.41,.125),Vector2(.43,.120),Vector2(.50,.122),Vector2(.53,.115),Vector2(.57,.100),Vector2(.60,.090),Vector2(.64,.086),Vector2(.68,.084),Vector2(.72,.080),Vector2(.80,.072)],
+		"leg": Vector4(.060,-.005,.050,.060), "belt": 0., "hips": .0, "rear": .0, "trunk": Vector2(.090,.095), "eye": Vector4(.0262,.9185,.0165,.0190), "eye_shape": Vector2(.42,.25), "lid": Color(.985,.712,.535)},
+}
+## What is different from the body it is "of". fit: the scale, the height and the depth of the source over that body's.
+## red: its skin as painted, and a tail. cloth: what is clothing and not body by its colour: "leather", "dark", "blue" or none.
+## vest: below this height clothing stays on the trunk, by part of its weight from vest_edge.x to .y sideways.
+## collar: outside of x and below y nothing belongs to the head. cape: cloth behind this depth hangs down the back.
+## human_face (none at present): its own head has the eyes, the brows and the mouth of the human mini drawn on it (mini.gdshader), in place
+## of its blank eyes and its tusks: the scale, the height and the depth of the human's face there, in the joints' metres.
+## human_hair, human_beard: it is a human, in any colour of skin, and wears theirs: the same for the hair, which goes by the skull, and for the modelled beards, by the jaw.
+## head_of: it is armour for that body, and came with a head of its own, which is taken off it (_mark): all above rim.x, the painted
+## features of the face (up to rim.y from the middle, above rim.z and in front of rim.w), and bare skin. The head and the throat of
+## the body go in the collar instead (part(), "head"), moved by head_move.
+## steel: the mean colour of its plates, which a lower half worn with another armour takes over.
+## train: how far down the cloth hangs behind the legs.
+## side_cloth: it came with one more cloth, behind the left leg, which is taken off it: the height below which there is nothing
+## but that cloth, and the one behind the edge of the plates where what is left of it ends.
+## features: the EYES and the EYEPATCH can be painted on its face.
+## hem: above this height clothing between the legs is skirt. crown: how a part worn on the head is moved and scaled.
+const VARIANTS := {
+	"orc_sub": {"of": "orc", "file": "orc_subspecies", "label": "オーク亜種", "fit": Vector3(.972,.0,.1237), "red": true, "cloth": "leather", "vest": 0.,
+		"seat": Vector3(.195,.648,-.030), "carry_at": Vector3(.180,.672,-.030), "eye": Vector4(.081,.799,.0255,.034), "lid": Color(.871,.259,.255)},
+	"high_orc_sub": {"of": "high_orc", "file": "high-orc_subspecies", "label": "ハイオーク亜種", "fit": Vector3(.997,-.003,.1008), "red": true, "cloth": "leather", "vest": 0.,
+		"eye": Vector4(.0525,.851,.0150,.0205), "lid": Color(.810,.271,.251)},
+	"tough": {"of": "high_orc", "folder": "res://assets/characters/tripo/base/", "file": "tough_male", "label": "人間 - 強靭", "fit": Vector3(1.,.0,.010), "cloth": "dark", "vest": 0., "belt": 0.,
+		"eye": Vector4(.0510,.860,.0150,.0210), "features": true, "lid": Color(.93,.70,.51), "human_hair": Vector3(.73,.290,.042), "human_beard": Vector3(.90,.182,.040)},
+	"tough_0001": {"of": "high_orc", "folder": "res://assets/characters/tripo/armor/", "file": "tough_0001", "label": "強靭 - 鎧0001", "steel": Vector3(0.655,0.627,0.583), "fit": Vector3(1.,.0,.010), "vest": 0., "hem": .30, "head_of": "tough", "head_move": Vector3(0,0,-.015), "rim": Vector4(.835,.085,.762,.050),
+		"shoulder": Vector3(.225,.690,-.050), "elbow": Vector3(.295,.540,-.042), "wrist": Vector3(.338,.390,-.002), "grip": Vector3(.313,.306,.022),
+		"seat": Vector3(.215,.790,-.040), "carry_at": Vector3(.215,.825,-.040), "hang": 25., "armpit": .570,
+		"gap": [Vector2(.20,.400),Vector2(.23,.250),Vector2(.34,.240),Vector2(.38,.250),Vector2(.42,.245),Vector2(.46,.207),Vector2(.50,.193),Vector2(.54,.190),Vector2(.60,.178),Vector2(.66,.180),Vector2(.72,.172),Vector2(.78,.145)],
+		"leg": Vector4(.105,.000,.095,.125), "hips": .080, "rear": .050, "trunk": Vector2(.22,.190),
+		"eye": Vector4(.0510,.860,.0150,.0210), "lid": Color(.93,.70,.51), "human_hair": Vector3(.73,.290,.027), "human_beard": Vector3(.90,.182,.025)},
+	"tough_0002": {"of": "tough_0001", "file": "tough_0002", "label": "強靭 - 鎧0002", "steel": Vector3(0.641,0.648,0.659), "leg": Vector4(.105,.000,.095,.115), "train": .04, "side_cloth": Vector2(.263, .279)},
+	"orc_mage_0001": {"of": "orc", "file": "orc_mage_0001", "label": "オーク魔術師", "fit": Vector3(1.,.0,.020), "cloth": "dark", "vest": 0.,
+		"shoulder": Vector3(.190,.575,-.050), "elbow": Vector3(.250,.487,-.055), "wrist": Vector3(.318,.392,-.020), "grip": Vector3(.325,.313,.000),
+		"seat": Vector3(.170,.690,-.030), "carry_at": Vector3(.165,.690,-.030), "hang": 25., "armpit": .490, "neck": .625, "head": Vector3(.625,-.20,.020), "collar": Vector2(.150,.735), "cape": -.095, "hem": .17,
+		"gap": [Vector2(.20,.320),Vector2(.32,.285),Vector2(.38,.258),Vector2(.44,.215),Vector2(.50,.180),Vector2(.56,.172),Vector2(.64,.165)],
+		"leg": Vector4(.107,-.018,.072,.082), "hips": .075, "rear": .075, "trunk": Vector2(.22,.170), "eye": Vector4(.075,.786,.0225,.0295), "lid": Color(.584,.722,.459), "crown": Vector4(0.,.010,-.005,1.)},
+	"orc_warrior_0001": {"of": "orc", "file": "orc_warrior_0001", "label": "オーク戦士0001", "fit": Vector3(1.,.0,.015), "cloth": "leather", "vest": .72, "vest_edge": Vector2(.14,.27),
+		"seat": Vector3(.195,.695,-.030), "carry_at": Vector3(.180,.705,-.035), "neck": .610, "head": Vector3(.612,-.20,.016), "cape": -.130, "rear": .055,
+		"hips": .060, "eye": Vector4(.086,.757,.0270,.0340), "lid": Color(.635,.788,.612), "crown": Vector4(0.,.006,.0,.930)},
+	"orc_warrior_0002": {"of": "orc", "file": "orc_warrior_0002", "label": "オーク戦士0002", "fit": Vector3(1.03,.002,.030), "cloth": "leather", "vest": .67,
+		"shoulder": Vector3(.185,.565,-.060), "elbow": Vector3(.242,.462,-.063), "wrist": Vector3(.298,.368,-.030), "grip": Vector3(.290,.290,-.009),
+		"seat": Vector3(.185,.660,-.030), "carry_at": Vector3(.170,.672,-.030), "neck": .615, "head": Vector3(.618,-.20,.014), "collar": Vector2(.130,.690), "cape": -.095,
+		"gap": [Vector2(.20,.255),Vector2(.32,.232),Vector2(.41,.190),Vector2(.45,.180),Vector2(.50,.170),Vector2(.56,.155),Vector2(.64,.140)],
+		"rear": .070, "hips": .060, "eye": Vector4(.069,.738,.0225,.0300), "lid": Color(.592,.741,.471), "crown": Vector4(0.,-.005,-.005,.930)},
+}
+## The outfits of each body as the recipes save them (mini_model.gd, "orc_outfit" and "tough_outfit"), and the bodies that are them.
+const OUTFITS := {
+	"orc": {"mage_0001": "orc_mage_0001", "warrior_0001": "orc_warrior_0001", "warrior_0002": "orc_warrior_0002"},
+	"tough": {"armor_0001": "tough_0001", "armor_0002": "tough_0002"},
+}
+## The height of the upper edge of the belt, where armours of one cut are parted to wear the lower half of another.
+const WAIST := .467
+## The designs painted on a face, by eye_design and eyepatch in the shader.
+const EYEPATCH := "res://assets/characters/tripo/base/tough_male/face/eyepatch_0001.png"
+## The eyes, from eye_design 1 on. Pixels of the drawing (see orc_body.gdshader), the same for both eyes. window: what the picture
+## covers. eye: the middle and the half axes of what a blink changes. top: the height of the open lid at that middle, and its
+## slope towards the temple. shut: the same of the shut lid, and how far that sags.
+const EYES: Array[Dictionary] = [
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/eyes_0002.png", "label": "にらみ目", "window": Vector4(-145,400,290,130),
+		"eye": Vector4(79,440,37,38), "top": Vector2(436.5,-.12), "shut": Vector3(456,0,9)},
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/eyes_0003.png", "label": "太眉にらみ", "window": Vector4(-145,352,290,178),
+		"eye": Vector4(79,440,40,28), "top": Vector2(434,-.20), "shut": Vector3(454,0,8)},
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/eyes_0004.png", "label": "縦長の瞳", "window": Vector4(-145,352,290,178),
+		"eye": Vector4(85,440,52,25), "top": Vector2(430,-.30), "shut": Vector3(448,-.22,6)},
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/eyes_0005.png", "label": "半目", "window": Vector4(-145,352,290,178),
+		"eye": Vector4(82,440,45,30), "top": Vector2(432,0), "shut": Vector3(455,0,8)},
+]
+## The mouths after the four with and without the painted tusks ("tough_mouth" of mini_model.gd), all in one window of the drawing.
+const MOUTHS: Array[Dictionary] = [
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/mouth_0001.png", "label": "むっつり"},
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/mouth_0002.png", "label": "ニヤリ"},
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/mouth_0003.png", "label": "への字"},
+	{"paint": "res://assets/characters/tripo/base/tough_male/face/mouth_0004.png", "label": "食いしばり"},
+]
+const TUSKS := 4
+## Whose ears a broad human can have for its own. The head of the two is the same.
+const EAR_DONOR := "high_orc"
+## The subspecies whose horns, spikes and tail a body can wear.
+const DONORS := {"orc": "orc_sub", "high_orc": "high_orc_sub"}
+## Where those are looked for on it, in the body's metres. horns: the height above which they stand, and the distance
+## from the middle beyond which, and above y, they hang down beside the ears; the small ones have their middle within
+## "small" of the middle.
+const PARTS := {
+	"orc_sub": {"horns": .865, "side": Vector2(.215,.78), "small": .135},
+	"high_orc_sub": {"horns": .892, "side": Vector2(.160,.80), "small": .100},
 }
 ## The ids these bodies were saved under before.
 const RENAMED := {"orc_base_0001": "orc", "orc_base_0002": "high_orc", "orc_claude_0001": "orc", "orc_claude_0002": "high_orc"}
@@ -34,45 +135,249 @@ const SHADER := preload("res://scripts/character_edit/orc_body.gdshader")
 const ROOT := "res://assets/characters/tripo/enemy/"
 ## Rounds of averaging with the neighbours, which take the corners of the triangles out of the weights.
 const ROUNDS := 5
+## The height of the hips of the human mini (mini_combat.gd).
+const HIP := .33
 ## Over how much of the arm the elbow and the wrist are stretched out.
 const ELBOW := .035
 const WRIST := .022
 
 static var _made := {} # id -> [mesh, texture]
+static var _shapes := {}
+static var _cut := {} # [id, part] -> mesh
+static var _designs := {} # path -> texture
+
+
+## All there is to know of a body, a variant with what it has from the one it is of.
+static func shape(id: String) -> Dictionary:
+	if SHAPES.has(id): return SHAPES[id]
+	if not _shapes.has(id): _shapes[id] = VARIANTS[id].merged(shape(VARIANTS[id].of))
+	return _shapes[id]
+
+
+## The body that wears this one as an outfit, "" for a body of its own.
+static func wearer(id: String) -> String:
+	for body: String in OUTFITS:
+		if id in OUTFITS[body].values(): return body
+	return ""
+
+
+static func has(id: String) -> bool:
+	return SHAPES.has(id) or VARIANTS.has(id)
+
+
+## Whether its skin is in human colours.
+static func human(id: String) -> bool:
+	return shape(id).has("human") or shape(id).has("human_hair")
+
+
+## How much longer than the human mini's the legs are.
+static func legs(s: Dictionary) -> float:
+	return s.hip.y / HIP if s.has("hip") else 1.
+
+
+## A height on a body with legs of its own as the rig has it at rest: the legs drawn together to the length of the human
+## mini's, and all above them that much lower. The rig and the shader stretch them out again, as by the slider of the legs.
+static func _settle(s: Dictionary, p: Vector3) -> Vector3:
+	var longer := legs(s)
+	return Vector3(p.x, p.y / longer if p.y < HIP * longer else p.y - HIP * (longer - 1.), p.z)
+
+
+## The joints of such legs for the rig, the knee and the ankle from the hip; none for the human mini's own.
+static func _leg_joints(s: Dictionary) -> Dictionary:
+	if not s.has("hip"): return {}
+	var hip := _settle(s, s.hip)
+	return {"legs": legs(s), "hip": hip + Vector3(0, 0, s.back), "knee": _settle(s, s.knee) - hip, "ankle": _settle(s, s.ankle) - hip}
 
 
 ## The joints as mini_combat.gd's take_shape() wants them.
 static func rig(id: String) -> Dictionary:
-	var s: Dictionary = SHAPES[id]
+	var s := shape(id)
 	var upper: float = s.shoulder.distance_to(s.elbow)
 	var fore: float = s.elbow.distance_to(s.wrist)
-	return {"shoulder": s.shoulder + Vector3(0, 0, s.back), "arm": Vector3(upper, upper + fore, upper + fore + s.wrist.distance_to(s.grip)),
-		"neck": s.neck, "hang": s.hang, "hips": s.hips, "rear": s.rear, "trunk": s.trunk, "seat": s.seat, "carry_at": s.carry_at, "carry_hand": s.carry_hand, "blank_eyes": true}
+	return {"shoulder": _settle(s, s.shoulder) + Vector3(0, 0, s.back), "arm": Vector3(upper, upper + fore, upper + fore + s.wrist.distance_to(s.grip)),
+		"neck": _settle(s, Vector3(0, s.neck, 0)).y, "hang": s.hang, "hips": s.hips, "rear": s.rear, "trunk": s.trunk, "seat": _settle(s, s.seat), "carry_at": _settle(s, s.carry_at), "carry_hand": s.carry_hand, "blank_eyes": not s.has("human_face")}.merged(_leg_joints(s))
 
 
 ## The body's mesh and material. part_scene: mini_model.gd's reader of a GLB.
 static func make(id: String, part_scene: Callable) -> MeshInstance3D:
+	if not _load(id, part_scene): return null
+	var s := shape(id)
+	var item := _item(id, _halves(id)[0] if s.has("human_face") else _made[id][0], s)
+	_give_eyes(item, s)
+	return item
+
+
+static func _give_eyes(item: MeshInstance3D, s: Dictionary) -> void:
+	var eye := _settle(s, Vector3(s.eye.x, s.eye.y, 0))
+	item.material_override.set_shader_parameter("eye_place", Vector4(eye.x, eye.y, s.eye.z, s.eye.w))
+	item.material_override.set_shader_parameter("eye_shape", s.get("eye_shape", Vector2(1, 0)))
+	item.material_override.set_shader_parameter("lid_color", Vector3(s.lid.r, s.lid.g, s.lid.b))
+	if not s.has("features"): return
+	item.material_override.set_shader_parameter("eyepatch_paint", _design(EYEPATCH))
+
+
+## Paints the eyes of EYES on a face, 0 for those it was made with.
+static func paint_eyes(face: MeshInstance3D, design: int) -> void:
+	var material: ShaderMaterial = face.material_override
+	material.set_shader_parameter("eye_design", design)
+	if design == 0: return
+	var eyes := EYES[design - 1]
+	material.set_shader_parameter("eye_design_paint", _design(eyes.paint))
+	for key: String in ["window", "eye", "top", "shut"]: material.set_shader_parameter("design_" + key, eyes[key])
+
+
+## The mouth it was made with, without the tusks of the bits in "mouth" (1 the right one, 2 the left one), or one of MOUTHS.
+static func paint_mouth(face: MeshInstance3D, mouth: int) -> void:
+	var material: ShaderMaterial = face.material_override
+	material.set_shader_parameter("tusks_off", mouth if mouth < TUSKS else 0)
+	material.set_shader_parameter("mouth_design", mouth >= TUSKS)
+	if mouth >= TUSKS: material.set_shader_parameter("mouth_paint", _design(MOUTHS[mouth - TUSKS].paint))
+
+
+## The ears of EAR_DONOR in the skin of a human. Its head lays its own down for them ("ears_off"); orc_body.gdshader trims what is round them.
+static func ears(id: String, part_scene: Callable) -> MeshInstance3D:
+	if not _load(EAR_DONOR, part_scene): return null
+	if not _cut.has([EAR_DONOR, "ears"]):
+		var arrays := (_made[EAR_DONOR][0] as ArrayMesh).surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var kept := PackedInt32Array()
+		for i in range(0, indices.size(), 3):
+			var box := AABB(points[indices[i]], Vector3.ZERO).expand(points[indices[i + 1]]).expand(points[indices[i + 2]])
+			if box.end.y > .82 and box.position.y < .91 and maxf(box.end.x, -box.position.x) > .085 and box.end.z > -.03 and box.position.z < .056: kept.append_array(indices.slice(i, i + 3))
+		_cut[[EAR_DONOR, "ears"]] = _only(arrays, kept)
+	var s := shape(id)
+	var item := _item(EAR_DONOR, _cut[[EAR_DONOR, "ears"]], s)
+	_give_eyes(item, shape(s.get("head_of", id)))
+	var green: Color = shape(EAR_DONOR).lid
+	item.material_override.set_shader_parameter("human_skin", true)
+	item.material_override.set_shader_parameter("ears_only", true)
+	item.material_override.set_shader_parameter("ears_skin", Vector3(green.r, green.g, green.b))
+	var move: Vector3 = s.get("head_move", Vector3.ZERO)
+	item.material_override.set_shader_parameter("crown", Vector4(move.x, move.y, move.z, 1))
+	return item
+
+
+## Whether the EYES and the EYEPATCH can be painted on the face above this body.
+static func featured(id: String) -> bool:
+	return has(id) and shape(shape(id).get("head_of", id)).has("features")
+
+
+static func _design(path: String) -> Texture2D:
+	if not _designs.has(path):
+		# Seen from afar on the map: with mipmaps, however it was imported.
+		var image := (load(path) as Texture2D).get_image() if ResourceLoader.exists(path) else Image.load_from_file(ProjectSettings.globalize_path(path))
+		if image.is_compressed(): image.decompress()
+		image.generate_mipmaps()
+		_designs[path] = ImageTexture.create_from_image(image)
+	return _designs[path]
+
+
+## The head and the throat of the body that an armour is for, in its collar.
+static func head(id: String, part_scene: Callable) -> MeshInstance3D:
+	var s := shape(id)
+	var wearing: String = s.head_of
+	if not _load(wearing, part_scene): return null
+	if not _cut.has([wearing, "head"]):
+		var arrays := (_made[wearing][0] as ArrayMesh).surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var kept := PackedInt32Array()
+		for i in range(0, indices.size(), 3):
+			var p := points[indices[i]]
+			if p.y > .68 and absf(p.x) < .16: kept.append_array(indices.slice(i, i + 3))
+		_cut[[wearing, "head"]] = _only(arrays, kept)
+	var item := _item(wearing, _cut[[wearing, "head"]], s)
+	_give_eyes(item, shape(wearing))
+	item.material_override.set_shader_parameter("throat_only", true)
+	var move: Vector3 = s.head_move
+	item.material_override.set_shader_parameter("crown", Vector4(move.x, move.y, move.z, 1))
+	return item
+
+
+## What another armour of the same cut has below the waist. The one it is worn with leaves that out ("half").
+static func lower(id: String, other: String, part_scene: Callable) -> MeshInstance3D:
+	if not _load(other, part_scene): return null
+	var item := _item(other, _made[other][0], shape(id))
+	item.material_override.set_shader_parameter("half", 2)
+	item.material_override.set_shader_parameter("steel_gain", shape(id).steel / shape(other).steel)
+	return item
+
+
+## The head of a body with a human face as [mesh, texture], for mini.gdshader: all that moves with the head alone.
+static func face(id: String, part_scene: Callable) -> Array:
+	return [_halves(id)[1], _made[id][1]] if _load(id, part_scene) else []
+
+
+## The marked mesh without its head, and the head.
+static func _halves(id: String) -> Array:
+	if not _cut.has([id, "halves"]):
+		var source: ArrayMesh = _made[id][0]
+		var arrays := source.surface_get_arrays(0)
+		var normals: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var halves := [PackedInt32Array(), PackedInt32Array()]
+		for i in range(0, indices.size(), 3):
+			var least := 1.
+			for k in 3: least = minf(least, normals[indices[i + k] * 4 + 3])
+			halves[1 if least > .9999 else 0].append_array(indices.slice(i, i + 3))
+		_cut[[id, "halves"]] = halves.map(func(kept: PackedInt32Array) -> ArrayMesh:
+			arrays[Mesh.ARRAY_INDEX] = kept
+			var result := ArrayMesh.new()
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format())
+			return result)
+	return _cut[[id, "halves"]]
+
+
+## The horns ("horns" both pairs, "curled", "small"), the spikes or the tail of the subspecies, on the joints of the body.
+static func part(id: String, which: String, part_scene: Callable) -> MeshInstance3D:
+	var s := shape(id)
+	var donor: String = DONORS[s.get("of", id)]
+	if not _load(donor, part_scene): return null
+	if not _cut.has([donor, which]): _cut[[donor, which]] = _cut_out(donor, which)
+	# Painted as the subspecies is, hung on the body that wears it.
+	var item := _item(donor, _cut[[donor, which]], s)
+	item.material_override.set_shader_parameter("soft_head", false)
+	if which != "tail": item.material_override.set_shader_parameter("crown", s.get("crown", Vector4(0, 0, 0, 1)))
+	return item
+
+
+static func _load(id: String, part_scene: Callable) -> bool:
 	if not _made.has(id):
-		var scene: Node = part_scene.call(ROOT + SHAPES[id].file + "/model.glb")
-		if scene == null: return null
+		var s := shape(id)
+		var scene: Node = part_scene.call(s.get("folder", ROOT) + s.file + "/model.glb")
+		if scene == null: return false
 		var source: MeshInstance3D = scene if scene is MeshInstance3D else scene.find_children("*", "MeshInstance3D", true, false)[0]
 		var texture := (source.get_active_material(0) as BaseMaterial3D).albedo_texture
-		_made[id] = [_mark(source.mesh, texture, SHAPES[id]), texture]
+		_made[id] = [_mark(source.mesh, texture, s), texture]
 		scene.free()
-	var s: Dictionary = SHAPES[id]
-	var joints := rig(id)
+	return true
+
+
+static func _item(paint: String, mesh: ArrayMesh, s: Dictionary) -> MeshInstance3D:
 	var material := ShaderMaterial.new()
 	material.shader = SHADER
-	material.set_shader_parameter("atlas", _made[id][1])
-	material.set_shader_parameter("own_shoulder", joints.shoulder)
-	material.set_shader_parameter("arm_landmarks", joints.arm)
-	material.set_shader_parameter("own_neck", s.neck)
+	material.set_shader_parameter("atlas", _made[paint][1])
+	material.set_shader_parameter("skin_red", shape(paint).get("red", false))
+	var upper: float = s.shoulder.distance_to(s.elbow)
+	var fore: float = s.elbow.distance_to(s.wrist)
+	material.set_shader_parameter("own_shoulder", _settle(s, s.shoulder) + Vector3(0, 0, s.back))
+	material.set_shader_parameter("arm_landmarks", Vector3(upper, upper + fore, upper + fore + s.wrist.distance_to(s.grip)))
+	material.set_shader_parameter("own_neck", _settle(s, Vector3(0, s.neck, 0)).y)
+	material.set_shader_parameter("human_skin", human(paint))
+	material.set_shader_parameter("plain_face", shape(paint).has("human"))
+	var leg := _leg_joints(s)
+	if not leg.is_empty():
+		material.set_shader_parameter("own_legs", leg.legs)
+		material.set_shader_parameter("own_hip", Vector2(leg.hip.x, leg.hip.z))
+		material.set_shader_parameter("own_knee", leg.knee)
+		material.set_shader_parameter("own_ankle", leg.ankle)
+	material.set_shader_parameter("armored", shape(paint).has("head_of"))
+	material.set_shader_parameter("waist_cut", WAIST)
 	material.set_shader_parameter("own_waist", s.waist)
 	material.set_shader_parameter("arm_hang", deg_to_rad(s.hang))
-	material.set_shader_parameter("eye_place", s.eye)
-	material.set_shader_parameter("lid_color", Vector3(s.lid.r, s.lid.g, s.lid.b))
 	var item := MeshInstance3D.new()
-	item.mesh = _made[id][0]
+	item.mesh = mesh
 	item.material_override = material
 	item.extra_cull_margin = 1.
 	return item
@@ -84,6 +389,118 @@ static func _gap(line: Array, y: float) -> float:
 	return line[-1].y
 
 
+static func _pixel(paint: Image, uv: Vector2) -> Color:
+	var size := paint.get_size()
+	return paint.get_pixel(posmod(int(uv.x * size.x), size.x), posmod(int(uv.y * size.y), size.y))
+
+
+## As orc_body.gdshader tells the skin.
+static func _is_skin(c: Color, red: bool) -> bool:
+	var most := maxf(maxf(c.r, c.g), maxf(c.b, .001))
+	return (c.r - maxf(c.g, c.b)) / most > .5 if red else (c.g - maxf(c.r, c.b)) / most > .08
+
+
+## The painted skin of a human, and not the leather on it.
+static func _is_human_skin(c: Color) -> bool:
+	return c.r > .66 and c.r - c.g > .10 and (c.r - c.b) / c.r > .25
+
+
+## The tail of a subspecies, and the spikes along it.
+static func _is_tail(p: Vector3, skin: bool) -> bool:
+	return p.y < .42 and (p.z < -.178 or p.z < -.128 and (skin or p.y < .19))
+
+
+## The triangles of a marked subspecies that are its horns, its spikes or its tail.
+static func _cut_out(id: String, which: String) -> ArrayMesh:
+	var source: ArrayMesh = _made[id][0]
+	var paint: Image = (_made[id][1] as Texture2D).get_image()
+	if paint.is_compressed(): paint.decompress()
+	var arrays := source.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var tail: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM2]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var back := Vector3(0, 0, shape(id).back)
+	var at: Dictionary = PARTS[id]
+	var kept := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		var three := indices.slice(i, i + 3)
+		if which == "tail":
+			if tail[three[0] * 4 + 3] + tail[three[1] * 4 + 3] + tail[three[2] * 4 + 3] > 2.5: kept.append_array(three)
+			continue
+		var p := (points[three[0]] + points[three[1]] + points[three[2]]) / 3. - back
+		var x := absf(p.x)
+		var near: bool = x < .045 and (p.y > .93 or p.z < -.05 and p.y > .45) if which == "spikes" else \
+			x > .045 and p.y > at.horns or x > at.side.x and p.y > at.side.y
+		var c := _pixel(paint, (uvs[three[0]] + uvs[three[1]] + uvs[three[2]]) / 3.)
+		# The horns have dark red in their grooves: out beside the ears there is nothing but them.
+		if near and (not _is_skin(c, true) or which != "spikes" and (x > at.side.x + .012 or c.r < .36)): kept.append_array(three)
+	return _only(arrays, _pieces(points, kept, which, at.small))
+
+
+## These triangles of a marked mesh, with only the vertices in use.
+static func _only(arrays: Array, kept: PackedInt32Array) -> ArrayMesh:
+	var count: int = arrays[Mesh.ARRAY_VERTEX].size()
+	var moved := {}
+	var order := PackedInt32Array()
+	for k in kept.size():
+		if not moved.has(kept[k]):
+			moved[kept[k]] = order.size()
+			order.append(kept[k])
+		kept[k] = moved[kept[k]]
+	arrays[Mesh.ARRAY_INDEX] = kept
+	for channel in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TANGENT, Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2]:
+		if arrays[channel] == null: continue
+		var all: Variant = arrays[channel]
+		var some: Variant = all.duplicate()
+		var wide: int = all.size() / count
+		some.resize(order.size() * wide)
+		for v in order.size():
+			for k in wide: some[v * wide + k] = all[order[v] * wide + k]
+		arrays[channel] = some
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format())
+	return result
+
+
+## Leaves the specks of ink out of what was found by its colour, and the horns that are not wanted.
+static func _pieces(points: PackedVector3Array, kept: PackedInt32Array, which: String, small: float) -> PackedInt32Array:
+	var roots := {}
+	var top := func(key: Vector3i) -> Vector3i:
+		while roots[key] != key: key = roots[key]
+		return key
+	var keys: Array[Vector3i] = []
+	for index in kept:
+		var key := Vector3i((points[index] * 20000.).round())
+		keys.append(key)
+		if not roots.has(key): roots[key] = key
+	for i in range(0, keys.size(), 3):
+		var a: Vector3i = top.call(keys[i])
+		for k in [1, 2]: roots[top.call(keys[i + k])] = a
+	var pieces := {}
+	for i in range(0, keys.size(), 3):
+		var root: Vector3i = top.call(keys[i])
+		if not pieces.has(root): pieces[root] = []
+		pieces[root].append(i)
+	var result := PackedInt32Array()
+	var largest := 0
+	for piece: Array in pieces.values(): largest = maxi(largest, piece.size())
+	for piece: Array in pieces.values():
+		if which == "tail" and piece.size() < largest: continue
+		if piece.size() < (8 if which == "spikes" else 40): continue
+		var middle := 0.
+		for i: int in piece: middle += absf(points[kept[i]].x) / piece.size()
+		if which == "small" and middle > small or which == "curled" and middle <= small: continue
+		for i: int in piece: result.append_array(kept.slice(i, i + 3))
+	return result
+
+
+static func _format() -> int:
+	var format := 0
+	for c in 3: format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << (Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT + c * Mesh.ARRAY_FORMAT_CUSTOM_BITS)
+	return format
+
+
 static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 	var arrays := mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -92,29 +509,55 @@ static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var paint := texture.get_image()
 	if paint.is_compressed(): paint.decompress()
-	var size := paint.get_size()
 	var count := points.size()
+	var fit: Vector3 = s.get("fit", Vector3(1, 0, 0))
+	var red: bool = s.get("red", false)
+	var cloth: String = s.get("cloth", "")
+	var vest: float = s.get("vest", 9.)
+	var vest_edge: Vector2 = s.get("vest_edge", Vector2(.215, .215))
+	var collar: Vector2 = s.get("collar", Vector2(9, 0))
+	var cape: float = s.get("cape", -9.)
+	var hem: float = s.get("hem", .12)
+	var tails := PackedByteArray()
+	tails.resize(count)
+	for i in count: points[i] = (points[i] - Vector3(0, fit.y, fit.z)) / fit.x
+	if red: indices = _without_scrap(points, indices)
+	if s.has("head_of"): indices = _headless(points, uvs, indices, paint, s.rim)
+	if s.has("side_cloth"): indices = _without_side_cloth(points, indices, s.side_cloth, s.back)
+	arrays[Mesh.ARRAY_INDEX] = indices
 	# Weights of the arm, the head and the skirt, by where a point lies and whether leather is painted there.
 	var weights := PackedVector3Array()
 	weights.resize(count)
 	for i in count:
 		var p := points[i]
 		var x := absf(p.x)
-		var paint_at := paint.get_pixel(posmod(int(uvs[i].x * size.x), size.x), posmod(int(uvs[i].y * size.y), size.y))
+		var paint_at := _pixel(paint, uvs[i])
 		var leather := paint_at.r - paint_at.g > .12
+		var skin := cloth != "" and _is_skin(paint_at, red)
+		if cloth == "dark": leather = paint_at.get_luminance() < .5
+		if cloth == "blue": leather = paint_at.b > paint_at.r
+		if skin: leather = false
+		var hangs := p.z < cape and p.y < .62 and not skin and paint_at.get_luminance() < .6
 		var line := _gap(s.gap, p.y)
 		var soft := lerpf(.002, s.soft, smoothstep(s.armpit - .01, s.armpit + .07, p.y))
 		var arm := smoothstep(line - soft, line + soft, x)
 		var jaw: float = s.head.x + s.head.y * p.z
 		var head := smoothstep(jaw - s.head.z, jaw + s.head.z, p.y)
-		if leather and p.y > s.belt + .05 and x < .215: # the waistcoat stays on the trunk
-			arm *= .3
+		if x > collar.x and p.y < collar.y: head = 0.
+		if s.has("head_of"): head = 0.
+		if leather and p.y > s.belt + .05 and p.y < vest and x < vest_edge.y: # the waistcoat stays on the trunk
+			arm *= lerpf(.3, 1., clampf((x - vest_edge.x) / maxf(vest_edge.y - vest_edge.x, .0001), 0., 1.))
 			head = 0.
+		if hangs: arm = 0.
+		if red and _is_tail(p, skin):
+			tails[i] = 1
+			arm = 0.
 		arm *= 1. - head
 		var skirt := 0.
-		if p.y > .12 and p.y < s.belt + .03 and arm < .5:
+		if p.y > (s.get("train", .12) if p.z < -.085 else .12) and p.y < s.belt + .03 and arm < .5:
 			var out := Vector2((x - s.leg.x) / s.leg.z, (p.z - s.leg.y) / s.leg.w).length()
-			skirt = 1. if leather or out > 1. or p.y > .30 else 0.
+			skirt = 1. if leather and p.y > hem or out > 1. or p.y > .30 else 0.
+		if hangs and p.y < s.belt + .03: skirt = 1.
 		weights[i] = Vector3(arm, head, skirt)
 	weights = _averaged(points, indices, weights)
 	var custom: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
@@ -124,7 +567,7 @@ static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 	for i in count:
 		var p := points[i]
 		var side := -1. if p.x < 0. else 1.
-		var w := weights[i]
+		var w := weights[i] if tails[i] == 0 else Vector3.ZERO
 		var at := Vector3.ZERO
 		var normal := normals[i]
 		if w.x > 0.:
@@ -134,22 +577,74 @@ static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 			at = (limb.upper * (p - limb.shoulder)).lerp(limb.axis * limb.lengths.x + limb.fore * (p - limb.elbow), past_elbow)
 			at = at.lerp(limb.axis * limb.lengths.y + limb.hand * (p - limb.wrist), past_wrist)
 			normal = (limb.upper * normals[i]).lerp(limb.fore * normals[i], past_elbow).lerp(limb.hand * normals[i], past_wrist).normalized()
-		points[i] = p + forward
+		if s.has("human_face"): w.y = smoothstep(0., .6, w.y) # all of the jaw goes with the face
+		points[i] = _settle(s, p) + forward
 		# Round the hips from the front by the sides to the back.
 		var round := Vector2(p.x / .18, (p.z + s.back) / .14)
 		round = round.normalized() if round.length() > .001 else Vector2.DOWN
 		var ahead := round.y * round.y * w.z
+		if s.has("train") and p.z < -.03 and p.y < .27: ahead = w.z # loose cloth is pushed back by the legs, on the sides too
 		var values := [[at.x, at.y, at.z, w.x], [normal.x, normal.y, normal.z, w.y],
-			[ahead if round.y > 0. else 0., ahead if round.y < 0. else 0., round.x * round.x * w.z, 0.]]
+			[ahead if round.y > 0. else 0., ahead if round.y < 0. else 0., w.z - ahead, float(tails[i])]]
 		for c in 3:
 			for k in 4: custom[c][i * 4 + k] = values[c][k]
 	arrays[Mesh.ARRAY_VERTEX] = points
-	var format := 0
-	for c in 3:
-		arrays[Mesh.ARRAY_CUSTOM0 + c] = custom[c]
-		format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << (Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT + c * Mesh.ARRAY_FORMAT_CUSTOM_BITS)
+	for c in 3: arrays[Mesh.ARRAY_CUSTOM0 + c] = custom[c]
 	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, format)
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format())
+	return result
+
+
+## An armour without the head it came with. The edge of it is trimmed by the colour of the skin in orc_body.gdshader.
+static func _headless(points: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array, paint: Image, rim: Vector4) -> PackedInt32Array:
+	var on_head := PackedByteArray()
+	on_head.resize(points.size())
+	for i in points.size():
+		var p := points[i]
+		var x := absf(p.x)
+		if p.y < .70 or x > .135: continue
+		if p.y > rim.x or x < rim.y and p.y > rim.z and p.z > rim.w or _is_human_skin(_pixel(paint, uvs[i])): on_head[i] = 1
+	var result := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		if on_head[indices[i]] + on_head[indices[i + 1]] + on_head[indices[i + 2]] < 3: result.append_array(indices.slice(i, i + 3))
+	return result
+
+
+## The cloth that hangs out from under the plates behind the left leg alone: behind the leg and its armour, and before the
+## cloth in the middle of the back, which stays. Its inside goes on as the lining of the plates: that ends in a straight edge.
+static func _without_side_cloth(points: PackedVector3Array, indices: PackedInt32Array, ends: Vector2, back: float) -> PackedInt32Array:
+	var key := func(p: Vector3) -> Vector3i: return Vector3i((p * 20000.).round())
+	var raised := {}
+	for i in range(0, indices.size(), 3):
+		var three: Array[Vector3] = [points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]]
+		if minf(three[0].y, minf(three[1].y, three[2].y)) >= ends.x: continue
+		var p := (three[0] + three[1] + three[2]) / 3.
+		var z := p.z + back
+		if p.x < .06 or p.x > .262 or p.y < .05 or z > -.085 + maxf(0., p.x - .13): continue
+		if p.x < .100 and p.y > .130 and z < lerpf(-.134, -.1265, smoothstep(.20, .262, p.y)): continue
+		for point in three:
+			if point.y < ends.y: raised[key.call(point)] = true
+	var moved := PackedByteArray()
+	moved.resize(points.size())
+	for i in points.size():
+		if points[i].y < ends.y and points[i].x > 0. and raised.has(key.call(points[i])):
+			moved[i] = 1
+			points[i].y = ends.y
+	var result := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		if moved[indices[i]] + moved[indices[i + 1]] + moved[indices[i + 2]] < 3: result.append_array(indices.slice(i, i + 3))
+	return result
+
+
+## The subspecies of オーク came with a second tip of its tail that hangs in the air on the other side.
+static func _without_scrap(points: PackedVector3Array, indices: PackedInt32Array) -> PackedInt32Array:
+	var result := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		var loose := true
+		for k in 3:
+			var p := points[indices[i + k]]
+			if p.x < .165 or p.z > -.2 or p.y > .22: loose = false
+		if not loose: result.append_array(indices.slice(i, i + 3))
 	return result
 
 

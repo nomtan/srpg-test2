@@ -1,12 +1,42 @@
 extends Node3D
 
 const BASE := "res://assets/characters/tripo/base/mini_"
-const BODIES := {"human": "人間", "orc": "オーク", "high_orc": "ハイオーク"}
+const BODIES := {"human": "人間", "tough": "人間 - 強靭", "orc": "オーク", "high_orc": "ハイオーク", "orc_sub": "オーク亜種", "high_orc_sub": "ハイオーク亜種",
+	"long_male": "長身-male", "long_female": "長身-female"}
 ## The bodies with joints and a shader of their own.
 const OrcBody := preload("res://scripts/character_edit/orc_body.gd")
 var human_parts := Node3D.new()
+## The body of the human mini with its face, its hair and its beard. A body with "human_face" in orc_body.gd wears the hair
+## and the beard, and has its own head in here too, for the face to be drawn on.
+var head_parts := Node3D.new()
+## The cuts that have been fitted to the broad shoulders of those bodies, next to none at all, and how far each is moved
+## up and forward there.
+const BROAD_CUTS := {"ショート": Vector2(.012,0), "ショート2": Vector2.ZERO, "オールバック": Vector2.ZERO, "オールバック３": Vector2.ZERO, "モヒカン": Vector2.ZERO, "ウルフカット": Vector2(.030,-.010)}
+## The cuts that are another model on those bodies, with its fit and shade: the mohawk is that of オーク戦士0001.
+const BROAD_MODELS := {"モヒカン": ["mohawk-broad/hair", Vector4(.942,.088,-.018,0), 1.9]}
+var cut_looks := {} # [cut, broad] -> [mesh, texture]
+## The bodies of orc_body.gd made so far by their ids there, and the horns, spikes and tails by [body, part].
 var orcs := {}
+var orc_parts := {}
+var orc_faces := {}
 var base_model := 0
+## The id of the outfit each body of OrcBody.OUTFITS wears, "" for none.
+var orc_outfits := {}
+## The outfit of the same body that the armour of 人間 - 強靭 has its lower half from, "" for its own, and what is painted on that face.
+var tough_lower := ""
+var tough_eyes := 0
+var tough_patch := 0
+var tough_mouth := 0 # OrcBody.paint_mouth()
+var tough_ears := 0
+## What an orc is made different with: the colour of its skin, and what it
+## has of its subspecies.
+var orc_tint := false
+var orc_skin := Color(ORC_SKIN)
+var orc_horns := 0
+var orc_spikes := false
+var orc_tail := false
+const ORC_SKIN := "de4241"
+const ORC_HORNS := ["", "horns", "small", "curled"]
 ## The orcs' size slider; see size_ratio().
 var body_scale := 1.
 const HAIR_ROOT := "res://assets/characters/tripo/hair/mini-"
@@ -99,6 +129,7 @@ var beards: Array[MeshInstance3D] = []
 var headgears: Array[MeshInstance3D] = []
 ## The entries picked in the menus; 0 is no headgear.
 var headgear := 0
+var female := false
 var outfit_worn := 0
 var cloak_worn := 0
 var cut := 0
@@ -125,7 +156,9 @@ var shoulder_cloak: Array[MeshInstance3D] = []
 var scarf_cloak: Array[MeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 var head_scale := 1.0
-var leg_ratio := 1.0
+## How much longer the legs are than the human mini's, by the slider and by the body.
+var leg_ratio: float:
+	get: return combat.legs
 var phase := 0.0
 var pace := 0
 var visual_pace := 0.0
@@ -157,6 +190,8 @@ static func asset_choices() -> Dictionary:
 	for fit: Array in MINI_CUTS.values(): cuts.append(fit[0])
 	cuts.append("")
 	return {"base_model": BODIES.keys(), "cut": cuts, "stance": Stances.ids(), "facing": Stances.FACINGS.keys(), "weapon": Reference.MINI_WEAPONS.keys(), "weapon_look": Arsenal.ids(),
+		"orc_outfit": [""] + OrcBody.OUTFITS.orc.keys(), "tough_outfit": [""] + OrcBody.OUTFITS.tough.keys(),
+		"tough_lower": [""] + OrcBody.OUTFITS.tough.keys(),
 		"beard": ["", "mustache", "goatee", "full"] + BEARDS.values(), "headgear": [""] + HEADGEAR.values(),
 		"guardian": Guardians.ids(), "guardian_place": Guardians.PLACES.keys(),
 		"guardian_eyes": Guardians.EYES.keys()}
@@ -180,7 +215,8 @@ static func _hair_reach(item: MeshInstance3D, fit: Vector4) -> Vector2:
 
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 31,
 	"eye_type": 12, "brow_type": 24, "mouth_shape": 12, "gradient_on": 2,
-	"two_tone": 2, "scar": 4, "closed_eye": 3, "outfit": 19, "cloak": 4, "cloak_crest": 5, "ears": 2}
+	"two_tone": 2, "scar": 4, "closed_eye": 3, "outfit": 19, "cloak": 4, "cloak_crest": 5, "ears": 2,
+	"tough_eyes": 5, "tough_patch": 3, "tough_mouth": 8, "tough_ears": 2, "orc_tint": 2, "orc_horns": 4, "orc_spikes": 2, "orc_tail": 2}
 
 ## The crests on the back of the cloaks, in the order of the menu.
 const CLOAK_CRESTS: Array[Texture2D] = [null,
@@ -223,6 +259,7 @@ func _build_model(settings := {}) -> void:
 	combat.turner = turner
 	turner.add_child(combat)
 	turner.add_child(human_parts)
+	turner.add_child(head_parts)
 	var parts := ["male/model", "female/model"]
 	for file in parts + MINI_CUTS.keys() + BEARDS.keys():
 		var fit: Array = MINI_CUTS.get(file, [])
@@ -244,7 +281,7 @@ func _build_model(settings := {}) -> void:
 		var item := MeshInstance3D.new()
 		item.mesh = mesh.mesh
 		var source := mesh.get_active_material(0) as BaseMaterial3D
-		_attach(item,1 if is_hair or is_beard else 0,source.albedo_texture)
+		_attach(item,1 if is_hair or is_beard else 0,source.albedo_texture,head_parts)
 		if not is_hair and not is_beard: base_meshes.append(item.mesh)
 		if is_beard:
 			item.set_meta("index", BEARDS.keys().find(file))
@@ -273,7 +310,7 @@ func _build_model(settings := {}) -> void:
 		headgears.append(item)
 		scene.free()
 	var look: String = Arsenal.KINGDOM if settings.is_empty() else Arsenal.ids()[int(settings.get("weapon_look", 0))]
-	if look != "" and (settings.is_empty() or Reference.MINI_WEAPONS.keys()[int(settings.weapon)] == "fists"):
+	if look != "" and Arsenal.of("fists", look) != "" and (settings.is_empty() or Reference.MINI_WEAPONS.keys()[int(settings.weapon)] == "fists"):
 		var found := Arsenal.part(look, Arsenal.GAUNTLETS)
 		if not found.is_empty():
 			combat.gauntlets = MeshInstance3D.new()
@@ -505,7 +542,7 @@ func _line_armpits() -> void:
 	_attach(item,4,ImageTexture.create_from_image(swatch))
 	armor.append(item)
 
-func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
+func _attach(item: MeshInstance3D, part: int, texture: Texture2D, parent: Node3D = null) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	mat.set_shader_parameter("arm_landmarks",combat.ARM_LANDMARKS)
@@ -527,25 +564,149 @@ func _attach(item: MeshInstance3D, part: int, texture: Texture2D) -> void:
 	item.extra_cull_margin = 1.
 	# The gauntlets; the rest is not for an orc, which has its own painted clothing and face.
 	if part == 9: turner.add_child(item)
-	else: human_parts.add_child(item)
+	else: (human_parts if parent == null else parent).add_child(item)
 	models.append(item)
 	materials.append(mat)
 
 ## Makes a body of orc_body.gd, with the sliders and the pose as they are on the others.
 func _bring_orc(id: String) -> void:
-	var index := BODIES.keys().find(id)
-	if orcs.has(index): return
-	var item := OrcBody.make(id, _part_scene)
+	if orcs.has(id): return
+	_hang_orc(orcs, id, OrcBody.make(id, _part_scene))
+	if not OrcBody.shape(id).has("human_face"): return
+	var found := OrcBody.face(id, _part_scene)
+	var item := MeshInstance3D.new()
+	item.mesh = found[0]
+	_attach(item, 0, found[1], head_parts)
+	_take_settings(item.material_override)
+	item.material_override.set_shader_parameter("own_face", true)
+	orc_faces[id] = item
+
+func _hang_orc(into: Dictionary, key: Variant, item: MeshInstance3D) -> void:
 	if item == null: return
-	var material := item.material_override as ShaderMaterial
+	_take_settings(item.material_override)
+	into[key] = item
+	turner.add_child(item)
+	models.append(item)
+	materials.append(item.material_override)
+
+## Gives a material made later what has been set on the others.
+func _take_settings(material: ShaderMaterial) -> void:
 	for uniform: Dictionary in material.shader.get_shader_uniform_list():
 		if material.get_shader_parameter(uniform.name) != null: continue
 		var value: Variant = materials[0].get_shader_parameter(uniform.name)
 		if value != null: material.set_shader_parameter(uniform.name, value)
-	orcs[index] = item
-	turner.add_child(item)
-	models.append(item)
-	materials.append(material)
+
+## The body of orc_body.gd on show, "" for the human mini.
+func orc_id() -> String:
+	var id: String = BODIES.keys()[base_model]
+	if orc_outfits.get(id, "") != "": return OrcBody.OUTFITS[id][orc_outfits[id]]
+	return id if OrcBody.has(id) else ""
+
+## Whether the face on show is the human mini's, on its own head or another.
+func has_human_face() -> bool:
+	return orc_id() == "" or OrcBody.shape(orc_id()).has("human_face")
+
+## Whether the body on show can wear the human's hair and beards.
+func has_human_hair() -> bool:
+	return orc_id() == "" or OrcBody.shape(orc_id()).has("human_hair")
+
+## Whether the skin of the body on show takes the human colours.
+func has_human_skin() -> bool:
+	return orc_id() == "" or OrcBody.human(orc_id())
+
+## Whether OrcBody.EYES and the eyepatch can be painted on the face on show.
+func has_own_features() -> bool:
+	return OrcBody.featured(orc_id())
+
+## The mesh of the body on show that has its head.
+func orc_head() -> MeshInstance3D:
+	var id := orc_id()
+	return orc_parts.get([id, "head"], orc_faces.get(id, orcs[id]))
+
+## Where the human hair is on the body: its scale, height and depth.
+func hair_place() -> Vector3:
+	return Vector3(1, 0, 0) if orc_id() == "" else OrcBody.shape(orc_id()).get("human_hair", Vector3(1, 0, 0))
+
+## Shows the head of the body on show, and fits the hair to it. Another body's is a male's, without the human's clothes and headgear.
+func _fit_head() -> void:
+	head_parts.visible = has_human_hair()
+	var place := hair_place()
+	var jaw: Vector3 = place if orc_id() == "" else OrcBody.shape(orc_id()).get("human_beard", place)
+	for id: String in orc_faces:
+		orc_faces[id].visible = id == orc_id()
+		orc_faces[id].material_override.set_shader_parameter("face_place", OrcBody.shape(id).human_face)
+		orc_faces[id].material_override.set_shader_parameter("head_cover", 0)
+	for item: MeshInstance3D in head_parts.get_children():
+		var material := item.material_override as ShaderMaterial
+		material.set_shader_parameter("head_only", orc_id() != "")
+		material.set_shader_parameter("head_place", jaw if item in beards else place)
+		material.set_shader_parameter("head_neck", combat.joint_neck)
+		material.set_shader_parameter("outfit", outfit_worn if orc_id() == "" else 0)
+		material.set_shader_parameter("female", female and orc_id() == "")
+	for item in hairstyles:
+		var index: int = item.get_meta("index")
+		var move: Vector2 = BROAD_CUTS.get(MINI_CUTS.keys()[index], Vector2.ZERO) if orc_id() != "" else Vector2.ZERO
+		var cut_name: String = MINI_CUTS.keys()[index]
+		var fit: Vector4 = MINI_CUTS[cut_name][1]
+		if BROAD_MODELS.has(cut_name):
+			var broad := orc_id() != ""
+			if broad: fit = BROAD_MODELS[cut_name][1]
+			_swap_cut(item, cut_name, broad)
+		item.material_override.set_shader_parameter("hair_fit", fit + Vector4(0, move.x, move.y, 0))
+	for i in 2: models[i].visible = orc_id() == "" and female == (i == 1)
+	_fit_ears()
+	_fit_headgear()
+
+## Gives a cut of BROAD_MODELS the model for the body on show.
+func _swap_cut(item: MeshInstance3D, cut_name: String, broad: bool) -> void:
+	if not cut_looks.has([cut_name, false]): cut_looks[[cut_name, false]] = [item.mesh, item.material_override.get_shader_parameter("atlas")]
+	if broad and not has_human_hair(): return
+	if broad and not cut_looks.has([cut_name, true]):
+		var scene := _part_scene(HAIR_ROOT + BROAD_MODELS[cut_name][0] + ".glb")
+		if scene == null: return
+		var source := (scene if scene is MeshInstance3D else scene.find_children("*", "MeshInstance3D", true, false)[0]) as MeshInstance3D
+		cut_looks[[cut_name, true]] = [source.mesh, (source.get_active_material(0) as BaseMaterial3D).albedo_texture]
+		scene.free()
+	item.mesh = cut_looks[[cut_name, broad]][0]
+	item.material_override.set_shader_parameter("atlas", cut_looks[[cut_name, broad]][1])
+	item.material_override.set_shader_parameter("hair_shade", BROAD_MODELS[cut_name][2] if broad else HAIR_SHADES.get(cut_name, 1.))
+
+## Shows the body picked with all that is its own, and poses it by its joints.
+func _dress_orc() -> void:
+	var id := orc_id()
+	if id != "": _bring_orc(id)
+	combat.take_shape(OrcBody.rig(id) if id != "" else {})
+	human_parts.visible = id == ""
+	_fit_head()
+	for other: String in orcs: orcs[other].visible = other == id
+	var worn: Array[String] = []
+	if id != "" and OrcBody.DONORS.has(BODIES.keys()[base_model]):
+		if orc_horns > 0: worn.append(ORC_HORNS[orc_horns])
+		if orc_spikes and OrcBody.SHAPES.has(id): worn.append("spikes") # the outfits cover the back and the crown
+		if orc_tail: worn.append("tail")
+	var below: String = OrcBody.OUTFITS.tough.get(tough_lower, "") if OrcBody.wearer(id) == "tough" else ""
+	if below != "" and below != id: worn.append(below)
+	else: below = ""
+	if id != "" and OrcBody.shape(id).has("head_of"): worn.append("head")
+	if tough_ears and has_own_features(): worn.append("ears")
+	for which in worn:
+		if orc_parts.has([id, which]): continue
+		_hang_orc(orc_parts, [id, which], OrcBody.head(id, _part_scene) if which == "head" else
+			OrcBody.ears(id, _part_scene) if which == "ears" else
+			OrcBody.lower(id, which, _part_scene) if which == below else OrcBody.part(id, which, _part_scene))
+	for key: Array in orc_parts: orc_parts[key].visible = key[0] == id and key[1] in worn
+	if id == "": return
+	orcs[id].material_override.set_shader_parameter("half", 1 if below != "" else 0)
+	if has_own_features():
+		OrcBody.paint_eyes(orc_head(), tough_eyes)
+		orc_head().material_override.set_shader_parameter("eyepatch", tough_patch)
+		OrcBody.paint_mouth(orc_head(), tough_mouth)
+		orc_head().material_override.set_shader_parameter("ears_off", tough_ears > 0)
+	# The tail of the red subspecies always takes the colour of the skin it is on.
+	var color: Color = orc_skin if orc_tint else OrcBody.shape(id).lid
+	for item: MeshInstance3D in [orcs[id]] + worn.filter(func(which: String) -> bool: return which == "tail").map(func(which: String) -> MeshInstance3D: return orc_parts[[id, which]]):
+		item.material_override.set_shader_parameter("skin_tinted", orc_tint or item != orcs[id])
+		item.material_override.set_shader_parameter("skin_tint", Vector3(color.r, color.g, color.b))
 
 func _change(key: String, value: Variant) -> void:
 	# Not of the body: shown by the edit screen (guardian_page.gd).
@@ -553,13 +714,19 @@ func _change(key: String, value: Variant) -> void:
 	match key:
 		"base_model":
 			base_model = int(value)
-			var id: String = BODIES.keys()[base_model]
-			if OrcBody.SHAPES.has(id): _bring_orc(id)
-			combat.take_shape(OrcBody.rig(id) if OrcBody.SHAPES.has(id) else {})
-			human_parts.visible = base_model == 0
-			for index in orcs: orcs[index].visible = index == base_model
+			_dress_orc()
 			_fit_size()
 			combat.cloaked = base_model == 0 and (cloaked or caped)
+			return
+		"orc_outfit", "tough_outfit", "tough_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail":
+			match key:
+				"orc_outfit", "tough_outfit": orc_outfits[key.trim_suffix("_outfit")] = asset_choices()[key][int(value)]
+				"tough_lower": tough_lower = asset_choices().tough_lower[int(value)]
+				"tough_eyes", "tough_patch", "tough_mouth", "tough_ears": set(key, int(value))
+				"orc_skin": orc_skin = value
+				"orc_horns": orc_horns = int(value)
+				_: set(key, value == 1)
+			_dress_orc()
 			return
 		"body_scale":
 			body_scale = value
@@ -592,10 +759,8 @@ func _change(key: String, value: Variant) -> void:
 		"arms":
 			combat.reach = value
 		"female":
-			models[0].visible = value == 0
-			models[1].visible = value == 1
-			_fit_ears()
 			value = value == 1
+			female = value
 		"ears":
 			ears = int(value)
 			_fit_ears()
@@ -615,14 +780,13 @@ func _change(key: String, value: Variant) -> void:
 			value = (combat.SHOULDER.y - combat.HIP.y) * (value - 1.0)
 			combat.torso_offset = value
 		"legs":
-			leg_ratio = value
 			combat.legs = value
 		"cut":
 			cut = int(value)
 			_fit_headgear()
 			var cut_name: String = (MINI_CUTS.keys() + [""])[int(value)]
 			for model in models:
-				if model in orcs.values(): continue
+				if model in orcs.values() or model in orc_parts.values(): continue
 				model.material_override.set_shader_parameter("has_hair", value >= 0 and value < MINI_CUTS.size())
 				model.material_override.set_shader_parameter("own_sideburns", cut_name in OWN_SIDEBURNS)
 				model.material_override.set_shader_parameter("scalp_tone", SCALP_TONES.get(cut_name, 1.))
@@ -696,11 +860,13 @@ func _change(key: String, value: Variant) -> void:
 		value = Vector3(value.r,value.g,value.b)
 	for mat in materials:
 		mat.set_shader_parameter(key,value)
+	if key in ["female","outfit"]: _fit_head()
 
 ## Shows the headgear, and puts away the hair and the beard that it covers.
 func _fit_headgear() -> void:
-	for item in headgears: item.visible = headgear == item.get_meta("index")
-	var cover := 0 if headgear == 0 else 2 if HEADGEAR.values()[headgear-1] in HOODS else 1
+	var gear := headgear if orc_id() == "" else 0
+	for item in headgears: item.visible = gear == item.get_meta("index")
+	var cover := 0 if gear == 0 else 2 if HEADGEAR.values()[headgear-1] in HOODS else 1
 	for i in 2: models[i].material_override.set_shader_parameter("head_cover", cover)
 	var room := maxf(COLLAR_ROOM.get(outfit_worn, 0.), CLOAK_ROOM.get(cloak_worn, 0.))
 	for item in headgears: item.material_override.set_shader_parameter("cloth_room", room)
@@ -725,7 +891,8 @@ func _fit_ears() -> void:
 ## Metres from the soles to the crown standing upright, without hair or gear, at the edit screen's scale.
 ## Follows mini.gdshader: the base bodies are 1 m tall and the head grows about y = .655.
 func standing_height_m() -> float:
-	return size_ratio() * (1. + (1.-.655)*(head_scale-1.) + combat.neck_offset + combat.torso_offset + combat.HIP.y*(leg_ratio-1.))
+	var head := .655 if combat.own_legs == 1. else combat.joint_neck + combat.HIP.y*(combat.own_legs-1.)
+	return size_ratio() * (1. + (1.-head)*(head_scale-1.) + combat.neck_offset + combat.torso_offset + combat.HIP.y*(leg_ratio-combat.own_legs))
 
 ## How much larger than the human mini the body stands, with all it holds.
 func size_ratio() -> float:
@@ -904,6 +1071,8 @@ func build(data: Dictionary) -> void:
 	_build_model(settings)
 	combat.materials = materials
 	sheathed = data.sheathed
+	for body: String in OrcBody.OUTFITS: # before the body, which they take the place of
+		orc_outfits[body] = asset_choices()[body + "_outfit"][int(settings.get(body + "_outfit", 0))]
 	for key: String in settings:
 		var value: Variant = settings[key]
 		if key in OPTION_COUNTS:

@@ -7,6 +7,7 @@ func _run() -> void:
 	editor = load("res://samples/JRPGCharacterEdit2.tscn").instantiate()
 	root.add_child(editor)
 	if "kingdom" in OS.get_cmdline_user_args(): editor._change("weapon_look", 1.)
+	if "orc" in OS.get_cmdline_user_args(): editor._change("weapon_look", 2.)
 	editor.set_process(false)
 	rig = editor.combat
 	_check_sword()

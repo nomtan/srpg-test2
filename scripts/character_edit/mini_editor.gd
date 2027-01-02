@@ -15,6 +15,9 @@ var outfit_rows := {} # colour -> whether an outfit shows its row
 var categories := VBoxContainer.new()
 var category_group := ButtonGroup.new()
 var human_categories: Array[Button] = []
+var outfit_category: Button
+var hair_category: Button
+var face_category: Button
 var pages := TabContainer.new()
 var controls := VBoxContainer.new()
 var zoom := 1.0
@@ -22,6 +25,14 @@ var dragging := false
 ## Looking down a little by default, so the cells on the floor show.
 const PITCH := -.24
 var pitch := PITCH
+## The outfit page holds the human's rows and the other bodies', one of them shown; the body page has rows of the orcs' own.
+var human_outfits: VBoxContainer
+var body_outfits: VBoxContainer
+## So does the face page: the rows of the human's face, and those of a broad human's own.
+var human_features: VBoxContainer
+var own_features: VBoxContainer
+var scar_row := 0 # its place among the human's
+var human_cut := -1 # put aside while a body is shown that cannot have it
 var ground := preload("res://scripts/character_edit/field_floor.gd").new(preload("res://scripts/character_edit/saved_character.gd").FIELD_SCALE)
 var sheathe_button := CheckButton.new()
 var weapon_index := 0
@@ -104,16 +115,40 @@ func _change(key: String, value: Variant) -> void:
 	if key != "weapon":
 		super._change(key, value)
 		if key == "base_model" and fields.has("female"):
-			for button in human_categories: button.disabled = value != 0
+			var faced := has_human_face()
+			for button in human_categories: button.disabled = not (has_human_hair() if button == hair_category else faced or button == face_category and has_own_features())
+			_offer_cuts()
+			human_features.visible = faced
+			own_features.visible = has_own_features()
+			# The scars are for both: their row goes along.
+			var scars: Node = fields.scar.get_parent()
+			var page := own_features if has_own_features() else human_features
+			if scars.get_parent() != page:
+				scars.get_parent().remove_child(scars)
+				page.add_child(scars)
+				if page == human_features: page.move_child(scars, scar_row)
+			# A head of its own keeps the features and the ears it has.
+			fields.face_style.get_parent().visible = value == 0
+			fields.ears.get_parent().visible = value == 0
+			ear_length_row.visible = value == 0 and ears == 1
+			outfit_category.disabled = value != 0 and not OrcBody.OUTFITS.has(BODIES.keys()[base_model])
+			human_outfits.visible = value == 0
+			body_outfits.visible = value != 0
+			_show_orc_rows()
+			if outfit_category.disabled and outfit_category.button_pressed or human_categories.any(func(button: Button) -> bool: return button.disabled and button.button_pressed):
+				categories.get_child(0).button_pressed = true
+				pages.current_tab = 0
 			fields.female.get_parent().visible = value == 0
-			fields.skin.get_parent().visible = value == 0
+			fields.skin.get_parent().visible = has_human_skin()
 			fields.body_type.get_parent().visible = value == 0
 			fields.body_scale.get_parent().get_parent().visible = value != 0
 			_layout()
 			# The attacks are laid out for the joints of the body.
 			if fields.has("weapon"): _change("weapon", weapon_index)
+		if key in ["orc_tint", "orc_outfit", "tough_outfit"]: _show_orc_rows()
+		if key in ["orc_outfit", "tough_outfit"] and fields.has("weapon"): _change("weapon", weapon_index)
 		if key == "weapon_look": _change("weapon", weapon_index)
-		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1
+		if key == "ears" and ear_length_row: ear_length_row.visible = value == 1 and base_model == 0
 		if key == "outfit": _show_outfit_rows(value)
 		if key == "headgear":
 			for row in gear_rows: row.visible = value > 0
@@ -182,6 +217,36 @@ func _label(parent: Control, caption: String, size := 16, color := Color.WHITE) 
 func _show_outfit_rows(outfit: int) -> void:
 	for key: String in outfit_rows:
 		fields[key].get_parent().visible = outfit_rows[key].call(outfit)
+
+## Only the cuts fitted to it can be picked on a broad body. One that is not gives way to the first, and comes back with the human.
+func _offer_cuts() -> void:
+	var broad := base_model != 0 and has_human_hair()
+	# The painted beards are drawn with the human's face.
+	for i in range(1, PAINTED_BEARDS.size()): fields.beard.set_item_disabled(i, not has_human_face())
+	var menu: OptionButton = fields.cut
+	for i in MINI_CUTS.size(): menu.set_item_disabled(i, broad and MINI_CUTS.keys()[i] not in BROAD_CUTS)
+	var wanted := menu.selected
+	if broad and menu.is_item_disabled(wanted):
+		human_cut = wanted
+		wanted = MINI_CUTS.keys().find(BROAD_CUTS.keys()[0])
+	elif base_model == 0 and human_cut >= 0:
+		wanted = human_cut
+		human_cut = -1
+	if wanted == menu.selected: return
+	menu.select(wanted)
+	_change("cut", wanted)
+
+## The colour of an orc's skin when it has one of its own, and what a body that is no subspecies can take from them.
+func _show_orc_rows() -> void:
+	if fields.has("tough_lower"):
+		for body: String in OrcBody.OUTFITS: fields[body + "_outfit"].get_parent().visible = body == BODIES.keys()[base_model]
+		fields.tough_lower.get_parent().visible = OrcBody.wearer(orc_id()) == "tough"
+	if not fields.has("orc_tail"): return
+	var own := OrcBody.DONORS.has(BODIES.keys()[base_model])
+	fields.orc_tint.get_parent().visible = not has_human_skin()
+	fields.orc_skin.get_parent().visible = not has_human_skin() and orc_tint
+	for key in ["orc_horns", "orc_spikes", "orc_tail"]: fields[key].get_parent().visible = own
+	if OrcBody.wearer(orc_id()) != "": fields.orc_spikes.get_parent().hide()
 
 func _row(title: String, field: Control) -> void:
 	var row := HBoxContainer.new()
@@ -255,7 +320,10 @@ func _category(title: String) -> void:
 	button.add_theme_color_override("font_pressed_color", ACCENT)
 	button.pressed.connect(func(): pages.current_tab = index)
 	categories.add_child(button)
-	if title in ["顔", "表情", "ヘア", "衣装"]: human_categories.append(button)
+	if title in ["顔", "表情", "ヘア"]: human_categories.append(button)
+	if title == "ヘア": hair_category = button
+	if title == "顔": face_category = button
+	if title == "衣装": outfit_category = button
 
 	var stack := VBoxContainer.new()
 	pages.add_child(stack)
@@ -302,6 +370,12 @@ func _ui() -> void:
 	fields.body_scale.get_parent().get_parent().hide()
 	_pick("性別","female",["男性","女性"])
 	_pick("体型","body_type",["標準","パワー型","細身","がっしり","下半身太め","ぽっちゃり"])
+	_pick("オークの肌","orc_tint",["元の色","色を選ぶ"])
+	_color("オークの肌の色","orc_skin",ORC_SKIN)
+	_pick("角","orc_horns",["なし","巻き角＋小角","小角","巻き角"])
+	_pick("背中のトゲ","orc_spikes",["なし","あり"])
+	_pick("しっぽ","orc_tail",["なし","あり"])
+	_show_orc_rows()
 	_slider("頭の大きさ","head_scale",80,120)
 	_slider("首の長さ","neck_offset",80,150)
 	_slider("首の太さ","neck_width",70,150)
@@ -319,9 +393,23 @@ func _ui() -> void:
 	_color("肌の色","skin","ffcaa8")
 	_color_reset()
 	_category("顔")
+	var face_page := column
+	own_features = VBoxContainer.new()
+	human_features = VBoxContainer.new()
+	for rows: VBoxContainer in [own_features, human_features]:
+		rows.add_theme_constant_override("separation",8)
+		face_page.add_child(rows)
+	own_features.hide()
+	column = own_features
+	_pick("目","tough_eyes",["白目"] + OrcBody.EYES.map(func(eyes: Dictionary) -> String: return eyes.label))
+	_pick("眼帯","tough_patch",["なし","右目","左目"])
+	_pick("口","tough_mouth",["両方八重歯","左八重歯","右八重歯","なし"] + OrcBody.MOUTHS.map(func(mouth: Dictionary) -> String: return mouth.label))
+	_pick("耳の種類","tough_ears",Ears.LABELS)
+	column = human_features
 	_pick("顔立ち","face_style",["ノーマル","少し大人","まあまあ大人","かなり大人","大人"],1)
 	_slider("しわ","wrinkle",0,100,0)
 	_pick("目の傷","scar",["なし","右目","左目","両目"])
+	scar_row = fields.scar.get_parent().get_index()
 	_pick("閉じた目","closed_eye",["なし","右目","左目"])
 	_pick("耳の種類","ears",Ears.LABELS)
 	_slider("耳の長さ","ear_length",roundi(Ears.LENGTHS.x*100.),roundi(Ears.LENGTHS.y*100.))
@@ -348,6 +436,7 @@ func _ui() -> void:
 	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("口の形","mouth_shape",["ノーマル","すまし","逆三角形","ニヤリ","ギザ歯","舌出し","ぽかん","むっ","への字","波口","大口","牙の大口（白黒）"])
 	_color_reset()
+	column = face_page
 	_category("表情")
 	_expression_page()
 	_category("ヘア")
@@ -360,6 +449,18 @@ func _ui() -> void:
 	_color("髪の内側","under","774756")
 	_color_reset()
 	_category("衣装")
+	var page := column
+	body_outfits = VBoxContainer.new()
+	human_outfits = VBoxContainer.new()
+	for rows: VBoxContainer in [body_outfits, human_outfits]:
+		rows.add_theme_constant_override("separation",8)
+		page.add_child(rows)
+	body_outfits.hide()
+	column = body_outfits
+	for body: String in OrcBody.OUTFITS:
+		_pick(BODIES[body] + "の衣装",body + "_outfit",["なし（素体）"] + OrcBody.OUTFITS[body].values().map(func(id: String) -> String: return OrcBody.VARIANTS[id].label))
+	_pick("腰から下","tough_lower",["上と同じ"] + OrcBody.OUTFITS.tough.values().map(func(id: String) -> String: return OrcBody.VARIANTS[id].label))
+	column = human_outfits
 	_color("インナー","inner","544150")
 	_pick("服装・装備","outfit",["インナー","旅装","旅装＋スカーフ","鎧 0001","鎧 0002","鎧 0003","鎧 0005","セシリーローブ","神官ローブ","騎士団の鎧",
 		"教会騎士の鎧","研究者のローブ","戦士の鎧","王国騎士の鎧","王国騎士の鎧（マントあり）",
@@ -384,6 +485,7 @@ func _ui() -> void:
 	crest_row = column.get_child(-1)
 	_color("マントの色","cloak_color","315db0")
 	_color_reset()
+	column = page
 	_category("武器・攻撃プレビュー")
 	# The menu follows the weapon, so it has to be there before the first one is picked.
 	fields.stance = stance_menu
@@ -520,7 +622,7 @@ func _layout() -> void:
 	var sidebar := details.get_rect().end.x+18.
 	var center := (size.x+sidebar)*.5
 	controls.position = Vector2(center-controls.get_combined_minimum_size().x*.5,size.y-82)
-	var height := 1.14+.33*(leg_ratio-1.)+combat.torso_offset+combat.neck_offset
+	var height := 1.14+.33*(leg_ratio-combat.own_legs)+combat.torso_offset+combat.neck_offset
 	# A weapon reaches well past the body (the greatsword stands over the head): pull back and look a little higher.
 	var armed := 0. if combat.kind.is_empty() else 1.
 	var span := (1.15 + .9 * maxf(combat.reach - 1.15, 0.)) * size_ratio()
@@ -572,6 +674,7 @@ func recipe() -> Dictionary:
 	return {"settings": settings, "sheathed": sheathe_button.button_pressed}
 
 func apply_recipe(data: Dictionary) -> void:
+	human_cut = -1
 	gesture_menu.select(0)
 	_set_gesture("")
 	sheathe_button.set_pressed_no_signal(data.sheathed)
@@ -579,7 +682,7 @@ func apply_recipe(data: Dictionary) -> void:
 	for key in fields:
 		if key == "stance": continue # picked with the weapon
 		var field: Control = fields[key]
-		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else GEAR_BASE if key == "gear_base" else GEAR_TRIM if key == "gear_trim" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["body_scale", "ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 1. if key == "guardian_size" else 0)
+		var value: Variant = data.settings.get(key, "ffffff" if key == "horse_color" else GEAR_BASE if key == "gear_base" else ORC_SKIN if key == "orc_skin" else GEAR_TRIM if key == "gear_trim" else Horse.HAIR_COLOR if key in HORSE_COLORS else Stances.FACINGS.keys().find("front") if key == "facing" else 1. if key in ["body_scale", "ear_length", "eye_gap", "eye_height", "brow_gap", "brow_height"] else KINGDOM_CREST if key == "cloak_crest" else 1. if key == "guardian_size" else 0)
 		if field is OptionButton:
 			field.select(int(value))
 			_change(key, int(value))
