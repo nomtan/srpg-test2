@@ -37,6 +37,11 @@ uniform float waist_cut = .467;
 uniform float waist_rise = 0.; // how much higher the belt is at the sides
 uniform float waist_lift = 0.; // the lower half up to the belt of the other armour
 uniform vec3 steel_gain = vec3(1.);
+// The trousers of an armour cut down to shorts, over bare thighs and stockings: where their cloth is (mark_tall_trousers.py).
+uniform bool bare_thighs = false;
+uniform sampler2D trousers : filter_linear_mipmap;
+uniform vec2 thigh_ends; // the top of the stockings, and the hem of the shorts at the crotch
+uniform vec3 stocking;
 // Painted on the face: other eyes (EYES in orc_body.gd) with their brows and nose, and a patch over an eye (1 the right, 2 the left).
 uniform int eye_design = 0;
 uniform int eyepatch = 0;
@@ -697,6 +702,32 @@ vec3 evened(vec3 c) {
 	return mix(c,lid_color*mix(c/lid_color*even/max(tone,.01),vec3(even),.78),mask*soft);
 }
 
+// Shorts, bare skin and stockings where the trousers are painted. The plates, the straps and the black lines along them stay.
+vec3 bared(vec3 c, vec2 uv) {
+	const vec3 weights = vec3(.3,.55,.15);
+	float tone = dot(c,weights);
+	float marked = texture(trousers,uv).r;
+	float cloth = smoothstep(.44,.56,marked);
+	float edge = smoothstep(.34,.44,marked)*(1.-smoothstep(.56,.66,marked)); // a clean line along the plates and the straps
+	float y = rest.y;
+	float aa = clamp(fwidth(y)*.7,.0002,.002);
+	float hem = thigh_ends.y+.16*clamp(abs(rest.x)-.030,0.,.070); // higher at the sides
+	if (y > hem+.004) return c;
+	float top = thigh_ends.x;
+	// The folds of the trousers are not on the skin: it has the shadow under the hem, and a soft one over the stockings.
+	float shade = mix(.80,1.,smoothstep(0.,.011,hem-y))*mix(.90,1.,smoothstep(0.,.005,y-top));
+	vec3 bare = skin*mix(vec3(.90,.72,.70),vec3(1.),smoothstep(.55,1.,shade));
+	bare *= mix(vec3(1.),vec3(.93,.84,.82),(1.-shade)*2.);
+	vec3 knit = stocking*mix(1.,clamp(tone/dot(stocking,weights),.35,1.5),.55);
+	float welt = smoothstep(top-.0075-aa,top-.0075+aa,y);
+	knit *= 1.+.22*welt;
+	const float line = .0008;
+	float ink = max(1.-smoothstep(line-aa,line+aa,abs(y-top)),max(1.-smoothstep(line-aa,line+aa,abs(y-hem)),.6*(1.-smoothstep(line*.6-aa,line*.6+aa,abs(y-top+.0075)))));
+	vec3 worn = mix(mix(knit,bare,smoothstep(top-aa,top+aa,y)),c,smoothstep(hem-aa,hem+aa,y));
+	c = mix(c,mix(worn,vec3(.07,.055,.06),ink*.9),cloth);
+	return mix(c,vec3(.07,.055,.06),edge*.9);
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	if (ears_only) {
@@ -709,6 +740,7 @@ void fragment() {
 	}
 	if (half > 0 && (on_arm < .5 && rest.y < waist_cut+waist_rise*min(rest.x*rest.x/.0072,1.)-(half == 1 && plain_face ? .0015 : 0.)) != (half == 2)) discard;
 	if (armored) {
+		if (bare_thighs) c = bared(c,UV);
 		// Where the collar is, and what was head above it. The armours of the tall humans are split from theirs beforehand.
 		float collar = plain_face ? .65 : .70;
 		if (!plain_face && rest.y > collar && abs(rest.x) < .135 && (rest.y > .840 || c.r > .60 && c.r-c.g > .10 && c.r-c.b > .22*c.r)) discard;

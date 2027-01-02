@@ -70,6 +70,8 @@ const SHAPES := {
 ## waistline: the height of the upper edge of its belt in the middle, and how much higher that is at the sides: see lower().
 ## drape: below x the plates end, and there is nothing but the loose cloth before y and behind z, down to w; the thighs touch the one behind.
 ## model: the file, for an armour that tools/asset_gen/character_pipeline/split_tall_armor.py has split from that head already. It has no "rim".
+## thighs: its trousers are shorts over bare thighs and stockings: the heights of the top of the stockings and of the hem of the
+## shorts. stocking: their colour. The cloth of the trousers is marked in trousers.png beside the model, by mark_tall_trousers.py there.
 ## hem: above this height clothing between the legs is skirt. crown: how a part worn on the head is moved and scaled.
 const VARIANTS := {
 	"orc_sub": {"of": "orc", "file": "orc_subspecies", "label": "オーク亜種", "fit": Vector3(.972,.0,.1237), "red": true, "cloth": "leather", "vest": 0.,
@@ -92,9 +94,9 @@ const VARIANTS := {
 		"gap": [Vector2(.33,.400),Vector2(.365,.140),Vector2(.40,.144),Vector2(.43,.1335),Vector2(.46,.133),Vector2(.49,.139),Vector2(.52,.138),Vector2(.55,.130),Vector2(.58,.120),Vector2(.60,.104),Vector2(.63,.099),Vector2(.66,.103),Vector2(.68,.100),Vector2(.72,.095),Vector2(.80,.085)],
 		"leg": Vector4(.055,.002,.066,.074), "belt": .56, "hips": .035, "rear": .020, "trunk": Vector2(.125,.110)},
 	"long_male_0002": {"of": "long_male_0001", "file": "long_0002", "label": "長身 - 鎧0002", "steel": Vector3(0.623,0.624,0.633), "waistline": Vector2(.587,.0055), "drape": Vector4(.40,.068,-.047,.30), "train": .18},
-	# The same armours with the woman's head in the collar.
-	"long_female_0001": {"of": "long_male_0001", "label": "長身-female - 鎧0001", "human_hair": Vector3(.41,.420,.014), "head_of": "long_female", "lid": Color(.985,.712,.535)},
-	"long_female_0002": {"of": "long_male_0002", "label": "長身-female - 鎧0002", "human_hair": Vector3(.41,.420,.014), "head_of": "long_female", "lid": Color(.985,.712,.535)},
+	# The same armours with the woman's head in the collar, and her thighs bare.
+	"long_female_0001": {"of": "long_male_0001", "label": "長身-female - 鎧0001", "thighs": Vector2(.338,.420), "stocking": Vector3(.150,.240,.410), "human_hair": Vector3(.41,.420,.014), "head_of": "long_female", "lid": Color(.985,.712,.535)},
+	"long_female_0002": {"of": "long_male_0002", "label": "長身-female - 鎧0002", "thighs": Vector2(.338,.420), "stocking": Vector3(.290,.255,.215), "human_hair": Vector3(.41,.420,.014), "head_of": "long_female", "lid": Color(.985,.712,.535)},
 	"orc_mage_0001": {"of": "orc", "file": "orc_mage_0001", "label": "オーク魔術師", "fit": Vector3(1.,.0,.020), "cloth": "dark", "vest": 0.,
 		"shoulder": Vector3(.190,.575,-.050), "elbow": Vector3(.250,.487,-.055), "wrist": Vector3(.318,.392,-.020), "grip": Vector3(.325,.313,.000),
 		"seat": Vector3(.170,.690,-.030), "carry_at": Vector3(.165,.690,-.030), "hang": 25., "armpit": .490, "neck": .625, "head": Vector3(.625,-.20,.020), "collar": Vector2(.150,.735), "cape": -.095, "hem": .17,
@@ -165,6 +167,8 @@ const SHADER := preload("res://scripts/character_edit/orc_body.gdshader")
 const ROOT := "res://assets/characters/tripo/enemy/"
 ## Rounds of averaging with the neighbours, which take the corners of the triangles out of the weights.
 const ROUNDS := 5
+## And those that smooth the folds of the trousers out of bare thighs.
+const THIGH_ROUNDS := 6
 ## The height of the hips of the human mini (mini_combat.gd).
 const HIP := .33
 ## Over how much of the arm the elbow and the wrist are stretched out.
@@ -422,6 +426,12 @@ static func _item(paint: String, mesh: ArrayMesh, s: Dictionary) -> MeshInstance
 		material.set_shader_parameter("own_knee", leg.knee)
 		material.set_shader_parameter("own_ankle", leg.ankle)
 	material.set_shader_parameter("armored", shape(paint).has("head_of"))
+	if shape(paint).has("thighs"):
+		var thighs: Vector2 = shape(paint).thighs
+		material.set_shader_parameter("bare_thighs", true)
+		material.set_shader_parameter("trousers", _design(shape(paint).folder + shape(paint).file + "/trousers.png"))
+		material.set_shader_parameter("thigh_ends", Vector2(_settle(s, Vector3(0, thighs.x, 0)).y, _settle(s, Vector3(0, thighs.y, 0)).y))
+		material.set_shader_parameter("stocking", shape(paint).stocking)
 	var waistline: Vector2 = shape(paint).get("waistline", WAIST)
 	material.set_shader_parameter("waist_cut", _settle(s, Vector3(0, waistline.x, 0)).y)
 	material.set_shader_parameter("waist_rise", waistline.y)
@@ -614,6 +624,7 @@ static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 		if hangs and p.y < s.belt + .03: skirt = 1.
 		weights[i] = Vector3(arm, head, skirt)
 	weights = _averaged(points, indices, weights)
+	if s.has("thighs"): _smooth_thighs(points, normals, uvs, indices, s)
 	var shades := PackedFloat32Array() # where the head is shaded as one, for a neck that turns by `neck_turn`
 	if s.has("neck_turn") and not s.has("head_of"):
 		shades.resize(count)
@@ -649,10 +660,40 @@ static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 		for c in 3:
 			for k in 4: custom[c][i * 4 + k] = values[c][k]
 	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
 	for c in 3: arrays[Mesh.ARRAY_CUSTOM0 + c] = custom[c]
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format())
 	return result
+
+
+## Takes the folds of the trousers out of the bare thighs, between the stockings and the shorts. The plates and the straps stay, with the triangles that touch them.
+static func _smooth_thighs(points: PackedVector3Array, normals: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array, s: Dictionary) -> void:
+	var cloth := _design(s.folder + s.file + "/trousers.png").get_image()
+	var near := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		var y := points[indices[i]].y
+		if y > s.thighs.x - .05 and y < s.thighs.y + .05: near.append_array(indices.slice(i, i + 3))
+	var bare := PackedVector3Array()
+	bare.resize(points.size())
+	for i in near:
+		var y := points[i].y
+		bare[i].x = smoothstep(.5, .9, _pixel(cloth, uvs[i]).r) * smoothstep(s.thighs.x - .012, s.thighs.x + .004, y) * (1. - smoothstep(s.thighs.y, s.thighs.y + .02, y))
+	bare = _averaged(points, near, bare, 1) # the same on both sides of a seam
+	var key := func(p: Vector3) -> Vector3i: return Vector3i((p * 20000.).round())
+	var pinned := {}
+	for i in range(0, near.size(), 3):
+		if range(3).any(func(k: int) -> bool: return _pixel(cloth, uvs[near[i + k]]).r < .8):
+			for k in 3: pinned[key.call(points[near[i + k]])] = true
+	var moving := PackedInt32Array()
+	for i in points.size():
+		if bare[i].x > 0. and not pinned.has(key.call(points[i])): moving.append(i)
+	for round in THIGH_ROUNDS:
+		var even := _averaged(points, near, points, 1)
+		var facing := _averaged(points, near, normals, 1)
+		for i in moving:
+			points[i] = points[i].lerp(even[i], minf(bare[i].x * 1.5, 1.))
+			normals[i] = normals[i].lerp(facing[i], bare[i].x).normalized()
 
 
 ## How far a point of a body with a `neck_turn` turns with its head: all of the jaw, down to none at the foot of the neck.
@@ -729,7 +770,7 @@ static func _limb(s: Dictionary, side: float) -> Dictionary:
 		"upper": Basis(Quaternion(ways[0], axis)), "fore": Basis(Quaternion(ways[1], axis)), "hand": Basis(Quaternion(ways[2], axis))}
 
 
-static func _averaged(points: PackedVector3Array, indices: PackedInt32Array, weights: PackedVector3Array) -> PackedVector3Array:
+static func _averaged(points: PackedVector3Array, indices: PackedInt32Array, weights: PackedVector3Array, rounds := ROUNDS) -> PackedVector3Array:
 	# One number for all the vertices split at a seam of the atlas.
 	var ids := {}
 	var weld := PackedInt32Array()
@@ -741,7 +782,7 @@ static func _averaged(points: PackedVector3Array, indices: PackedInt32Array, wei
 			ids[key] = spots.size()
 			spots.append(weights[i])
 		weld[i] = ids[key]
-	for round in ROUNDS:
+	for round in rounds:
 		var sums := spots.duplicate()
 		var counts := PackedFloat32Array()
 		counts.resize(spots.size())
