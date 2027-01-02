@@ -87,8 +87,13 @@ const TWO_HANDED := ["greatsword", "greataxe"]
 # On a broad body's shoulder the swords stand on their edge: their middle this much higher than a handle's, and a little further out.
 const CARRY_EDGE := {"greatsword": Vector3(.012, .045, 0), "sword_only": Vector3(.006, .026, 0), "sword_shield": Vector3(.006, .026, 0),
 	"katana": Vector3(.006, .024, 0)}
-# How wide and thick the greatsword is for a body with long legs, as long as ever: across the slender trunk and arms it would look a slab.
-const SLENDER_SWORD := .62
+# How large every weapon is for a body with long legs: made for the broad hands and the large head of the mini, they grow
+# with the body, and would be too large for it.
+const TALL_WEAPON := .8
+# The one-handed sword is longer than that, no wider: stood on the ground it has to reach up to the hand.
+const TALL_SWORD := 1.
+# How wide and thick the greatsword is for it besides: across the slender trunk and arms it would look a slab.
+const SLENDER_SWORD := .775
 # Nothing to put away: they stay as they are.
 const NOT_WORN := ["", "none"]
 # How far down its length the spear hangs on the back.
@@ -135,6 +140,8 @@ const BOW_SEAT := .014
 const STAFF_FOOT := .45
 # The spear on the walk.
 const SPEAR_CARRY := {"at": Vector3(-.34, -.70, .22), "elbow": Vector3(-1, -.1, -.8), "blade": Vector3(.06, .42, .90)}
+# Where the muzzle points from the shoulder of a body with its own (carry_at), in the frame of the chest.
+const RIFLE_OVER := Vector3(-.08, .36, -.93)
 # The rifle on the walk: before the body, the muzzle up to the left, both hands swaying with the stride.
 const RIFLE_CARRY := {"at": Vector3(-.14, -.60, .42), "elbow": Vector3(-1, -.3, -.7), "blade": Vector3(.80, .50, .34), "elbow_l": Vector3(1, -.8, -.1)}
 # The skill poses hold the staff like a sword, near its foot: pushed this far through the hand, clear of the body.
@@ -156,6 +163,10 @@ const STANDING := ["staff", "spear", "greataxe", "rifle"]
 const HANDLED := ["katana", "spear", "rifle"]
 # The palm of a hand on the hip, from the middle of the pelvis (left; the right mirrors).
 const HAND_ON_HIP := Vector3(.126, .105, .0)
+# On a tall human, whose arms are longer for the trunk, that hand lies lower, until the elbow is no sharper than this; it
+# would rise over the shoulder. But no lower than this from the middle of the pelvis.
+const HIP_ELBOW := deg_to_rad(72.)
+const HIP_LOWEST := -.03
 # Seconds the hand takes to the katana's hilt to draw or sheathe it between a stance and the walk, and away from it.
 const DRAW_REACH := .2
 const DRAW_LEAVE := .22
@@ -266,9 +277,9 @@ var shoulder_seat := Vector3.ZERO
 ## zero on the human mini, whose stances and gaits are laid out for it.
 var carry_at := Vector3.ZERO
 var carry_hand := Vector3.ZERO
-## The model of the greatsword, and its place in the hand before _fit_greatsword().
-var greatsword: Node3D
-var greatsword_made := Transform3D.IDENTITY
+## The models of the weapon, and their places before _fit_weapon().
+var weapon_parts: Array[Node3D] = []
+var parts_made: Array[Transform3D] = []
 ## Arms of its own, which the gauntlets do not fit.
 var own_arms := false
 ## Eyes without pupils.
@@ -368,6 +379,7 @@ func _ready() -> void:
 
 ## Poses a body with other joints (orc_body.gd, rig()); {} for the human mini again.
 func take_shape(shape: Dictionary) -> void:
+	var size := weapon_size()
 	joint_shoulder = shape.get("shoulder", SHOULDER)
 	joint_arm = shape.get("arm", ARM_LANDMARKS)
 	joint_neck = shape.get("neck", NECK)
@@ -383,22 +395,45 @@ func take_shape(shape: Dictionary) -> void:
 	carry_at = shape.get("carry_at", Vector3.ZERO)
 	carry_hand = shape.get("carry_hand", Vector3.ZERO)
 	own_arms = not shape.is_empty()
-	_fit_greatsword()
 	blank_eyes = shape.get("blank_eyes", false)
+	# Its effects are laid out for its size as well.
+	if not is_equal_approx(size, weapon_size()): equip(kind)
 
 
-## The greatsword in hand or on the back as wide as the body carries it.
-func _fit_greatsword() -> void:
-	if is_instance_valid(greatsword): greatsword.transform = Transform3D(Basis.from_scale(Vector3(_sword_width(), 1, _sword_width()))) * greatsword_made
+## How large the weapon is for the body, about the palm that holds it. What is measured on it goes along: tip(), the feet,
+## the places of the hands on a shaft.
+func weapon_size() -> float:
+	return TALL_WEAPON if own_legs > 1. and kind not in NOT_WORN and kind != "fists" else 1.
+
+
+## The same along the weapon.
+func weapon_length() -> float:
+	return TALL_SWORD if own_legs > 1. and kind.trim_prefix("stowed_") in ["sword_only", "sword_shield"] else weapon_size()
 
 
 func _sword_width() -> float:
 	return SLENDER_SWORD if own_legs > 1. and kind.trim_prefix("stowed_") == "greatsword" else 1.
 
 
+## The weapon just equipped, as large as the body carries it.
+func _fit_weapon() -> void:
+	weapon_parts.clear()
+	parts_made.clear()
+	var wide := _sword_width() * weapon_size()
+	for holder: Node3D in [hands.R, hands.L, sheath, staff]:
+		if holder == null: continue
+		for part: Node3D in holder.get_children():
+			weapon_parts.append(part)
+			parts_made.append(part.transform)
+			var made := part.transform
+			part.transform = Transform3D(Basis.from_scale(Vector3(wide, weapon_size() if holder == hands.L else weapon_length(), wide))) * made
+			# The arm behind the shield, or the back, is as thick as ever.
+			if holder == hands.L and kind in ["sword_shield", "stowed_sword_shield"]: part.position.z = made.origin.z
+
+
 ## CARRY_EDGE for the weapon as wide as it is.
 func carry_edge() -> Vector3:
-	return CARRY_EDGE.get(kind, Vector3.ZERO) * _sword_width()
+	return CARRY_EDGE.get(kind, Vector3.ZERO) * _sword_width() * weapon_size()
 
 
 func equip(id: String) -> void:
@@ -451,9 +486,6 @@ func equip(id: String) -> void:
 			_cast_fx(Sword.CASTS, Sword.CAST_RAISE)
 		"greatsword", "stowed_greatsword":
 			var sword := _mount("R", Gear.GREATSWORD, Gear.GS_GRIP, Gear.GS_SCALE, Basis(Vector3.RIGHT, PI), "greatsword")
-			greatsword = sword
-			greatsword_made = sword.transform
-			_fit_greatsword()
 			if id == "greatsword":
 				if not field_toon: _prepare_burial(sword)
 				keys = Heavy.clips()
@@ -523,7 +555,9 @@ func equip(id: String) -> void:
 			if id == "rifle":
 				keys = Rifle.clips()
 				_slashes(Rifle.slashes(), Rifle.impacts())
-				_cast_fx(Rifle.CASTS, Rifle.RAISE, RifleFx.new())
+				var fx := RifleFx.new()
+				fx.size = weapon_size()
+				_cast_fx(Rifle.CASTS, Rifle.RAISE, fx)
 		"stowed_fists":
 			if not _series().is_empty():
 				for side: String in hands: _hang_gauntlet(side)
@@ -531,6 +565,7 @@ func equip(id: String) -> void:
 			keys = Fists.clips()
 			_slashes(Fists.slashes(), Fists.impacts())
 			_cast_fx(Fists.CASTS, Fists.RAISE)
+	_fit_weapon()
 	_describe()
 	var library := {}
 	for clip: String in keys:
@@ -772,15 +807,28 @@ func _series() -> String:
 
 ## From the palm to the tip of the weapon in hand, and to the foot of the staff and the shield, in the look it is shown in.
 func tip() -> float:
-	return Arsenal.TIPS.get(_series(), {}).get(kind.trim_prefix("stowed_"), TIPS.get(kind, TIPS.get(kind.trim_prefix("stowed_"), 0.)))
+	return Arsenal.TIPS.get(_series(), {}).get(kind.trim_prefix("stowed_"), TIPS.get(kind, TIPS.get(kind.trim_prefix("stowed_"), 0.))) * weapon_length()
 
 
 func staff_foot() -> float:
-	return Arsenal.STAFF_FOOT.get(_series(), STAFF_FOOT)
+	return Arsenal.STAFF_FOOT.get(_series(), STAFF_FOOT) * weapon_size()
 
 
 func shield_foot() -> float:
-	return Arsenal.SHIELD_FOOT.get(_series(), SHIELD_FOOT)
+	return Arsenal.SHIELD_FOOT.get(_series(), SHIELD_FOOT) * weapon_size()
+
+
+func spear_foot() -> float:
+	return Spear.Prop.FOOT * weapon_size()
+
+
+func bow_foot() -> float:
+	return BOW_FOOT * weapon_size()
+
+
+## SHIELD_FIST on the shield as large as it is.
+func _shield_fist() -> Vector3:
+	return SHIELD_FIST * Vector3(weapon_size(), weapon_size(), 1)
 
 
 func _mount_series(side: String, id: String, at := Vector3.ZERO) -> Node3D:
@@ -806,6 +854,7 @@ func _hang_gauntlet(side: String) -> void:
 func _shape_staff(prop: Prop) -> void:
 	if _series().is_empty():
 		prop.build("staff")
+		prop.reach = tip()
 		return
 	prop.reach = tip()
 	prop.accent = Arsenal.STAFF_GEM[_series()]
@@ -851,7 +900,7 @@ func _part(parent: Node3D, scene: PackedScene, grip: Vector3, size: float, turn:
 func _make_arrow() -> Node3D:
 	var pivot := Node3D.new()
 	var arrow := _weapon_model(Gear.ARROW)
-	arrow.scale = Vector3.ONE * Gear.ARROW_SCALE
+	arrow.scale = Vector3.ONE * Gear.ARROW_SCALE * weapon_size()
 	pivot.add_child(arrow)
 	return pivot
 
@@ -1071,8 +1120,8 @@ func _key_pose(key: Dictionary) -> Dictionary:
 			_hold(pose, "L", _shoulders(pose) + key.grip_l * _arm_length(), key.blade_l, key.get("elbow_l", Vector3.ZERO), key.get("edge_l", Vector3.ZERO))
 		elif kind == "spear":
 			if not key.get("one_hand", false):
-				pose.along_L = key.along
-				_hold(pose, "L", _arm_joints(pose, "R")[2] + blade * key.along, blade, key.elbow_l)
+				pose.along_L = key.along * weapon_size()
+				_hold(pose, "L", _arm_joints(pose, "R")[2] + blade * pose.along_L, blade, key.elbow_l)
 		elif not key.get("one_hand", false):
 			_hold(pose, "L", point - blade * Gear.GS_HAND_SPACING, blade)
 		var bend := deg_to_rad(key.get("off_bend", 0.))
@@ -1098,15 +1147,15 @@ func _key_pose(key: Dictionary) -> Dictionary:
 	if kind == "sword_shield" and not key.has("shield"): _carry_shield(pose)
 	if kind == "staff":
 		# What a longer staff has more is above the hand.
-		pose.slide_R = STAFF_CAST_SLIDE + staff_foot() - STAFF_FOOT
+		pose.slide_R = (STAFF_CAST_SLIDE - STAFF_FOOT) * weapon_size() + staff_foot()
 		pose.wrist_R = 1.
 	if key.get("free", false): pose.free_L = 1.
 	if key.has("spin"): _spin(pose, key.spin)
 	if key.has("palm"): _reverse_grip(pose, key.palm)
 	if kind == "spear":
 		pose.free_L = 1. if key.get("one_hand", false) else 0.
-		pose.slide_R = key.get("slide", 0.)
-		if key.get("butt", false): pose.slide_R = Spear.Prop.FOOT - _arm_joints(pose, "R")[2].y
+		pose.slide_R = key.get("slide", 0.) * weapon_size()
+		if key.get("butt", false): pose.slide_R = spear_foot() - _arm_joints(pose, "R")[2].y
 	if kind in ["spear", "fists", "rifle"]:
 		for value: String in KEY_VALUES:
 			if key.has(value): pose[value] = key[value]
@@ -1184,8 +1233,8 @@ func _strap_shield(pose: Dictionary) -> Dictionary:
 	var held: Basis = pose.grip_L
 	var fore := (held * SHIELD_FORE).normalized()
 	var shoulder := _shoulder(pose, "L")
-	var fist: Vector3 = _arm_joints(pose, "L")[2] + held * SHIELD_FIST
-	fist.y = maxf(fist.y, GROUND_GAP + (held * (SHIELD_FIST + Vector3(0, shield_foot(), 0))).y)
+	var fist: Vector3 = _arm_joints(pose, "L")[2] + held * _shield_fist()
+	fist.y = maxf(fist.y, GROUND_GAP + (held * (_shield_fist() + Vector3(0, shield_foot(), 0))).y)
 	out.fore_L = fore
 	out.upper_L = (fist - fore * _fore_to_grip() - shoulder).normalized()
 	_lay_hand(out, "L", fore, -held.z)
@@ -1365,6 +1414,23 @@ func _shoulder_weapon(pose: Dictionary) -> void:
 	pose.roll_R = _handle_roll("R", Basis(Quaternion(upper * axis, pose.fore_R)) * upper, pose)
 
 
+## The same for the rifle: its wood on the top of the shoulder, the muzzle up behind it and clear of the hair, the hand
+## wherever that leaves the grip. An arm too short for that holds it nearer to the shoulder.
+func _shoulder_rifle(pose: Dictionary, hand: Dictionary) -> void:
+	var chest: Transform3D = pose.chest
+	var top := chest * (carry_at * Vector3(-1, 1, 1) + Vector3(-joint_shoulder.x * (body - 1.), torso_offset + HIP.y * (legs - 1.), 0))
+	var blade := (chest.basis * RIFLE_OVER).normalized()
+	var hold := _grip(Vector3.DOWN, blade)
+	var shoulder := _shoulder(pose, "R")
+	var rest := Rifle.REST
+	var palm := top - hold * rest * weapon_size()
+	while palm.distance_to(shoulder) > _arm_length() * .96 and rest.y > .10:
+		rest.y -= .005
+		rest.x = lerpf(Rifle.LEVER.x, Rifle.REST.x, smoothstep(Rifle.LEVER.y, Rifle.REST.y, rest.y))
+		palm = top - hold * rest * weapon_size()
+	_hold_rifle(pose, palm, hand.merged({"blade": blade, "elbow": chest.basis * Vector3(-.45, -1, .1)}, true))
+
+
 ## The point, if it lies inside a trunk deeper than the human's, brought out to just before it.
 func _before_trunk(pose: Dictionary, target: Vector3) -> Vector3:
 	var chest: Transform3D = pose.chest
@@ -1528,8 +1594,8 @@ func _on_shaft(pose: Dictionary) -> void:
 	pose.grip_R = hold
 	var slide: float = pose.get("slide_R", 0.)
 	var height: float = palm.y + pose.get("lift", 0.)
-	var steep := clampf(hold.y.y, (GROUND_GAP - height) / (TIPS.spear + slide), INF)
-	if Spear.Prop.FOOT - slide > .01: steep = minf(steep, (height + .001) / (Spear.Prop.FOOT - slide))
+	var steep := clampf(hold.y.y, (GROUND_GAP - height) / (tip() + slide), INF)
+	if spear_foot() - slide > .01: steep = minf(steep, (height + .001) / (spear_foot() - slide))
 	steep = clampf(steep, -1., 1.)
 	if absf(steep - hold.y.y) > .0005:
 		var level := Vector3(hold.y.x, 0, hold.y.z)
@@ -1537,16 +1603,16 @@ func _on_shaft(pose: Dictionary) -> void:
 		pose.grip_R = Basis(Quaternion(hold.y.normalized(), level * sqrt(1. - steep * steep) + Vector3.UP * steep)) * hold
 		pose.grip_R = (pose.grip_R as Basis).orthonormalized()
 	# Upright, it is pushed up through the hand instead.
-	if steep > .9 and height < (Spear.Prop.FOOT - slide) * steep: pose.slide_R = Spear.Prop.FOOT - height / steep
+	if steep > .9 and height < (spear_foot() - slide) * steep: pose.slide_R = spear_foot() - height / steep
 	var two: float = 1. - pose.get("free_L", 0.)
 	if two <= 0.: return
 	var blade: Vector3 = (pose.grip_R as Basis).y.normalized()
-	var ahead: Vector3 = blade * pose.get("along_L", Spear.ALONG)
+	var ahead: Vector3 = blade * pose.get("along_L", Spear.ALONG * weapon_size())
 	var point := _both_reach(pose, palm, ahead)
 	if point.distance_to(palm) > .0005:
 		_reach(pose, "R", palm.lerp(point, two), pose.upper_R)
 		# Drawn down by that, the hand takes the shaft lower, so that its foot stays on the ground.
-		var under: float = (Spear.Prop.FOOT - pose.get("slide_R", 0.)) * blade.y - _arm_joints(pose, "R")[2].y - pose.get("lift", 0.)
+		var under: float = (spear_foot() - pose.get("slide_R", 0.)) * blade.y - _arm_joints(pose, "R")[2].y - pose.get("lift", 0.)
 		if blade.y > .1 and under > 0.: pose.slide_R = pose.get("slide_R", 0.) + under / blade.y
 	var held := pose.duplicate()
 	_hold(held, "L", _arm_joints(pose, "R")[2] + ahead, blade, pose.upper_L + Vector3.DOWN * .05)
@@ -1557,9 +1623,9 @@ func _on_shaft(pose: Dictionary) -> void:
 ## at_: where on the rifle each palm is, in its frame; thumb_: the way that thumb looks.
 func _hold_rifle(pose: Dictionary, palm: Vector3, hold: Dictionary) -> void:
 	var by_wood: bool = hold.get("by_wood", false)
-	pose.at_R = Rifle.WOOD if by_wood else Vector3.ZERO
+	pose.at_R = Rifle.WOOD * weapon_size() if by_wood else Vector3.ZERO
 	pose.thumb_R = Rifle.WOOD_THUMB if by_wood else Rifle.GRIP_THUMB
-	pose.at_L = Rifle.FORE
+	pose.at_L = Rifle.FORE * weapon_size()
 	pose.thumb_L = Rifle.WOOD_THUMB
 	_hold(pose, "R", palm, hold.blade, hold.elbow, hold.get("down", Vector3.DOWN))
 	if hold.has("elbow_l"):
@@ -1640,7 +1706,7 @@ func _mirrored(pose: Dictionary) -> Dictionary:
 func _lay_bow(pose: Dictionary) -> void:
 	var hold: Basis = pose.grip_L
 	var limb := hold.y.normalized()
-	var highest := clampf((_arm_joints(pose, "L")[2].y - GROUND_GAP) / (BOW_FOOT * pose.get("size_L", 1.)), 0., 1.)
+	var highest := clampf((_arm_joints(pose, "L")[2].y - GROUND_GAP) / (bow_foot() * pose.get("size_L", 1.)), 0., 1.)
 	if limb.y <= highest: return
 	var level := Vector3(limb.x, 0, limb.z)
 	level = level.normalized() if level.length_squared() > 1e-6 else Vector3.LEFT
@@ -1742,12 +1808,17 @@ func _by_hilt(pose: Dictionary) -> void:
 	if state == "idle": _blend_arm(pose, held, "L", weight)
 
 
+## How far below the right hand the left one is on the handle: no nearer on a smaller weapon than the fists are wide.
+func _apart(left: Dictionary) -> float:
+	return maxf(left.get("apart", 0.) * weapon_size(), Gear.GS_HAND_SPACING)
+
+
 ## Both hands on one handle, moved together to where the left one reaches it too (short arms, broad shoulders).
 func _two_hands(pose: Dictionary, right: Dictionary, left: Dictionary, point: Vector3) -> void:
 	var blade := (right.blade as Vector3).normalized()
 	var length := _arm_length() * .985
 	# From the right palm toward the tip.
-	var along: float = left.get("shaft", -left.get("apart", Gear.GS_HAND_SPACING))
+	var along: float = left.shaft * weapon_size() if left.has("shaft") else -_apart(left)
 	for i in 24:
 		blade = _above_ground(point, right.blade, right.get("clear", GROUND_GAP))
 		var low := point + blade * along
@@ -2043,8 +2114,9 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 	for side: String in ["R", "L"]:
 		var sign_x := _s(side)
 		var hand: Dictionary = spec.hands[side]
+		if own_legs > 1. and hand.has("tall"): hand = hand.merged(hand.tall, true)
 		if hand.get("hip", false):
-			var hip: Vector3 = (pose.hips as Transform3D) * (_pelvis() + (HAND_ON_HIP + Vector3(hips_out, 0, 0)) * Vector3(sign_x, 1, 1))
+			var hip := _hand_on_hip(pose, side)
 			_reach(pose, side, hip, Vector3(sign_x, .1, -.6))
 			_lay_hand(pose, side, Vector3(-sign_x * .25, -.45, 1), Vector3(-sign_x, -.15, 0))
 			_rest_grip(pose, side)
@@ -2053,34 +2125,38 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 		var drift := Vector3.ZERO if planted else Vector3(0, .012 * sin(at - .9), 0)
 		if kind in TWO_HANDED and hand.has("shaft"): continue # with the right one
 		if hand.has("shaft"):
-			pose.along_L = hand.shaft
+			pose.along_L = hand.shaft * weapon_size()
 			var along: Vector3 = (pose.grip_R as Basis).y
-			_hold(pose, side, _arm_joints(pose, "R")[2] + along * hand.shaft, along, hand.elbow)
+			_hold(pose, side, _arm_joints(pose, "R")[2] + along * pose.along_L, along, hand.elbow)
 			continue
 		if not hand.has("at"): continue
 		if carry_at != Vector3.ZERO and hand.get("blade") == Stances.CARRY_HAND.blade:
 			_shoulder_weapon(pose)
-			if hand.has("slide"): pose.slide_R = hand.slide
+			if hand.has("slide"): pose.slide_R = hand.slide * weapon_size()
 			continue
 		var target: Vector3 = from + (hand.at + drift) * _arm_length()
 		if spec.hands.L.has("handle") or kind in TWO_HANDED and spec.hands.L.has("shaft"):
 			if side == "R":
 				_two_hands(pose, hand, spec.hands.L, target)
 				if kind in TWO_HANDED: _close_hands(pose, hand.get("edge", Vector3.ZERO))
-				if spec.hands.L.has("apart"): pose.apart = spec.hands.L.apart
-				if spec.hands.L.has("shaft"): pose.along_L = spec.hands.L.shaft
-				if hand.has("slide"): pose.slide_R = hand.slide
+				if spec.hands.L.has("apart"): pose.apart = _apart(spec.hands.L)
+				if spec.hands.L.has("shaft"): pose.along_L = spec.hands.L.shaft * weapon_size()
+				if hand.has("slide"): pose.slide_R = hand.slide * weapon_size()
 			continue
 		if kind == "rifle" and hand.has("blade"):
+			if hand.get("shouldered", false) and carry_at != Vector3.ZERO:
+				_shoulder_rifle(pose, hand)
+				continue
 			if planted:
 				# The hand as high as the shoulder, as far as the wood reaches.
-				target.y = clampf(from.y, Rifle.FOOT + Rifle.WOOD.y, Rifle.FOOT + Rifle.WOOD_TOP)
+				target.y = clampf(from.y, (Rifle.FOOT + Rifle.WOOD.y) * weapon_size(), (Rifle.FOOT + Rifle.WOOD_TOP) * weapon_size())
 				target = _stoop([pose, still], from, target)
 			_hold_rifle(pose, target, hand)
 			# On its butt on the ground.
 			if planted:
-				pose.at_R.y = _arm_joints(pose, "R")[2].y - Rifle.FOOT
-				pose.at_R.x = lerpf(Rifle.WOOD.x, Rifle.BARREL, clampf((pose.at_R.y - Rifle.WOOD.y) / .05, 0., 1.))
+				var held: float = _arm_joints(pose, "R")[2].y / weapon_size() - Rifle.FOOT
+				pose.at_R.y = held * weapon_size()
+				pose.at_R.x = lerpf(Rifle.WOOD.x, Rifle.BARREL, clampf((held - Rifle.WOOD.y) / .05, 0., 1.)) * weapon_size()
 			continue
 		if hand.has("shield"): target.y = maxf(target.y, shield_foot() + GROUND_GAP)
 		# Long legs hold a planted sword lower, its point still in the ground.
@@ -2089,7 +2165,7 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			target = _stoop([pose, still], from, target)
 		_reach(pose, side, target, hand.elbow)
 		if hand.has("roll"): pose["roll_" + side] = deg_to_rad(hand.roll) * sign_x
-		if hand.has("slide"): pose["slide_" + side] = hand.slide
+		if hand.has("slide"): pose["slide_" + side] = hand.slide * weapon_size()
 		if hand.has("bend"): pose["bend_" + side] = (hand.bend as Vector3).normalized()
 		if hand.has("faces"): _lay_hand(pose, side, hand.get("fingers", pose["fore_" + side]), hand.faces)
 		if hand.get("open", false): pose["open_" + side] = 1.
@@ -2109,20 +2185,35 @@ func _weapon_stance(spec: Dictionary) -> Dictionary:
 			var limb := (hand.blade as Vector3).normalized()
 			pose.grip_L = _grip(pose.fore_L, limb)
 			pose.seat_L = BOW_SEAT
-			pose.size_L = minf(1., (held - GROUND_GAP) / (BOW_FOOT * maxf(limb.y, .01)))
+			pose.size_L = minf(1., (held - GROUND_GAP) / (bow_foot() * maxf(limb.y, .01)))
 			continue
 		pose["grip_" + side] = _grip(pose["fore_" + side], _above_ground(palm, hand.blade) if not planted else hand.blade)
 	if planted:
 		var height: float = _arm_joints(pose, "R")[2].y
 		# The staff, the spear and the axe slide through the hand to the ground. The greatsword is longer than the arm can lift its hilt:
 		# the rest of its blade is in the ground.
-		pose.slide_R = {"staff": staff_foot() - height, "spear": Spear.Prop.FOOT - height,
-			"greataxe": Axe.FOOT - height}.get(kind, GREATSWORD_SLIDE)
+		pose.slide_R = {"staff": staff_foot() - height, "spear": spear_foot() - height,
+			"greataxe": Axe.FOOT * weapon_size() - height}.get(kind, GREATSWORD_SLIDE)
 	if kind == "staff": pose.wrist_R = 1.
 	if spec.get("mirrors", false) and facing == "left": pose = _mirrored(pose)
 	if spec.get("aside", false): pose.facing = 0.
 	else: _face(pose)
 	return pose
+
+
+## Where the palm of a hand on the hip lies.
+func _hand_on_hip(pose: Dictionary, side: String) -> Vector3:
+	var hips: Transform3D = pose.hips
+	var at := _pelvis() + (HAND_ON_HIP + Vector3(hips_out, 0, 0)) * Vector3(_s(side), 1, 1)
+	if own_legs <= 1.: return hips * at
+	var upper := joint_arm.x * reach
+	var fore := _fore_to_grip()
+	var least := upper * upper + fore * fore - 2. * upper * fore * cos(HIP_ELBOW)
+	# At rest, so that the breath does not move the hand over the hip.
+	var shoulder := _shoulder_rest(side)
+	var aside := Vector2(at.x - shoulder.x, at.z - shoulder.z).length_squared()
+	at.y = clampf(shoulder.y - sqrt(maxf(0., least - aside)), _pelvis().y + HIP_LOWEST, at.y)
+	return hips * at
 
 
 ## The hand on a planted sword that is out of a short arm's reach: nearer to the body, which goes down for the rest.
@@ -2483,7 +2574,7 @@ func _apply(pose: Dictionary) -> void:
 		var slide: float = pose.get("slide_R", 0.) if side == "R" and (kind in TWO_HANDED or kind == "spear") else 0.
 		(hands[side] as Node3D).transform = Transform3D(hold.scaled(Vector3.ONE * size), joints[2] - hold.x * pose.get("seat_" + side, 0.) + hold.y * slide)
 		if side == "R" and pose.has("at_R"): hands.R.position -= hold * (pose.at_R as Vector3)
-		if strapped: hands.L.position -= hold * SHIELD_FIST
+		if strapped: hands.L.position -= hold * _shield_fist()
 		# Legs by two-bone IK, the knee toward knee_, the foot flat and turned.
 		var hip: Vector3 = (pose.hips as Transform3D) * _hip_rest(side)
 		var knee_rest := _knee_local(side)
@@ -2512,28 +2603,28 @@ func _apply(pose: Dictionary) -> void:
 		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16 - rear_out)
 		if cloaked: back.z -= CLOAK_SHIELD_OUT
 		if kind == "stowed_greatsword":
-			back -= tip * .29
+			back -= tip * .29 * weapon_size()
 			back.y += BACK_SWORD_RISE
 		elif kind == "stowed_greataxe":
 			# Head up, over the shoulder.
 			tip = -BACK_AXE_FOOT.normalized()
-			back -= tip * BACK_AXE_DROP
+			back -= tip * BACK_AXE_DROP * weapon_size()
 		else:
 			tip = -tip
-			if kind == "stowed_spear": back -= tip * BACK_SPEAR_DROP
-			elif kind == "stowed_rifle": back -= tip * BACK_RIFLE_DROP + Vector3(0, 0, BACK_RIFLE_OUT)
+			if kind == "stowed_spear": back -= tip * BACK_SPEAR_DROP * weapon_size()
+			elif kind == "stowed_rifle": back -= tip * BACK_RIFLE_DROP * weapon_size() + Vector3(0, 0, BACK_RIFLE_OUT)
 			# A longer staff is worn higher, its foot as far off the ground.
-			elif kind == "stowed_staff": back += tip * (staff_foot() - STAFF_FOOT)
+			elif kind == "stowed_staff": back += tip * (staff_foot() - STAFF_FOOT * weapon_size())
 		hands.R.transform = pose.chest * Transform3D(Basis(tip.cross(Vector3.FORWARD), tip, Vector3.FORWARD), back)
 		_face_staff(hands.R.basis, pose.chest.basis)
 	elif kind == "stowed_dual_daggers":
 		for side: String in ["R", "L"]:
 			var at := _pelvis() + Vector3(_s(side) * (HIP_DAGGER_GRIP.x + hips_out), HIP_DAGGER_GRIP.y * _belt_scale(), HIP_DAGGER_GRIP.z)
-			hands[side].transform = pose.hips * _on_hip(at, HIP_DAGGER_DROP, HIP_DAGGER_LENGTH, HIP_DAGGER_FLARE, _s(side))
+			hands[side].transform = pose.hips * _on_hip(at, HIP_DAGGER_DROP, HIP_DAGGER_LENGTH * weapon_size(), HIP_DAGGER_FLARE, _s(side))
 	elif kind == "stowed_fists":
 		for side: String in ["R", "L"]:
 			var at := _pelvis() + Vector3(_s(side) * (HIP_GAUNTLET_CUFF.x + hips_out), HIP_GAUNTLET_CUFF.y * _belt_scale(), HIP_GAUNTLET_CUFF.z)
-			hands[side].transform = pose.hips * _on_hip(at, HIP_GAUNTLET_DROP, HIP_GAUNTLET_LENGTH, HIP_GAUNTLET_FLARE, _s(side))
+			hands[side].transform = pose.hips * _on_hip(at, HIP_GAUNTLET_DROP, HIP_GAUNTLET_LENGTH * weapon_size(), HIP_GAUNTLET_FLARE, _s(side))
 	elif kind == "stowed_katana":
 		_katana_frames()
 		hands.R.transform = pose.hips * sheath_rest
@@ -2541,7 +2632,7 @@ func _apply(pose: Dictionary) -> void:
 		var at := _pelvis() + HIP_SWORD_GRIP * _belt_scale()
 		at.x = HIP_SWORD_GRIP.x + hips_out
 		at.z = HIP_SWORD_GRIP.z - (TIPS.sword_only - tip()) * HIP_SWORD_BACK
-		hands.R.transform = pose.hips * _on_hip(at, HIP_SWORD_DROP, HIP_SWORD_LENGTH, HIP_SWORD_FLARE, 1.)
+		hands.R.transform = pose.hips * _on_hip(at, HIP_SWORD_DROP, HIP_SWORD_LENGTH * weapon_length(), HIP_SWORD_FLARE, 1.)
 		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, 0)
 		back = Vector3(0, back.y, SHOULDER.z - .14 - rear_out)
 		var lean := Basis.IDENTITY

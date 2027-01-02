@@ -3,8 +3,8 @@
 Usage: python mark_tall_trousers.py [folder ...]      (default: all of ARMORS)
 
 Reads assets/characters/tripo/armor/<folder>/armor.glb, which is not changed, and writes trousers.png beside it: on the
-same atlas, white where the cloth of the trousers is between the knees and the crotch, black on the plates, the straps and
-the hanging cloth. scripts/character_edit/orc_body.gdshader paints the skin, the shorts and the stockings there.
+same atlas, white where the cloth of the trousers is between the knees and the crotch, black on the plates, the straps at the
+knees and the hanging cloth. scripts/character_edit/orc_body.gdshader paints the skin, the shorts and the stockings there.
 """
 import io
 import os
@@ -20,6 +20,7 @@ LOW, HIGH = .225, .47    # metres of the source, a little more than the shader p
 LEG = (.060, .002, .068, .078)  # the middle (x, z) and the half axes of a thigh at the crotch: outside is the back of a plate
 KNEE = (.072, -.006)    # the middle at the knee
 CELL, ROUND = .001, 3   # each point goes by what is painted this many cells round it, on all islands of the atlas
+STRAP = (.335, .425)    # the straps round the thighs go with the trousers, those at the knees stay
 BROWN = {"long_0001": .30, "long_0002": .40}  # how bright the brown cloth gets; the steel is brighter
 
 
@@ -61,12 +62,14 @@ def mark(points, uvs, faces, paint, brown):
     p, (r, g, b) = at[there], (paint[there] / 255.).T
     bright = .3 * r + .55 * g + .15 * b
     leather = (r - g > .085) & (r > 1.45 * g)
+    strap = leather & (p[:, 1] > STRAP[0]) & (p[:, 1] < STRAP[1])
     black = (bright < .28) & ~leather  # the lines and the folds
     cloth = ~leather & (bright > .12) & ((b - r > .10) & (b > 1.5 * r) | (r - b > .03) & (r > 1.12 * b) & (bright < brown))
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     down = np.clip((.42 - y) / .135, 0, 1)
     leg = np.hypot((x - LEG[0] - (KNEE[0] - LEG[0]) * down) / LEG[2], (z - LEG[1] - (KNEE[1] - LEG[1]) * down) / LEG[3]) < 1
     # A black line is shared between what lies on either side of it; within the cloth it is a fold.
+    cloth |= strap & leg
     sure = np.where(black & ~cloth & leg, .05, 1.)
     cells = np.round((p - points.min(0)) / CELL).astype(int) + 4 * ROUND
     size = cells.max(0) + 4 * ROUND + 1

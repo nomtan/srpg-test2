@@ -15,6 +15,7 @@ extends RefCounted
 ## stance is chosen; edge: the way its cutting edge looks.
 ## clear: with both hands on the handle, how far off the ground the tip stays, metres.
 ## shrug: the shoulder carried along with a raised arm, in arm lengths; at is then from where it ends up.
+## tall: what of the hand is otherwise on a tall human, whose long forearms show how far the wrist bends.
 ## planted: the staff, the spear or the axe stands on the ground, however long the arms and legs are; the swords are stuck into it.
 ## round: the shoulders turned with the arms (mini.gdshader, rig_round), for an arm drawn far across the chest. Only for
 ##   poses that keep the upper arms well under half a turn from where they rest.
@@ -26,6 +27,7 @@ extends RefCounted
 ## aside: turned aside as it is written (LEFT, RIGHT), not by TURN.
 ## down: the way the rifle's trigger looks (else the ground); by_wood: the right hand round its wood, not on its grip; elbow_l:
 ##   the left hand under the wood, its elbow that way.
+## shouldered: the rifle lies on the shoulder of a body that says where that is (MiniCombat._shoulder_rifle).
 ## breath: seconds per breath.
 ##
 ## Every stance also comes with the body turned aside (FACINGS), saved with the character: the whole of it is turned by
@@ -133,7 +135,9 @@ const RIFLE_HAND := {"at": Vector3(-.16, -.62, .36), "elbow": Vector3(-1, -.1, -
 const RIFLE_PORT_BODY := {"hip": Vector3(0, -.20, 0), "stance": .40, "yaw": -16., "hip_yaw": -8., "pitch": 6., "look": 1.,
 	"step": Vector3(0, 0, -.18), "back": Vector3(0, 0, .18)}
 const RIFLE_PORT_TURN := {"R": 40., "L": 18.}
-const RIFLE_PORT_HAND := {"at": Vector3(-.16, -.74, .40), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.76, .56, .44), "elbow_l": Vector3(1, -.8, 0)}
+const RIFLE_PORT_HAND := {"at": Vector3(-.16, -.74, .40), "elbow": Vector3(-1, -.1, -.6), "blade": Vector3(.76, .56, .44), "elbow_l": Vector3(1, -.8, 0),
+	# The forearm nearer to level: hanging down to the grip, it leaves the wrist sharply bent.
+	"tall": {"at": Vector3(-.17, -.58, .46), "elbow": Vector3(-.7, -1, -.6)}}
 const STANCES := {
 	"sword_shoulder": {
 		"label": "肩に担ぐ",
@@ -418,7 +422,7 @@ const STANCES := {
 		"turn": {"R": 16., "L": 14.},
 		"hands": {
 			# CARRY_HAND, further back and flatter: the thin barrel would sink into the hair at the back of the head.
-			"R": {"at": Vector3(-.62, .04, .16), "elbow": CARRY_HAND.elbow, "blade": Vector3(.66, .26, -.74)},
+			"R": {"at": Vector3(-.62, .04, .16), "elbow": CARRY_HAND.elbow, "blade": Vector3(.66, .26, -.74), "shouldered": true},
 			"L": {"at": Vector3(.36, -.88, .10), "elbow": Vector3(1, 0, -.4)},
 		},
 	},
@@ -444,7 +448,8 @@ const STANCES := {
 		"turn": {"R": 52., "L": 12.},
 		"hands": {
 			"R": {"at": Vector3(-.34, -.62, .16), "elbow": Vector3(-.5, -.1, -1), "faces": Vector3(.2, 1, 0)},
-			"L": {"at": Vector3(.34, -.04, .86), "elbow": Vector3(.8, -1, 0), "fingers": Vector3(.05, 1, .30), "faces": Vector3(-.1, -.2, 1), "open": true},
+			"L": {"at": Vector3(.34, -.04, .86), "elbow": Vector3(.8, -1, 0), "fingers": Vector3(.05, 1, .30), "faces": Vector3(-.1, -.2, 1), "open": true,
+				"tall": {"at": Vector3(.30, .10, .66), "elbow": Vector3(.35, -1, 0), "fingers": Vector3(.05, 1, .60)}},
 		},
 	},
 }
@@ -505,7 +510,7 @@ const STANDARD := {
 		"turn": {"R": 46., "L": 10.},
 		"hands": {
 			"R": {"at": Vector3(-.62, .20, .20), "elbow": Vector3(-1, .1, -.7), "blade": Vector3(.34, -.14, 1)},
-			"L": {"at": Vector3(.10, -.38, .72), "elbow": Vector3(1, -.8, 0), "blade": Vector3(-.40, .62, 1)},
+			"L": {"at": Vector3(.10, -.38, .72), "elbow": Vector3(1, -.8, 0), "blade": Vector3(-.40, .62, 1), "tall": {"blade": Vector3(-.25, 1.25, .82)}},
 		},
 	},
 	"staff": {
@@ -637,7 +642,7 @@ const LEFT := {
 			"step": Vector3(0, 0, .26), "back": Vector3(0, 0, -.24)},
 		"turn": {"R": 10., "L": 46.},
 		"hands": {
-			"R": {"at": Vector3(-.44, -.38, .57), "elbow": Vector3(-1, -.8, 0), "blade": Vector3(-.15, .62, 1.07)},
+			"R": {"at": Vector3(-.44, -.38, .57), "elbow": Vector3(-1, -.8, 0), "blade": Vector3(-.15, .62, 1.07), "tall": {"blade": Vector3(-.10, 1.25, .85)}},
 			"L": {"at": Vector3(.50, .20, .42), "elbow": Vector3(1, .1, -.7), "blade": Vector3(-.79, -.14, .70)},
 		},
 	},

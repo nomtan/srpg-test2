@@ -24,6 +24,10 @@ const WOOD := Vector3(-.050, .285, 0)
 ## Higher up, beside the bayonet: the middle of a fist round the barrel and its wood, and how high it can go.
 const BARREL := -.069
 const WOOD_TOP := .56
+## What lies on a shoulder: the underside of the wood between the lever and the bayonet, sunk in as far as the shafts are;
+## nearer to the palm than LEVER the lever lies there, which is lower.
+const REST := Vector3(-.020, .275, 0)
+const LEVER := Vector2(.027, .215)
 ## Where the thumbs look: the grip stands aslant, the wood lies along the barrel.
 const GRIP_THUMB := Vector3(-.75, .66, 0)
 const WOOD_THUMB := Vector3(0, 1, 0)

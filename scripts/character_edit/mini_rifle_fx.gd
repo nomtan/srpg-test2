@@ -6,6 +6,8 @@ const FLASH := .085
 const SMOKE := .55
 const CHARGE := .50
 const HAZE := Color(.93, .92, .90)
+## How large the rifle is (MiniCombat.weapon_size()).
+var size := 1.
 
 
 func _process(_delta: float) -> void:
@@ -16,7 +18,7 @@ func _process(_delta: float) -> void:
 		return
 	if _surface.get_surface_count(): _surface.clear_surfaces()
 	var time := player.current_animation_position
-	var muzzle: Vector3 = sword.transform * Rifle.MUZZLE
+	var muzzle: Vector3 = sword.transform * (Rifle.MUZZLE * size)
 	var ahead := sword.transform.basis.y.normalized()
 	for paint: StandardMaterial3D in [_ink, _glow]:
 		var glow := paint == _glow

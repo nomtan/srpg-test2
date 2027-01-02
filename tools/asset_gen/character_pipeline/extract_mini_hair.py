@@ -371,6 +371,18 @@ SOURCES = {
         "fine": (6, 5, .0046),
         "hairline": (0, 0, 0),
     },
+    # The tall women: the hair is greyer than any skin, and brighter than the top under the strands on the chest.
+    "long-0001": {
+        "saturation": .17, "grey": .42,
+        "chest": .43,
+        "skin": [((.015, .862, .094), (.071, .8785, .13))],  # the left brow, as grey as the lock that its end touches
+        "hairline": (0, 0, 0),
+    },
+    "long-0002": {
+        "saturation": .27, "grey": .42,
+        "chest": .43,
+        "hairline": (0, 0, 0),
+    },
 }
 SMOOTHING = 8
 SPLITS = 3

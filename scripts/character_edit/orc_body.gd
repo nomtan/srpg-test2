@@ -5,6 +5,7 @@ extends RefCounted
 ## it is; mesh() marks in memory how its points move, for orc_body.gdshader:
 ## CUSTOM0 the place in the arm, stretched out along the rest arm of the rig from the shoulder; w the weight of the arm.
 ## CUSTOM1 the normal there; w the weight of the head.
+## CUSTOM3 on a tall human only: the normal and, as w, the way forward that fill the sockets of its eyes, for TALL_EYES.
 ## CUSTOM2 the weights of the front, the back and the sides of the skirt; w the weight of the tail, or with a `neck_turn` -1 less how far it is shaded as the head.
 ## The subspecies and the outfits are whole bodies too, of the same build: they are laid over the body they are of
 ## ("fit") and take its joints. The horns, the spikes and the tail of a subspecies can be worn by any body of its
@@ -145,6 +146,23 @@ const MOUTHS: Array[Dictionary] = [
 	{"paint": "res://assets/characters/tripo/base/tough_male/face/mouth_0004.png", "label": "食いしばり"},
 ]
 const TUSKS := 4
+## The eyes, the brows and the mouths of the tall humans, 0 for those they were made with: cut out of the front views of the long
+## hair by tools/asset_gen/character_pipeline/extract_tall_face.py, in the pixels of those. The eyes are as EYES.
+const TALL_FACE := "res://assets/characters/tripo/base/long_female/face/"
+const TALL_EYES: Array[Dictionary] = [
+	{"paint": TALL_FACE + "eyes_0001.png", "label": "切れ長", "window": Vector4(-160,40,320,80),
+		"eye": Vector4(88,88,44,26), "top": Vector2(65,-.04), "shut": Vector3(98,-.10,6)},
+	{"paint": TALL_FACE + "eyes_0002.png", "label": "ぱっちり", "window": Vector4(-160,40,320,80),
+		"eye": Vector4(88,90,46,28), "top": Vector2(65,-.02), "shut": Vector3(101,-.10,6)},
+]
+const TALL_BROWS: Array[Dictionary] = [
+	{"paint": TALL_FACE + "brows_0001.png", "label": "細眉（銀）"},
+	{"paint": TALL_FACE + "brows_0002.png", "label": "細眉（亜麻）"},
+]
+const TALL_MOUTHS: Array[Dictionary] = [
+	{"paint": TALL_FACE + "mouth_0001.png", "label": "微笑み"},
+	{"paint": TALL_FACE + "mouth_0002.png", "label": "微笑み（つや）"},
+]
 ## Whose ears a broad human can have for its own. The head of the two is the same.
 const EAR_DONOR := "high_orc"
 ## The same ears on the smaller heads of the tall humans: how they are moved, their scale, and "ears_out" in the shader.
@@ -255,12 +273,12 @@ static func _give_eyes(item: MeshInstance3D, s: Dictionary) -> void:
 	item.material_override.set_shader_parameter("eyepatch_paint", _design(EYEPATCH))
 
 
-## Paints the eyes of EYES on a face, 0 for those it was made with.
-static func paint_eyes(face: MeshInstance3D, design: int) -> void:
+## Paints the eyes of EYES, or of another list, on a face, 0 for those it was made with.
+static func paint_eyes(face: MeshInstance3D, design: int, from := EYES) -> void:
 	var material: ShaderMaterial = face.material_override
 	material.set_shader_parameter("eye_design", design)
 	if design == 0: return
-	var eyes := EYES[design - 1]
+	var eyes := from[design - 1]
 	material.set_shader_parameter("eye_design_paint", _design(eyes.paint))
 	for key: String in ["window", "eye", "top", "shut"]: material.set_shader_parameter("design_" + key, eyes[key])
 
@@ -271,6 +289,16 @@ static func paint_mouth(face: MeshInstance3D, mouth: int) -> void:
 	material.set_shader_parameter("tusks_off", mouth if mouth < TUSKS else 0)
 	material.set_shader_parameter("mouth_design", mouth >= TUSKS)
 	if mouth >= TUSKS: material.set_shader_parameter("mouth_paint", _design(MOUTHS[mouth - TUSKS].paint))
+
+
+## Paints the eyes, the brows and the mouth picked for a tall human, 0 for its own.
+static func paint_tall(face: MeshInstance3D, eyes: int, brows: int, mouth: int) -> void:
+	paint_eyes(face, eyes, TALL_EYES)
+	var material: ShaderMaterial = face.material_override
+	material.set_shader_parameter("brow_design", brows > 0)
+	if brows > 0: material.set_shader_parameter("brow_design_paint", _design(TALL_BROWS[brows - 1].paint))
+	material.set_shader_parameter("mouth_design", mouth > 0)
+	if mouth > 0: material.set_shader_parameter("mouth_paint", _design(TALL_MOUTHS[mouth - 1].paint))
 
 
 ## The ears of EAR_DONOR in the skin of a human. Its head lays its own down for them ("ears_off"); orc_body.gdshader trims what is round them.
@@ -311,6 +339,11 @@ static func patched(id: String) -> bool:
 ## Whether the EYES and the MOUTHS can be painted on the face above this body.
 static func featured(id: String) -> bool:
 	return has(id) and shape(shape(id).get("head_of", id)).has("features")
+
+
+## Whether TALL_EYES, TALL_BROWS and TALL_MOUTHS can be painted on it.
+static func tall(id: String) -> bool:
+	return has(id) and shape(id).has("human")
 
 
 static func _design(path: String) -> Texture2D:
@@ -377,7 +410,7 @@ static func _halves(id: String) -> Array:
 		_cut[[id, "halves"]] = halves.map(func(kept: PackedInt32Array) -> ArrayMesh:
 			arrays[Mesh.ARRAY_INDEX] = kept
 			var result := ArrayMesh.new()
-			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format())
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format(arrays))
 			return result)
 	return _cut[[id, "halves"]]
 
@@ -510,7 +543,7 @@ static func _only(arrays: Array, kept: PackedInt32Array) -> ArrayMesh:
 			order.append(kept[k])
 		kept[k] = moved[kept[k]]
 	arrays[Mesh.ARRAY_INDEX] = kept
-	for channel in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TANGENT, Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2]:
+	for channel in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TANGENT, Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3]:
 		if arrays[channel] == null: continue
 		var all: Variant = arrays[channel]
 		var some: Variant = all.duplicate()
@@ -520,7 +553,7 @@ static func _only(arrays: Array, kept: PackedInt32Array) -> ArrayMesh:
 			for k in wide: some[v * wide + k] = all[order[v] * wide + k]
 		arrays[channel] = some
 	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format())
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format(arrays))
 	return result
 
 
@@ -556,9 +589,10 @@ static func _pieces(points: PackedVector3Array, kept: PackedInt32Array, which: S
 	return result
 
 
-static func _format() -> int:
+static func _format(arrays: Array) -> int:
 	var format := 0
-	for c in 3: format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << (Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT + c * Mesh.ARRAY_FORMAT_CUSTOM_BITS)
+	for c in 4:
+		if arrays[Mesh.ARRAY_CUSTOM0 + c] != null: format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << (Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT + c * Mesh.ARRAY_FORMAT_CUSTOM_BITS)
 	return format
 
 
@@ -633,6 +667,7 @@ static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 			weights[i].y = _turning(s.neck_turn, points[i])
 	var custom: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 	for channel in custom: channel.resize(count * 4)
+	if s.has("human") and not s.has("head_of"): arrays[Mesh.ARRAY_CUSTOM3] = _filled_sockets(points, normals, indices)
 	var limbs := {1.: _limb(s, 1.), -1.: _limb(s, -1.)}
 	var forward := Vector3(0, 0, s.back)
 	for i in count:
@@ -663,7 +698,7 @@ static func _mark(mesh: Mesh, texture: Texture2D, s: Dictionary) -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	for c in 3: arrays[Mesh.ARRAY_CUSTOM0 + c] = custom[c]
 	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format())
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _format(arrays))
 	return result
 
 
@@ -694,6 +729,49 @@ static func _smooth_thighs(points: PackedVector3Array, normals: PackedVector3Arr
 		for i in moving:
 			points[i] = points[i].lerp(even[i], minf(bare[i].x * 1.5, 1.))
 			normals[i] = normals[i].lerp(facing[i], bare[i].x).normalized()
+
+
+## CUSTOM3: the sockets of the eyes stretched over from the skin round them. The steps in them would break up a drawing seen from the side.
+static func _filled_sockets(points: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> PackedFloat32Array:
+	var key := func(i: int) -> Vector3i: return Vector3i((points[i] * 20000.).round())
+	var inside := func(p: Vector3) -> bool:
+		var q := Vector2(absf(p.x) - .0265, p.y - .9185 - .25 * (absf(p.x) - .0265)) / Vector2(.0245, .0125)
+		return p.z > 0. and q.length_squared() < 1.
+	var spots := {} # welded place -> where it is now
+	var near := {} # place inside -> its neighbours
+	var faces := []
+	for i in range(0, indices.size(), 3):
+		if not range(3).any(func(k: int) -> bool: return inside.call(points[indices[i + k]])): continue
+		var face := []
+		for k in 3:
+			face.append(key.call(indices[i + k]))
+			spots[face[k]] = points[indices[i + k]]
+		faces.append(face)
+		for k in 3:
+			if inside.call(spots[face[k]]): near.get_or_add(face[k], {}).merge({face[(k + 1) % 3]: true, face[(k + 2) % 3]: true})
+	for round in 150:
+		for spot: Vector3i in near:
+			var at: Vector3 = spots[spot]
+			var sum := 0.
+			var total := 0.
+			for other: Vector3i in near[spot]:
+				var there: Vector3 = spots[other]
+				var weight := 1. / maxf(Vector2(there.x - at.x, there.y - at.y).length(), .0005)
+				sum += there.z * weight
+				total += weight
+			spots[spot] = Vector3(at.x, at.y, sum / total)
+	var facing := {}
+	for face: Array in faces:
+		var across: Vector3 = (spots[face[1]] - spots[face[0]]).cross(spots[face[2]] - spots[face[0]])
+		for spot: Vector3i in face: facing[spot] = facing.get(spot, Vector3.ZERO) + across * signf(across.z)
+	var result := PackedFloat32Array()
+	result.resize(points.size() * 4)
+	for i in points.size():
+		var spot: Vector3i = key.call(i)
+		var normal: Vector3 = facing[spot].normalized() if near.has(spot) else normals[i]
+		for k in 3: result[i * 4 + k] = normal[k]
+		if near.has(spot): result[i * 4 + 3] = spots[spot].z - points[i].z
+	return result
 
 
 ## How far a point of a body with a `neck_turn` turns with its head: all of the jaw, down to none at the foot of the neck.

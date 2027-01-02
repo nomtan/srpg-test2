@@ -121,6 +121,7 @@ func _change(key: String, value: Variant) -> void:
 			human_features.visible = faced
 			own_features.visible = has_patch()
 			for feature in ["tough_eyes", "tough_mouth"]: fields[feature].get_parent().visible = has_own_features()
+			for feature in ["tall_eyes", "tall_brows", "tall_mouth"]: fields[feature].get_parent().visible = OrcBody.tall(orc_id())
 			# The scars are for both: their row goes along.
 			var scars: Node = fields.scar.get_parent()
 			var page := own_features if has_own_features() else human_features
@@ -228,11 +229,11 @@ func _offer_cuts() -> void:
 	# The painted beards are drawn with the human's face.
 	for i in range(1, PAINTED_BEARDS.size()): fields.beard.set_item_disabled(i, not has_human_face())
 	var menu: OptionButton = fields.cut
-	for i in MINI_CUTS.size(): menu.set_item_disabled(i, broad and MINI_CUTS.keys()[i] not in fitted)
+	for i in MINI_CUTS.size(): menu.set_item_disabled(i, MINI_CUTS.keys()[i] not in fitted if broad else MINI_CUTS.keys()[i] in TALL_ONLY)
 	var wanted := menu.selected
-	if broad and menu.is_item_disabled(wanted):
-		if human_cut < 0: human_cut = wanted
-		wanted = MINI_CUTS.keys().find(fitted.keys()[0])
+	if menu.is_item_disabled(wanted) and (broad or human_cut < 0):
+		if human_cut < 0 and broad and MINI_CUTS.keys()[wanted] not in TALL_ONLY: human_cut = wanted
+		wanted = MINI_CUTS.keys().find(fitted.keys()[0]) if broad else 0
 	elif base_model == 0 and human_cut >= 0:
 		wanted = human_cut
 		human_cut = -1
@@ -416,6 +417,10 @@ func _ui() -> void:
 	own_features.hide()
 	column = own_features
 	_pick("目","tough_eyes",["白目"] + OrcBody.EYES.map(func(eyes: Dictionary) -> String: return eyes.label))
+	var designs := func(list: Array[Dictionary]) -> Array: return ["素体のまま"] + list.map(func(design: Dictionary) -> String: return design.label)
+	_pick("目","tall_eyes",designs.call(OrcBody.TALL_EYES))
+	_pick("眉","tall_brows",designs.call(OrcBody.TALL_BROWS))
+	_pick("口","tall_mouth",designs.call(OrcBody.TALL_MOUTHS))
 	_pick("眼帯","tough_patch",["なし","右目","左目"])
 	_pick("口","tough_mouth",["両方八重歯","左八重歯","右八重歯","なし"] + OrcBody.MOUTHS.map(func(mouth: Dictionary) -> String: return mouth.label))
 	_pick("耳の種類","tough_ears",Ears.LABELS)

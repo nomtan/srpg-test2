@@ -59,6 +59,9 @@ uniform bool ears_only = false;
 uniform vec3 ears_out = vec3(0.); // how far each goes out to its side, and in by y for each metre below z, as a slimmer jaw does
 uniform float ears_length = 1.; // drawn out from the root to the tip
 uniform vec3 ears_skin = vec3(.584,.741,.447); // as painted
+// The same for the tall humans, each of its own: TALL_EYES, TALL_BROWS and TALL_MOUTHS, the mouths by mouth_design.
+uniform bool brow_design = false;
+uniform sampler2D brow_design_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D eye_design_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D eyepatch_paint : filter_linear_mipmap, repeat_disable;
 uniform vec3 skin = vec3(1.,.791,.659);
@@ -245,6 +248,10 @@ float above_ground(float y) {
 
 void vertex() {
 	rest = VERTEX;
+	if (plain_face && eye_design > 0 && CUSTOM3.w != 0.) {
+		VERTEX.z += CUSTOM3.w;
+		NORMAL = CUSTOM3.xyz;
+	}
 	// The heads of the tall humans (plain_face) have their own measures, in the metres of the model as it stands: .17 more
 	// than here, where the legs are drawn together.
 	float tall = VERTEX.y+.17;
@@ -576,15 +583,49 @@ vec3 borrowed(vec3 c) {
 	const vec3 weights = vec3(.3,.55,.15);
 	float mask = smoothstep(.05,.11,(c.g-max(c.r,c.b))/max(c.g,.001));
 	float tone = dot(c,weights)/dot(ears_skin,weights);
+	if (plain_face) {
+		// The broad black lines of the orc are too heavy for the fine ears of the tall humans: no more than a soft shadow there.
+		tone = mix(.80,1.,smoothstep(.05,.85,tone));
+		return lid_color*pow(vec3(tone),vec3(.6,1.25,1.35));
+	}
 	return mix(c,lid_color*pow(vec3(tone),vec3(.75,1.15,1.15)),mask);
 }
 
+// The pixels of the drawings for the tall humans, from the middle of the face: 3330 to the metre, the eyes at 90.
+const float TALL_PIXELS = 3330.;
+vec2 tall_drawing() {
+	return vec2(rest.x,.9183-.17-rest.y)*TALL_PIXELS+vec2(0.,90.);
+}
+
+// Plain skin where the eyes, the brows or the mouth of a tall human were. The brows lie close over the corners of the eyes.
+vec3 tall_cleared(vec3 c) {
+	float x = abs(rest.x);
+	float y = rest.y+.17;
+	float between = .9183+.29*(x-.011);
+	float over = smoothstep(between-.0004,between+.0004,y);
+	float upper = smoothstep(.003,.005,x)*(1.-smoothstep(.050,.052,x))*smoothstep(.904,.906,y)*(1.-smoothstep(.943,.945,y))*smoothstep(.022,.026,rest.z);
+	float area = upper*(eye_design > 0 && brow_design ? 1. : eye_design > 0 ? 1.-over : brow_design ? over : 0.);
+	if (mouth_design) area = max(area,(1.-smoothstep(.026,.028,x))*smoothstep(.8655,.8670,y)*(1.-smoothstep(.8865,.8880,y))*smoothstep(.03,.034,rest.z));
+	return mix(c,lid_color,area);
+}
+
+// The dark red contour under the jaw of a tall human and up to its ear: the shadow painted on the throat takes its place.
+vec3 jaw_cleared(vec3 c) {
+	const vec3 weights = vec3(.3,.55,.15);
+	float x = abs(rest.x);
+	float y = rest.y+.17;
+	float top = mix(.866,.888,smoothstep(.016,.024,x))+.010*smoothstep(.028,.031,x)*(1.-smoothstep(.042,.044,x)); // not the mouth, nor the ear
+	float area = smoothstep(.832,.838,y)*(1.-smoothstep(top-.001,top+.001,y))*smoothstep(-.004,.004,rest.z);
+	float ink = 1.-smoothstep(.60,.72,dot(c,weights)/dot(lid_color,weights));
+	return mix(c,lid_color*vec3(.83,.67,.68),area*ink);
+}
+
 vec3 designed(vec3 c) {
-	if (rest.z < .05) return c;
-	vec2 at = drawing();
+	if (rest.z < (plain_face ? .022 : .05)) return c;
+	vec2 at = plain_face ? tall_drawing() : drawing();
 	vec4 paint = design(eye_design_paint,at,design_window.xy,design_window.zw);
 	// No brow or corner of an eye round the patch.
-	if (eyepatch > 0 && (rest.x < 0.) == (eyepatch == 1)) paint.a *= 1.-smoothstep(24.,30.,abs(at.x))*(1.-smoothstep(470.,476.,at.y));
+	if (eyepatch > 0 && (rest.x < 0.) == (eyepatch == 1)) paint.a *= plain_face ? 0. : 1.-smoothstep(24.,30.,abs(at.x))*(1.-smoothstep(470.,476.,at.y));
 	float shut = shut_now();
 	if (shut > .001) {
 		// The lid comes down from the brow, to a line that sags in the middle.
@@ -752,8 +793,14 @@ void fragment() {
 	} else {
 		if (ears_off) c = earless(c);
 		if (tusks_off > 0) c = tuskless(c);
-		if (mouth_design) c = mouthless(c);
-		c = eye_design > 0 ? cleared(c) : lids(c);
+		if (plain_face) {
+			c = jaw_cleared(c);
+			if (eye_design == 0) c = lids(c);
+			c = tall_cleared(c);
+		} else {
+			if (mouth_design) c = mouthless(c);
+			c = eye_design > 0 ? cleared(c) : lids(c);
+		}
 		if (eyepatch > 0 && plain_face) c = browless(c);
 		c = evened(c);
 		vec2 cut = scar > 0 ? scarred(c) : vec2(0.);
@@ -761,10 +808,15 @@ void fragment() {
 		c *= mix(vec3(1.),vec3(.86,.72,.73),cut.x);
 		c *= mix(vec3(1.),vec3(.72,.65,.60),cut.y);
 		if (mouth_design && rest.z > .03) {
-			vec4 paint = design(mouth_paint,drawing(),vec2(-120.,490.),vec2(240.,135.));
+			vec4 paint = plain_face ? design(mouth_paint,tall_drawing(),vec2(-70.,215.),vec2(140.,65.))
+				: design(mouth_paint,drawing(),vec2(-120.,490.),vec2(240.,135.));
 			c = mix(c,paint.rgb,paint.a);
 		}
 		if (eye_design > 0) c = designed(c);
+		if (brow_design && rest.z > .022 && !(eyepatch > 0 && (rest.x < 0.) == (eyepatch == 1))) {
+			vec4 paint = design(brow_design_paint,tall_drawing(),vec2(-160.,10.),vec2(320.,60.));
+			c = mix(c,paint.rgb,paint.a);
+		}
 		if (eyepatch > 0) c = plain_face ? patched_tall(c) : patched(c);
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? c : pow(max(c,vec3(0.)),vec3(2.2));
