@@ -32,6 +32,10 @@ var body_outfits: VBoxContainer
 var human_features: VBoxContainer
 var own_features: VBoxContainer
 var scar_row := 0 # its place among the human's
+## The face page of a tall human: these, with the rows of the human's eyes and brows among them while it is shown (see _show_tall_rows()).
+const TALL_ROWS := ["tall_human_eyes", "tall_eyes", "shape", "eye_type", "tall_iris", "eye", "eye_opening", "eye_scale", "eye_gap", "eye_height", "iris_size", "lash", "liner_color", "lash_color", "wrinkle", "closed_eye", "scar", "tall_brows", "tall_brow_tint", "brow_color", "tall_mouth"]
+const WRINKLED := 21 # しわ目, the shape of the human's eyes with wrinkles
+var human_rows: Array[Node] = [] # those of the human's face in their order
 var human_cut := -1 # put aside while a body is shown that cannot have it
 var ground := preload("res://scripts/character_edit/field_floor.gd").new(preload("res://scripts/character_edit/saved_character.gd").FIELD_SCALE)
 var sheathe_button := CheckButton.new()
@@ -121,10 +125,10 @@ func _change(key: String, value: Variant) -> void:
 			human_features.visible = faced
 			own_features.visible = has_patch()
 			for feature in ["tough_eyes", "tough_mouth"]: fields[feature].get_parent().visible = has_own_features()
-			for feature in ["tall_eyes", "tall_brows", "tall_mouth"]: fields[feature].get_parent().visible = OrcBody.tall(orc_id())
-			# The scars are for both: their row goes along.
+			_show_tall_rows()
+			# The scars are for all: their row goes along, to a tall human with the others.
 			var scars: Node = fields.scar.get_parent()
-			var page := own_features if has_own_features() else human_features
+			var page := own_features if has_own_features() or OrcBody.tall(orc_id()) else human_features
 			if scars.get_parent() != page:
 				scars.get_parent().remove_child(scars)
 				page.add_child(scars)
@@ -148,6 +152,7 @@ func _change(key: String, value: Variant) -> void:
 			_layout()
 			# The attacks are laid out for the joints of the body.
 			if fields.has("weapon"): _change("weapon", weapon_index)
+		if key in ["tall_human_eyes", "tall_eyes", "tall_iris", "tall_brow_tint", "shape"]: _show_tall_rows()
 		if key == "orc_tint" or key.ends_with("_outfit"): _show_orc_rows()
 		if key.ends_with("_outfit") and fields.has("weapon"): _change("weapon", weapon_index)
 		if key == "weapon_look": _change("weapon", weapon_index)
@@ -261,6 +266,36 @@ func _show_orc_rows() -> void:
 	fields.orc_skin.get_parent().visible = not has_human_skin() and orc_tint
 	for key in ["orc_horns", "orc_spikes", "orc_tail"]: fields[key].get_parent().visible = own
 	if OrcBody.wearer(orc_id()) != "": fields.orc_spikes.get_parent().hide()
+
+## The row of a field on its page.
+func _row_of(key: String) -> Control:
+	return fields[key].get_parent().get_parent() if fields[key] is HSlider else fields[key].get_parent()
+
+## Lends a tall human the rows of the human's eyes and brows, and shows those that change something on the eyes it has.
+func _show_tall_rows() -> void:
+	if human_rows.is_empty(): return # the page is not made yet
+	var tall := OrcBody.tall(orc_id())
+	for i in TALL_ROWS.size():
+		var row := _row_of(TALL_ROWS[i])
+		var page := own_features if tall or row not in human_rows or TALL_ROWS[i] == "scar" and has_own_features() else human_features
+		if row.get_parent() != page:
+			row.get_parent().remove_child(row)
+			page.add_child(row)
+		if tall: own_features.move_child(row, i)
+		row.visible = tall or row in human_rows
+	if not tall:
+		for i in human_rows.size():
+			if human_rows[i].get_parent() == human_features: human_features.move_child(human_rows[i], i)
+		return
+	var human: bool = tall_human_eyes > 0
+	var drawn: bool = human or tall_eyes > 0 # the eyes painted on its model are only as they are
+	_row_of("tall_eyes").visible = not human
+	_row_of("tall_iris").visible = tall_eyes > 0 and not human
+	_row_of("eye").visible = human or tall_eyes > 0 and tall_iris > 0
+	for key: String in ["shape", "eye_type", "liner_color", "lash_color"]: _row_of(key).visible = human
+	for key: String in ["eye_opening", "eye_scale", "eye_gap", "eye_height", "iris_size", "lash"]: _row_of(key).visible = drawn
+	_row_of("wrinkle").visible = human and fields.shape.selected == WRINKLED
+	_row_of("brow_color").visible = tall_brow_tint > 0
 
 func _row(title: String, field: Control) -> void:
 	var row := HBoxContainer.new()
@@ -418,8 +453,11 @@ func _ui() -> void:
 	column = own_features
 	_pick("目","tough_eyes",["白目"] + OrcBody.EYES.map(func(eyes: Dictionary) -> String: return eyes.label))
 	var designs := func(list: Array[Dictionary]) -> Array: return ["素体のまま"] + list.map(func(design: Dictionary) -> String: return design.label)
-	_pick("目","tall_eyes",designs.call(OrcBody.TALL_EYES))
+	_pick("目の種類","tall_human_eyes",["長身の目","人間の目"])
+	_pick("目","tall_eyes",["素体のまま（調整なし）"] + OrcBody.TALL_EYES.map(func(design: Dictionary) -> String: return design.label))
+	_pick("瞳の色","tall_iris",["絵のまま","色を選ぶ"])
 	_pick("眉","tall_brows",designs.call(OrcBody.TALL_BROWS))
+	_pick("眉の色","tall_brow_tint",["絵のまま","色を選ぶ"])
 	_pick("口","tall_mouth",designs.call(OrcBody.TALL_MOUTHS))
 	_pick("眼帯","tough_patch",["なし","右目","左目"])
 	_pick("口","tough_mouth",["両方八重歯","左八重歯","右八重歯","なし"] + OrcBody.MOUTHS.map(func(mouth: Dictionary) -> String: return mouth.label))
@@ -455,6 +493,7 @@ func _ui() -> void:
 	_slider("まつ毛の長さ","lash",0,100,40)
 	_pick("口の形","mouth_shape",["ノーマル","すまし","逆三角形","ニヤリ","ギザ歯","舌出し","ぽかん","むっ","への字","波口","大口","牙の大口（白黒）"])
 	_color_reset()
+	human_rows = human_features.get_children()
 	column = face_page
 	_category("表情")
 	_expression_page()

@@ -383,6 +383,93 @@ SOURCES = {
         "chest": .43,
         "hairline": (0, 0, 0),
     },
+    # Brown hair: darker than any skin, and warmer than the navy top. The skin left along its edge is darkened for the dyes.
+    "long-0003": {
+        "saturation": 0, "brown": (.62, .02), "darken": .66,
+        "chest": .44,
+        # The shoulders and the back between the tips of the strands.
+        "skin": [((.110, .572, .058), (.135, .607, .073)), ((-.137, .572, .058), (-.111, .607, .073)),
+                 ((.026, .532, -.147), (.038, .562, -.136)), ((-.039, .532, -.147), (-.026, .562, -.136))],
+        "painted": [((-.10, .84, .025), (.10, .95, .20))],
+        "lines": [((-.10, .84, .025), (.10, .95, .20))],
+        "hairline": (0, 0, 0),
+    },
+    "long-0004": {
+        "saturation": 0, "brown": (.62, .02), "darken": .66,
+        "chest": .41,
+        "skin": [((-.078, .743, -.066), (-.048, .779, -.058))],  # the nape beside the loose strands
+        "painted": [((-.10, .88, .025), (.10, .96, .20))],
+        "lines": [((-.10, .88, .025), (.10, .96, .20))],
+        "hairline": (0, 0, 0),
+    },
+    # Greyer than the skin, as those before.
+    "long-0005": {
+        "saturation": .236, "grey": .42,
+        "chest": .43,
+        # The forehead, which the brows part from the face, then the sides of the neck.
+        "skin": [((-.05, .84, .08), (.05, .90, .20)), ((-.078, .855, .07), (.078, .882, .20)),
+                 ((-.060, .655, .038), (-.049, .705, .076)), ((.048, .67, .038), (.053, .704, .063))],
+        "hair": [((-.105, .604, .090), (-.084, .624, .125)), ((.084, .604, .090), (.105, .624, .125))],  # the navy ties of the braids
+        "painted": [((-.10, .84, .025), (.10, .95, .20))],
+        "lines": [((-.10, .84, .025), (.10, .95, .20))],
+        "hairline": (0, 0, 0),
+    },
+    "long-0006": {
+        "saturation": .17, "grey": .42,
+        "chest": .49,
+        # The right ear, closed in by the strands, then the ends of the brows.
+        "skin": [((-.114, .835, -.032), (-.098, .862, -.012)), ((.043, .848, .075), (.075, .865, .105)),
+                 ((-.075, .848, .075), (-.043, .872, .112))],
+        "hairline": (0, 0, 0),
+    },
+    "long-0007": {
+        "saturation": 0, "brown": (.62, .02), "darken": .66,
+        "chest": .43,
+        "skin": [((-.060, .845, .080), (-.010, .888, .1085))],  # the right brow, under the lock
+        "painted": [((-.06, .84, .025), (.10, .95, .20))],
+        "lines": [((-.06, .84, .025), (.10, .95, .20))],
+        "hairline": (0, 0, 0),
+    },
+    # A fair man, whose hair is hardly apart from his skin.
+    "long-0008": {
+        "saturation": 0, "tan": (.074, .88),
+        "shade": [(.28, .15, .66, [((-.20, .53, -.20), (.20, .70, .20)), ((-.08, .70, -.20), (.08, .83, .02))]),
+                  (.36, .15, .78, [((.094, .588, .05), (.121, .665, .092))])],  # a strand on the left of the chest
+        "chest": .53,
+        "sided": [((0, .655, .04), (.06, .669, .0715))],  # the lines of the collarbones
+        # The line of the left shoulder, then the tip of the right ear, which the strands close in.
+        "skin": [((.108, .670, 0), (.14, .692, .0265)), ((-.14, .85, -.10), (-.11, .91, -.03))],
+        "hair": [((-.08, .570, .1105), (-.064, .586, .12))],  # the tip of the right lock
+        "clean": {"high": (0, .925), "saturation": (.25, 1), "hue": (.073, 1), "lit": .6, "skin": .94},
+        "hairline": (0, 0, 0),
+    },
+    "long-0009": {
+        "saturation": 0, "brown": (.62, .02),
+        "chest": .60,
+        # The brows, just behind the fringe.
+        "sided": [((.012, .845, .07), (.022, .872, .1045)), ((.022, .845, .07), (.035, .872, .1025)), ((.035, .845, .07), (.045, .872, .093)),
+                  ((.045, .845, .07), (.055, .872, .09)), ((.055, .845, .07), (.065, .872, .081)),
+                  # The dark edge of the ears, and the folds below them.
+                  ((.108, .872, -.066), (.14, .888, -.034)), ((.05, .784, -.0088), (.0675, .828, .012)), ((.067, .818, -.0075), (.078, .828, 0))],
+        # The strand behind each ear, mostly painted as skin.
+        "hair": [((.08, .825, -.11), (.15, .866, -.059)), ((.08, .825, -.06), (.15, .858, -.0535)),
+                 ((-.15, .825, -.11), (-.08, .866, -.059)), ((-.15, .825, -.06), (-.08, .858, -.0535))],
+        "clean": {"high": (0, .52), "warmth": (-1, .14), "skin": .6},
+        "hairline": (0, 0, 0),
+    },
+    # The red hair of an armour, assets/characters/tripo/armor/long_0003, which goes to hair/long-0010.
+    "long_0003": {
+        "saturation": .52, "hue": -1,
+        "chest": .835,
+        "neck": (.858, .0245, -.01),
+        # The ear rings, and the strand behind them that is painted as skin.
+        "sided": [((.02, .83, -.0135), (.075, .882, .0115)), ((.02, .83, -.0135), (.075, .864, .03))],
+        # The tips, mostly painted as the skin behind them.
+        "clean": {"saturation": (.52, 1), "hue": (-.5, .02), "lit": .3, "skin": .93},
+        "painted": [((-.12, .83, -.12), (.12, 1, .12))],
+        "lines": [((-.12, .83, -.12), (.12, 1, .12))],
+        "hairline": (0, 0, 0),
+    },
 }
 SMOOTHING = 8
 SPLITS = 3
@@ -421,6 +508,14 @@ def hair_share(uv, image, limits, centre):
     hue = (rgb[..., 1] - rgb[..., 2]) / chroma / 6.
     if "dark" in limits:
         coloured = high < limits["dark"]  # dark hair on a bright skin of any colour
+    elif "brown" in limits:
+        # Dark hair next to dark clothes, which are bluer: the brightest it gets, and by how much its red is over its blue.
+        brightest, warmth = limits["brown"]
+        coloured = (high < brightest) & (rgb[..., 0] - rgb[..., 2] > warmth)
+    elif "tan" in limits:
+        # Fair hair: yellower than the shaded skin, and darker than the lit one.
+        yellowest, brightest = limits["tan"]
+        coloured = (hue > yellowest) & (high < brightest)
     elif "grey" in limits:
         # Grey hair is less saturated than the skin instead, and brighter than grey clothes.
         coloured = (chroma / np.maximum(high, 1e-5) < limits["saturation"]) & (high > limits["grey"])
@@ -429,9 +524,11 @@ def hair_share(uv, image, limits, centre):
         coloured &= (hue > reddest) | (high < brightest)
     if "shade" in limits:
         # In these boxes, hair in the shade is as red and pale as skin, but darker than skin and lighter than clothes.
-        least, darkest, lightest, boxes = limits["shade"]
-        shaded = (chroma / np.maximum(high, 1e-5) > least) & (high > darkest) & (high < lightest)
-        coloured |= shaded & inside(centre, boxes)[:, None]
+        # There may be a list of these.
+        shades = limits["shade"]
+        for least, darkest, lightest, boxes in shades if isinstance(shades, list) else [shades]:
+            shaded = (chroma / np.maximum(high, 1e-5) > least) & (high > darkest) & (high < lightest)
+            coloured |= shaded & inside(centre, boxes)[:, None]
     return coloured.mean(1)
 
 
@@ -637,6 +734,92 @@ def trim(points, normals, uv, faces, keep, limits):
     return data[:, :3], data[:, 3:6], data[:, 6:], out[label == np.bincount(label, minlength=number).argmax()]
 
 
+def repaint(uv, points, faces, image, clean):
+    """Paint the texels on these faces that are not in the colours of hair like the hair nearest along the surface.
+
+    Tripo leaves tips of strands in the colour of the skin or the background behind them. "clean" has the (least, most) "high",
+    "saturation", "hue" and "warmth" (red over blue) of the hair; the hue counts only for texels brighter than "lit".
+    Anything brighter than "skin" is surely not hair.
+    The atlas around the faces is filled with their colours too, for no skin to bleed in over the seams."""
+    rgb = np.asarray(image).astype(np.float32) / 255
+    size = np.array([rgb.shape[1], rgb.shape[0]])
+    high, low = rgb.max(2), rgb.min(2)
+    chroma = np.maximum(high - low, 1e-5)
+    measures = {"high": high, "saturation": chroma / np.maximum(high, 1e-5),
+                "hue": (rgb[..., 1] - rgb[..., 2]) / chroma / 6, "warmth": rgb[..., 0] - rgb[..., 2]}
+    bad = np.zeros(high.shape, bool)
+    for name in measures.keys() & clean.keys():
+        least, most = clean[name]
+        off = (measures[name] < least) | (measures[name] > most)
+        bad |= off & (high > clean.get("lit", 0)) if name == "hue" else off
+
+    def spread(mask):  # by a texel around
+        out = mask.copy()
+        out[1:] |= mask[:-1]; out[:-1] |= mask[1:]; out[:, 1:] |= mask[:, :-1]; out[:, :-1] |= mask[:, 1:]
+        return out
+
+    # Leave out specks that are not as bright as skin, then take in the blend and the outline around each stain.
+    for _ in range(3):
+        bad = ~spread(~bad)
+    bad |= high > clean["skin"]
+    for _ in range(12):
+        bad = spread(bad)
+    # Rasterize the faces: for each texel its face and its weights there.
+    _, weld = np.unique(points.round(5), axis=0, return_inverse=True)
+    corners = weld.ravel()[faces]
+    count = corners.max() + 1
+    texels = []
+    for index, face in enumerate(uv[faces]):
+        p = (face - np.floor(face.min(0))) * size - .5
+        lowest, highest = np.floor(p.min(0)).astype(int) - 1, np.ceil(p.max(0)).astype(int) + 2
+        x, y = np.meshgrid(np.arange(lowest[0], highest[0]), np.arange(lowest[1], highest[1]))
+        u, v = p[1] - p[0], p[2] - p[0]
+        area = u[0] * v[1] - u[1] * v[0]
+        if abs(area) < 1e-9:
+            continue
+        dx, dy = x - p[0, 0], y - p[0, 1]
+        b, c = (dx * v[1] - dy * v[0]) / area, (dy * u[0] - dx * u[1]) / area
+        margin = 1.5 * max(np.linalg.norm(u), np.linalg.norm(v), np.linalg.norm(u - v)) / abs(area)  # and a texel around it
+        at = (b >= -margin) & (c >= -margin) & (b + c <= 1 + margin)
+        b, c = b[at].clip(0, 1), c[at].clip(0, 1)
+        weights = np.stack((np.maximum(1 - b - c, 0), b, c), 1)
+        texels.append((y[at] % size[1], x[at] % size[0], np.full(at.sum(), index), weights / weights.sum(1, keepdims=True)))
+    y, x, index, weights = (np.concatenate(t) for t in zip(*texels))
+    # The colour of the clean hair at each vertex, spread from there over the vertices that have none.
+    good = ~bad[y, x]
+    share = weights * good[:, None]
+    total = np.bincount(corners[index].ravel(), share.ravel(), count)
+    area = np.bincount(corners[index].ravel(), weights.ravel(), count)
+    colour = np.stack([np.bincount(corners[index].ravel(), (share * rgb[y, x, k][:, None]).ravel(), count) for k in range(3)], 1)
+    known = total > .5 * area
+    colour = np.where(known[:, None], colour / np.maximum(total, 1e-9)[:, None], 0)
+    pairs = np.unique(np.sort(np.vstack([corners[:, [i, (i + 1) % 3]] for i in range(3)]), 1), axis=0)
+    a, b = np.vstack((pairs, pairs[:, ::-1])).T
+    filled = known.astype(float)
+    for _ in range(400):
+        sums = np.bincount(a, filled[b], count)
+        mean = np.stack([np.bincount(a, colour[b, k] * filled[b], count) for k in range(3)], 1) / np.maximum(sums, 1e-9)[:, None]
+        new = ~known & (sums > 0)
+        colour[new], filled[new] = mean[new], 1
+    print("stained texels", int((~good).sum()), "of", len(good), "vertices", int((~known).sum()), "of", count)
+    painted = (colour[corners[index]] * weights[..., None]).sum(1)
+    out, cover = rgb.copy(), np.zeros(high.shape, bool)
+    out[y[~good], x[~good]] = painted[~good]
+    cover[y, x] = True
+    # Fill the rest from ever coarser averages of the faces.
+    levels = [(out * cover[..., None], cover.astype(np.float32))]
+    while min(levels[-1][1].shape) > 1:
+        value, weight = levels[-1]
+        half = lambda m: m.reshape(m.shape[0] // 2, 2, m.shape[1] // 2, 2, *m.shape[2:]).sum((1, 3))
+        value, weight = half(value), half(weight)
+        over = np.maximum(weight, 1)
+        levels.append((value / over[..., None], weight / over))
+    fill = levels[-1][0] / np.maximum(levels[-1][1], 1e-9)[..., None]
+    for value, weight in levels[-2::-1]:
+        fill = fill.repeat(2, 0).repeat(2, 1) * (1 - weight[..., None]) + value
+    return Image.fromarray((fill * 255).round().clip(0, 255).astype(np.uint8))
+
+
 def write_glb(path, points, normals, uv, faces, jpeg):
     used, index = np.unique(faces, return_inverse=True)
     arrays = [points[used].astype("<f4"), normals[used].astype("<f4"), uv[used].astype("<f4"), index.ravel().astype("<u4")]
@@ -684,15 +867,18 @@ def main(source, target):
         keep = part(points, faces, limits["creases"], pale)
     else:
         keep = select(points, faces, share, limits)
-    if "dark" in limits:
+    darken = limits.get("darken", limits.get("dark"))
+    if darken:
         # The skin painted along the hairline would shine through a dye: it is made as dark as the strands mostly are.
         rgb = np.asarray(image).astype(float)
         high = np.maximum(rgb.max(2, keepdims=True), 1) / 255
-        skin = np.clip((high - limits["dark"] * .8) / (limits["dark"] * .2), 0, 1)
-        image = Image.fromarray((rgb * (1 - skin + skin * limits["dark"] * .55 / high)).astype(np.uint8))
+        skin = np.clip((high - darken * .8) / (darken * .2), 0, 1)
+        image = Image.fromarray((rgb * (1 - skin + skin * darken * .55 / high)).astype(np.uint8))
+    points, normals, uv, hair = trim(points, normals, uv, faces, keep, limits)
+    if "clean" in limits:
+        image = repaint(uv, points, hair, image, limits["clean"])
     jpeg = io.BytesIO()
     image.resize((ATLAS, ATLAS), Image.Resampling.LANCZOS).save(jpeg, "JPEG", quality=90)
-    points, normals, uv, hair = trim(points, normals, uv, faces, keep, limits)
     write_glb(target, points, normals, uv, hair, jpeg.getvalue())
     print("faces", len(hair), "of", total)
 

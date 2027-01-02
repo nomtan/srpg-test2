@@ -83,7 +83,7 @@ func _run() -> void:
 			if Orc.RENAMED[old] != id: continue # a body picked before there were outfits
 			var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 			raw.recipe.settings.base_model = old
-			for key in ["body_scale", "orc_outfit", "tough_outfit", "tough_lower", "long_male_outfit", "long_male_lower", "long_female_outfit", "long_female_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail"]: raw.recipe.settings.erase(key)
+			for key in ["body_scale", "orc_outfit", "tough_outfit", "tough_lower", "long_male_outfit", "long_male_lower", "long_female_outfit", "long_female_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth", "tall_human_eyes", "tall_iris", "tall_brow_tint", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail"]: raw.recipe.settings.erase(key)
 			var file := FileAccess.open(path, FileAccess.WRITE)
 			file.store_string(JSON.stringify(raw))
 			file.close()
@@ -92,6 +92,7 @@ func _run() -> void:
 		DirAccess.remove_absolute(path)
 	editor.apply_recipe(human)
 	_check(editor.human_features.is_ancestor_of(editor.fields.scar) and editor.fields.scar.get_parent().get_index() == editor.scar_row, "The scars did not go back to the human's face")
+	_check(editor.human_rows == editor.human_features.get_children(), "The rows of the eyes did not go back to the human's face in their order")
 	_check(editor.human_parts.visible and is_equal_approx(editor.turner.scale.y, 1.) and joints == [rig.joint_shoulder, rig.joint_arm, rig.joint_neck, rig.trunk_size, rig.joint_hip, rig.joint_knee, rig.joint_ankle, rig.own_legs], "The human mini is not as before")
 	if not failed: print("Mini orc bodies (%s): recipes, blinking, every weapon at the slider limits, the carry, the size, saving and the way back passed." % ", ".join(ids))
 	quit(1 if failed else 0)
@@ -267,13 +268,14 @@ func _check_tall_wear(editor: Node3D, id: String) -> void:
 	editor.fields.tough_patch.select(2)
 	editor.fields.tough_ears.select(1)
 	for key: String in ["tall_eyes", "tall_brows", "tall_mouth"]: editor.fields[key].select(2)
+	for key: String in ["tall_human_eyes", "tall_iris", "tall_brow_tint"]: editor.fields[key].select(1)
 	var path := Store.path_for("mini", "長身確認_%d" % Time.get_ticks_usec())
 	_check(Store.save(path, "長身確認", "mini", editor.recipe()) == OK, id + ": not saved with what it wears")
 	var actor := Actor.spawn(editor, path)
-	_check(actor.model.orc_id() == id and actor.model.tough_patch == 2 and actor.model.tough_ears == 1 and [actor.model.tall_eyes, actor.model.tall_brows, actor.model.tall_mouth] == [2, 2, 2] and actor.model.lowers[body] == Orc.OUTFITS[body].keys()[-1], id + ": what it wears not read back")
+	_check(actor.model.orc_id() == id and actor.model.tough_patch == 2 and actor.model.tough_ears == 1 and [actor.model.tall_eyes, actor.model.tall_brows, actor.model.tall_mouth] == [2, 2, 2] and [actor.model.tall_human_eyes, actor.model.tall_iris, actor.model.tall_brow_tint] == [1, 1, 1] and actor.model.lowers[body] == Orc.OUTFITS[body].keys()[-1], id + ": what it wears not read back")
 	actor.free()
 	DirAccess.remove_absolute(path)
-	for key: String in ["tough_patch", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth", body + "_lower"]:
+	for key: String in ["tough_patch", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth", "tall_human_eyes", "tall_iris", "tall_brow_tint", body + "_lower"]:
 		editor.fields[key].select(0)
 		editor._change(key, 0)
 	_check(shown.call() == head and not face.get_shader_parameter("ears_off"), id + ": still on")
@@ -288,6 +290,48 @@ func _check_tall_face(editor: Node3D, id: String, face: ShaderMaterial) -> void:
 			_check(int(face.get_shader_parameter(row[2])) == (i + 1 if row[0] == "tall_eyes" else 1) and face.get_shader_parameter(row[3]) == Orc._design(row[1][i].paint), "%s: %s %d not painted" % [id, row[0], i + 1])
 		editor._change(row[0], 0)
 		_check(int(face.get_shader_parameter(row[2])) == 0, id + ": still painted: " + row[0])
+	_check_tall_sliders(editor, id, face)
+
+
+## The rows of the human's eyes and brows on the face page of a tall human: only those that change something, and all of them reach its face.
+func _check_tall_sliders(editor: Node3D, id: String, face: ShaderMaterial) -> void:
+	var shown := func() -> Array: return editor.TALL_ROWS.filter(func(key: String) -> bool: return editor._row_of(key).visible)
+	_check(editor.TALL_ROWS.all(func(key: String) -> bool: return editor._row_of(key).get_parent() == editor.own_features), id + ": rows of the eyes left with the human's")
+	_check(shown.call() == ["tall_human_eyes", "tall_eyes", "closed_eye", "scar", "tall_brows", "tall_brow_tint", "tall_mouth"], id + ": rows for eyes that cannot be changed: %s" % [shown.call()])
+	for i in Orc.TALL_EYES.size():
+		editor._change("tall_eyes", i + 1)
+		_check(face.get_shader_parameter("eye_parts") == Orc._design(Orc.TALL_EYES[i].parts) and face.get_shader_parameter("design_iris") == Orc.TALL_EYES[i].iris, "%s: eyes %d not taken apart" % [id, i + 1])
+		_check(Orc._design(Orc.TALL_EYES[i].parts).get_size() == Orc._design(Orc.TALL_EYES[i].paint).get_size() * Vector2(1, 4), "%s: parts of eyes %d" % [id, i + 1])
+	_check("eye_opening" in shown.call() and "eye_scale" in shown.call() and "lash" in shown.call() and "eye" not in shown.call(), id + ": no sliders for the eyes")
+	editor._change("tall_iris", 1)
+	editor._change("tall_brow_tint", 1)
+	_check(face.get_shader_parameter("iris_tint") and face.get_shader_parameter("brow_tint") and "eye" in shown.call() and "brow_color" in shown.call(), id + ": no colours")
+	var before := {}
+	for key: String in ["eye_opening", "eye_scale", "eye_gap", "eye_height", "iris_size", "lash"]:
+		before[key] = editor.fields[key].value
+		editor.fields[key].value = 90.
+		_check(is_equal_approx(face.get_shader_parameter(key), .9), id + ": does not reach the face: " + key)
+		editor.fields[key].value = before[key]
+	for key: String in ["eye", "brow_color"]:
+		editor._change(key, Color.RED)
+		_check(face.get_shader_parameter(key) == Vector3(1, 0, 0), id + ": does not reach the face: " + key)
+		editor._change(key, editor.fields[key].color)
+	editor._change("tall_human_eyes", 1)
+	_check(face.get_shader_parameter("human_eyes") and "shape" in shown.call() and "tall_eyes" not in shown.call() and face.get_shader_parameter("drawn_eyes") != null and face.get_shader_parameter("eyes") != null, id + ": not the human's eyes")
+	editor.fields.shape.select(editor.WRINKLED)
+	editor._change("shape", editor.WRINKLED)
+	_check("wrinkle" in shown.call() and editor.fields.shape.get_item_text(editor.WRINKLED) == "しわ目", id + ": no wrinkles for the eyes that have them")
+	editor.fields.shape.select(0)
+	editor._change("scar", 3)
+	_check(face.get_shader_parameter("scar") == 3, id + ": no scars")
+	editor._change("scar", 0)
+	editor._change("closed_eye", 2)
+	editor.combat.animate(STEP, 0., 0)
+	_check(face.get_shader_parameter("closed_eye") == 2, id + ": the eye is not kept shut")
+	editor._change("closed_eye", 0)
+	editor._change("shape", 9)
+	_check(face.get_shader_parameter("shape") == 9, id + ": the shape of the human's eyes")
+	for key: String in ["shape", "tall_human_eyes", "tall_iris", "tall_brow_tint", "tall_eyes"]: editor._change(key, 0)
 
 
 ## The eyes and the eyepatch on the face, the head in the collar of an armour, the lower half of another, and all of it saved.

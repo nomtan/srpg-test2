@@ -42,6 +42,13 @@ uniform bool bare_thighs = false;
 uniform sampler2D trousers : filter_linear_mipmap;
 uniform vec2 thigh_ends; // the top of the stockings, and the hem of the shorts at the crotch
 uniform vec3 stocking;
+// Clothes that leave skin bare: where it is painted (mark_tall_skin.py). It takes the colour of the head's.
+uniform bool bare_skin = false;
+uniform sampler2D skin_places : filter_linear_mipmap;
+uniform float skin_below = 0.; // how far under the belt of another lower half the skin goes on
+// The neck of throat_only on a tall human: its middle (z), its half axes, and the height (of the model) up to which it is drawn in.
+uniform vec4 throat = vec4(.002,.041,.040,.852);
+uniform vec2 throat_end = vec2(-1.,0.); // between these heights it narrows to nothing, inside a collar that fits closely
 // Painted on the face: other eyes (EYES in orc_body.gd) with their brows and nose, and a patch over an eye (1 the right, 2 the left).
 uniform int eye_design = 0;
 uniform int eyepatch = 0;
@@ -49,6 +56,7 @@ uniform vec4 design_window = vec4(-145.,400.,290.,130.);
 uniform vec4 design_eye = vec4(79.,440.,37.,38.);
 uniform vec2 design_top = vec2(436.5,-.12);
 uniform vec3 design_shut = vec3(456.,0.,9.);
+uniform float scar_depth = .0755; // of the even slope from the forehead of a tall human to its cheek, under the scar
 uniform int scar = 0; // over an eye, bits: 1 the right one, 2 the left one, as on the human
 uniform int tusks_off = 0; // bits: 1 the right one, 2 the left one
 uniform bool mouth_design = false; // another mouth, MOUTHS in orc_body.gd
@@ -64,6 +72,35 @@ uniform bool brow_design = false;
 uniform sampler2D brow_design_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D eye_design_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D eyepatch_paint : filter_linear_mipmap, repeat_disable;
+// The sliders of the human's eyes for those of TALL_EYES: the same eyes taken apart (extract_tall_face.py), the middle and the
+// radius of the iris with the tone that takes its colour, and where the lashes grow from, three on the upper lid and three below.
+uniform sampler2D eye_parts : filter_linear_mipmap, repeat_disable;
+uniform vec4 design_iris = vec4(86.,83.,21.,.6);
+uniform vec2 design_lashes[6];
+uniform bool iris_tint = false;
+uniform bool brow_tint = false;
+uniform float brow_tone = .8; // of the fill of brow_design_paint, which becomes brow_color
+uniform vec3 brow_color;
+uniform float eye_scale = 1.;
+uniform float eye_gap = 1.;
+uniform float eye_height = 1.;
+uniform float wrinkle = 0.; // of the one shape of the human's eyes that has them
+uniform float eye_opening = .4;
+// Or the eyes of the human in place of them (mini_eye.gdshaderinc).
+uniform bool human_eyes = false;
+uniform vec3 eye;
+uniform vec3 liner_color;
+uniform vec3 lash_color;
+uniform int shape;
+uniform int eye_type;
+uniform float iris_size = 1.;
+uniform float lash = .4;
+uniform sampler2D eyes : filter_linear_mipmap, repeat_disable;
+uniform sampler2D drawn_eyes : filter_linear_mipmap, repeat_disable;
+uniform vec2 ex_lid = vec2(2.,0.);
+uniform int ex_eye = -1;
+uniform float ex_iris = 1.;
+uniform float ex_gaze = 0.;
 uniform vec3 skin = vec3(1.,.791,.659);
 #include "res://scripts/character_edit/human_skin.gdshaderinc"
 uniform vec4 crown = vec4(0.,0.,0.,1.); // how a part worn on the head is moved and scaled
@@ -122,6 +159,7 @@ uniform float blink;
 uniform int closed_eye = 0;
 uniform float ex_open = 1.;
 uniform int ex_shut = 0;
+#include "mini_eye.gdshaderinc"
 varying vec3 rest;
 varying float on_head;
 varying float on_arm;
@@ -250,14 +288,15 @@ void vertex() {
 	rest = VERTEX;
 	if (plain_face && eye_design > 0 && CUSTOM3.w != 0.) {
 		VERTEX.z += CUSTOM3.w;
+		rest.z += CUSTOM3.w;
 		NORMAL = CUSTOM3.xyz;
 	}
 	// The heads of the tall humans (plain_face) have their own measures, in the metres of the model as it stands: .17 more
 	// than here, where the legs are drawn together.
 	float tall = VERTEX.y+.17;
-	if (throat_only && plain_face && tall < .852 && !(tall > .835 && VERTEX.z > .034)) {
-		vec2 middle = vec2(0.,.002);
-		vec2 size = vec2(.041,.040);
+	if (throat_only && plain_face && tall < throat.w && !(tall > .835 && VERTEX.z > .034)) {
+		vec2 middle = vec2(0.,throat.x);
+		vec2 size = throat.yz*max(smoothstep(throat_end.x,throat_end.y,tall),.05);
 		vec2 out_by = (VERTEX.xz-middle)/size;
 		float far = length(out_by);
 		if (far > 1.) {
@@ -597,12 +636,17 @@ vec2 tall_drawing() {
 	return vec2(rest.x,.9183-.17-rest.y)*TALL_PIXELS+vec2(0.,90.);
 }
 
+// Whether a place of the face is above the whole of the lashes a tall human was made with, where its brow is.
+float over_lashes(float x, float y) {
+	float between = .9183+.29*(x-.011)+.0030*smoothstep(.0105,.0150,x);
+	return smoothstep(between-.0004,between+.0004,y);
+}
+
 // Plain skin where the eyes, the brows or the mouth of a tall human were. The brows lie close over the corners of the eyes.
 vec3 tall_cleared(vec3 c) {
 	float x = abs(rest.x);
 	float y = rest.y+.17;
-	float between = .9183+.29*(x-.011);
-	float over = smoothstep(between-.0004,between+.0004,y);
+	float over = over_lashes(x,y);
 	float upper = smoothstep(.003,.005,x)*(1.-smoothstep(.050,.052,x))*smoothstep(.904,.906,y)*(1.-smoothstep(.943,.945,y))*smoothstep(.022,.026,rest.z);
 	float area = upper*(eye_design > 0 && brow_design ? 1. : eye_design > 0 ? 1.-over : brow_design ? over : 0.);
 	if (mouth_design) area = max(area,(1.-smoothstep(.026,.028,x))*smoothstep(.8655,.8670,y)*(1.-smoothstep(.8865,.8880,y))*smoothstep(.03,.034,rest.z));
@@ -620,7 +664,123 @@ vec3 jaw_cleared(vec3 c) {
 	return mix(c,lid_color*vec3(.83,.67,.68),area*ink);
 }
 
-vec3 designed(vec3 c) {
+// How far the eye is open with the slider and the blink, 1 as it is drawn.
+float tall_opening() {
+	if (ex_shut > 0 || closed_eye == (rest.x < 0. ? 1 : 2)) return 0.;
+	return (1.-blink)*ex_open*(eye_opening < .4 ? eye_opening/.4 : 1.+.45*(eye_opening-.4));
+}
+
+// Row 0 to 3 of eye_parts at a place of the drawing. Nothing of a row shows in the next one.
+vec4 eye_part(float row, vec2 at) {
+	vec2 uv = (at-design_window.xy)/design_window.zw;
+	vec4 c = texture(eye_parts,vec2(uv.x,(row+clamp(uv.y,.005,.995))*.25));
+	return any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.))) ? vec4(0.,0.,0.,row == 3. ? 1. : 0.) : c;
+}
+
+// A lash in the pixels of the drawing, from its root to its tip.
+float tall_lash(vec2 p, vec2 root, vec2 d, float width, float aa) {
+	float t = clamp(dot(p-root,d)/max(dot(d,d),.0001),0.,1.);
+	return 1.-smoothstep(-aa,aa,length(p-root-t*d)-width*(1.-t));
+}
+
+// The drawing with the eyes moved apart and up as far as the human's (eye_shift in mini.gdshader), for the size of these: x is
+// counted from the middle of the face.
+const float HUMAN_EYE = 42.; // pixels of the drawing for the .038 from the middle of the human's eye to its corner
+vec2 tall_eye_at() {
+	vec2 at = tall_drawing();
+	return vec2(abs(at.x)-.067*(eye_gap-1.)*HUMAN_EYE/.038,at.y+.05*(eye_height-1.)*HUMAN_EYE/.038);
+}
+
+// The eyes of TALL_EYES in another size or place, further open or shut, with an iris of another colour or size, or other lashes.
+vec3 adjusted(vec3 c, out float cover) {
+	vec2 at = tall_eye_at();
+	float side = rest.x < 0. ? -1. : 1.;
+	// Eyes moved apart reach round to the ears: the further out, the less the corners go along.
+	at.x += .067*max(eye_gap-1.,0.)*HUMAN_EYE/.038*.75*smoothstep(95.,175.,at.x);
+	vec2 p = design_eye.xy+(at-design_eye.xy)/eye_scale;
+	float aa = max(fwidth(at.y)*.6/eye_scale,.5);
+	float open = tall_opening();
+	// The lids go to and from the line on which they meet; the iris moves with them and stays round.
+	float u = (p.x-design_eye.x)/design_eye.z;
+	float closed = design_shut.x+design_shut.y*(p.x-design_eye.x)+design_shut.z*(1.-min(u*u,1.));
+	vec2 from = vec2(p.x,closed+(p.y-closed)/max(.04,open));
+	vec4 lid = eye_part(0.,from*vec2(side,1.));
+	vec4 white = eye_part(1.,from*vec2(side,1.));
+	float iris_closed = design_shut.x+design_shut.y*(design_iris.x-design_eye.x)+design_shut.z;
+	vec2 middle = vec2(design_iris.x,iris_closed+(design_iris.y-iris_closed)*open);
+	vec4 iris = eye_part(2.,(design_iris.xy+(p-middle)/max(iris_size,.01))*vec2(side,1.));
+	if (iris_tint) {
+		float glint = smoothstep(.84,.94,min(iris.r,min(iris.g,iris.b)));
+		iris.rgb = mix(min(eye*dot(iris.rgb,vec3(.3,.55,.15))/design_iris.w,vec3(1.)),iris.rgb,glint);
+	}
+	white.rgb = mix(white.rgb,iris.rgb,iris.a);
+	// Shorter lashes end before their tips.
+	float tip = eye_part(3.,from*vec2(side,1.)).r;
+	lid.a *= 1.-smoothstep(.03,.10,tip)*smoothstep(-.06,.06,tip-lash/.4)*smoothstep(.4,.36,lash);
+	float alpha = lid.a+white.a;
+	vec3 paint = (lid.rgb*lid.a+white.rgb*white.a)/max(alpha,.001);
+	alpha = min(alpha,1.);
+	// Longer ones grow out of the lids.
+	float grown = max(0.,(lash-.4)/.6);
+	if (grown > 0.) {
+		float ink = 0.;
+		for (int i=0;i<6;i++) {
+			vec2 root = design_lashes[i];
+			float shut_there = design_shut.x+design_shut.y*(root.x-design_eye.x)+design_shut.z*(1.-min(pow((root.x-design_eye.x)/design_eye.z,2.),1.));
+			root.y = shut_there+(root.y-shut_there)*open;
+			ink = max(ink,i < 3 ? tall_lash(p,root,vec2(13.+2.*float(i),-15.)*grown,3.,aa) : tall_lash(p,root,vec2(6.,11.)*grown,1.7,aa));
+		}
+		ink *= smoothstep(0.,.12,grown);
+		paint = mix(paint,max(eye_part(0.,(design_lashes[1]+vec2(0.,6.))*vec2(side,1.)).rgb,vec3(.10,.05,.05)),ink/max(alpha+ink*(1.-alpha),.001));
+		alpha += ink*(1.-alpha);
+	}
+	alpha *= smoothstep(.022,.030,rest.z);
+	float shut = 1.-smoothstep(.02,.24,open);
+	float line = (1.-smoothstep(-aa,aa,abs(p.y-closed)-3.*(1.-pow(min(abs(u),1.),4.))))*step(abs(u),1.);
+	cover = white.a*(1.-shut);
+	c = mix(c,paint,alpha*(1.-shut));
+	return mix(c,vec3(.13,.04,.04),line*shut);
+}
+
+// Whether a colour of the dyed face is as light as its skin, and no line.
+float skin_tone(vec3 c) {
+	const vec3 weights = vec3(.3,.55,.15);
+	return smoothstep(.58,.80,dot(c,weights)/max(dot(skin,weights),.02));
+}
+
+// The eyes of the human mini on a tall human: theirs are .038 to either side of .074, .766.
+vec3 humans_eye(vec3 c, out float cover) {
+	cover = 0.;
+	if (rest.z < .022 || eyepatch > 0 && (rest.x < 0.) == (eyepatch == 1)) return c;
+	vec2 at = tall_eye_at();
+	vec2 q = vec2(.074,.766)+vec2(at.x-88.,92.-at.y)*.038/HUMAN_EYE/eye_scale;
+	float reach = shape >= 24 ? .136 : .128;
+	float edge = smoothstep(.0,.016,min(reach-q.x,min(q.y-.709,.816-q.y)))*smoothstep(.006,.038,q.x);
+	if (q.x > reach || q.y < .709 || q.y > .816) return c;
+	bool kept_shut = closed_eye == (rest.x < 0. ? 1 : 2);
+	float opening = kept_shut || eye_type == 1 ? 0. : (1.-blink)*ex_open*(eye_opening < .4 ? eye_opening/.4 : 1.+.45*(eye_opening-.4));
+	cover = eye_cover(q,opening);
+	c = human_eye(c,q,opening,rest.x < 0. ? -ex_gaze : ex_gaze,kept_shut,edge);
+	if (shape == 21 && wrinkle > 0. && (ex_shut != 4 || kept_shut))
+		c *= mix(vec3(1.),vec3(.86,.72,.71),edge*eye_wrinkles(q)*wrinkle*(1.-cover)*skin_tone(c));
+	return c;
+}
+
+// Where the brow it was made with is painted. Its ink is darker than the skin, which "c" has the colour of.
+float brow_ink(vec3 c) {
+	const vec3 weights = vec3(.3,.55,.15);
+	float x = abs(rest.x);
+	float y = rest.y+.17;
+	float place = smoothstep(.006,.008,x)*(1.-smoothstep(.050,.052,x))*over_lashes(x,y)*(1.-smoothstep(.943,.945,y))*smoothstep(.022,.026,rest.z);
+	return place*(1.-smoothstep(.62,.90,dot(c,weights)/dot(skin,weights)));
+}
+
+// cover: how far the white and the iris are over the skin there.
+vec3 designed(vec3 c, out float cover) {
+	cover = 0.;
+	if (plain_face && human_eyes) return humans_eye(c,cover);
+	if (plain_face && (iris_tint || eye_scale != 1. || eye_gap != 1. || eye_height != 1. || abs(eye_opening-.4) > .001 || abs(lash-.4) > .001 || iris_size != 1.))
+		return rest.z < .022 || eyepatch > 0 && (rest.x < 0.) == (eyepatch == 1) ? c : adjusted(c,cover);
 	if (rest.z < (plain_face ? .022 : .05)) return c;
 	vec2 at = plain_face ? tall_drawing() : drawing();
 	vec4 paint = design(eye_design_paint,at,design_window.xy,design_window.zw);
@@ -634,26 +794,36 @@ vec3 designed(vec3 c) {
 		float top = design_top.x+design_top.y*out_by;
 		float edge = mix(top,design_shut.x+design_shut.y*out_by+design_shut.z*(1.-u*u),shut);
 		float aa = max(fwidth(at.y)*.6,.5);
-		float eye = (1.-smoothstep(.97,1.03,length(vec2(u,(at.y-design_eye.y)/design_eye.w))))*smoothstep(top-aa,top+aa,at.y);
-		paint.a *= 1.-eye*max(1.-smoothstep(edge-aa,edge+aa,at.y),smoothstep(.7,.95,shut));
-		float line = eye*(1.-smoothstep(2.6-aa,2.6+aa,abs(at.y-edge)));
+		float within = (1.-smoothstep(.97,1.03,length(vec2(u,(at.y-design_eye.y)/design_eye.w))))*smoothstep(top-aa,top+aa,at.y);
+		paint.a *= 1.-within*max(1.-smoothstep(edge-aa,edge+aa,at.y),smoothstep(.7,.95,shut));
+		float line = within*(1.-smoothstep(2.6-aa,2.6+aa,abs(at.y-edge)));
 		paint = mix(paint,vec4(.13,.04,.04,1.),line*smoothstep(0.,.15,shut));
 	}
+	cover = smoothstep(.5,.9,paint.a);
 	return mix(c,paint.rgb,paint.a);
 }
 
 // The human's cut (eye_scar in mini.gdshader), from the forehead over the eye to the cheek, in the size of this face.
 // x: the healed skin, y: its darker rim. paint: the face before it is dyed, which tells the skin from the eye.
-vec2 scarred(vec3 paint) {
-	if (plain_face || rest.z < .05 || (scar&(rest.x < 0. ? 1 : 2)) == 0) return vec2(0.);
+// slant: how far the line of sight runs sideways for its depth, only for a tall human.
+vec2 scarred(vec3 paint, float slant) {
+	if (rest.z < (plain_face ? .022 : .05) || (scar&(rest.x < 0. ? 1 : 2)) == 0) return vec2(0.);
 	vec2 p = vec2(abs(rest.x),rest.y-eye_place.y)/.76+vec2(0.,.766);
+	// On a tall human it goes along with eyes further apart, but not up, as on the human.
+	if (plain_face) p = vec2(.074,.766)+vec2(tall_eye_at().x-88.,92.-tall_drawing().y)*.038/HUMAN_EYE;
 	float t = (.880-p.y)/.180;
 	if (t <= 0. || t >= 1.) return vec2(0.);
 	float off = p.x-(.0415+.068*t-.0195*t*t);
+	if (plain_face) {
+		// As on the human: straight over the step from the brow to the lid, also from the side.
+		const float SIZE = .038*3330./HUMAN_EYE;
+		off -= slant*(SIZE*(rest.z-scar_depth+.0115*t)+.42*off);
+	}
 	float width = .0145*t*pow(1.-t,.6);
 	float aa = clamp(fwidth(off)*.6,.0003,.002);
 	float inside = (1.-smoothstep(-aa,aa,abs(off)-width))*min(1.,width/aa);
 	float rim = 1.-smoothstep(-aa,aa,width-.0008-abs(off));
+	if (plain_face) return vec2(inside,inside*rim)*smoothstep(.20,.32,(paint.r-paint.b)/max(paint.r,.001)); // the rest in fragment(), over its eyes
 	const vec3 weights = vec3(.3,.55,.15);
 	float on_skin = smoothstep(.20,.32,(paint.r-paint.b)/max(paint.r,.001))*smoothstep(.58,.80,dot(paint,weights)/dot(lid_color,weights));
 	return vec2(inside,inside*rim)*on_skin;
@@ -769,6 +939,14 @@ vec3 bared(vec3 c, vec2 uv) {
 	return mix(c,vec3(.07,.055,.06),edge*.9);
 }
 
+// The bare skin on clothes, in the same steps as that of the head, lines and shadows with it.
+vec3 worn_skin(vec3 c, vec2 uv) {
+	float place = texture(skin_places,uv).r;
+	if (place < .004) return c;
+	vec3 bare = evened(c);
+	return mix(c,dyed_skin(bare*vec3(.93,.70,.51)/lid_color,skin),place);
+}
+
 void fragment() {
 	vec3 c = texture(atlas,UV).rgb;
 	if (ears_only) {
@@ -779,9 +957,12 @@ void fragment() {
 		if (plain_face && at.y < .8910+.48*max(at.x-.004,0.)) discard;
 		c = borrowed(c);
 	}
-	if (half > 0 && (on_arm < .5 && rest.y < waist_cut+waist_rise*min(rest.x*rest.x/.0072,1.)-(half == 1 && plain_face ? .0015 : 0.)) != (half == 2)) discard;
+	if (half > 0 && (on_arm < .5 && rest.y < waist_cut+waist_rise*min(rest.x*rest.x/.0072,1.)-(half == 1 && plain_face ? .0015 : 0.)-(half == 1 && skin_below > 0. && texture(skin_places,UV).r > .5 ? skin_below : 0.)) != (half == 2)) discard;
+	// The bare waist above the belt of a lower half is not worn with it.
+	if (half == 2 && bare_skin && rest.y > waist_cut-.05 && texture(skin_places,UV).r > .5) discard;
 	if (armored) {
 		if (bare_thighs) c = bared(c,UV);
+		if (bare_skin) c = worn_skin(c,UV);
 		// Where the collar is, and what was head above it. The armours of the tall humans are split from theirs beforehand.
 		float collar = plain_face ? .65 : .70;
 		if (!plain_face && rest.y > collar && abs(rest.x) < .135 && (rest.y > .840 || c.r > .60 && c.r-c.g > .10 && c.r-c.b > .22*c.r)) discard;
@@ -803,19 +984,37 @@ void fragment() {
 		}
 		if (eyepatch > 0 && plain_face) c = browless(c);
 		c = evened(c);
-		vec2 cut = scar > 0 ? scarred(c) : vec2(0.);
+		vec2 cut = vec2(0.);
+		if (scar > 0) {
+			// The line of sight in the rest pose of the head.
+			vec3 sight = transpose(mat3(VIEW_MATRIX*MODEL_MATRIX))*(PROJECTION_MATRIX[3][3] == 1. ? vec3(0.,0.,1.) : VIEW);
+			if (rigged) sight = transpose(rig_head)*sight;
+			cut = scarred(c,clamp(sign(rest.x)*sight.x/max(sight.z,.3),-1.4,1.4));
+		}
 		c = tinted(c);
-		c *= mix(vec3(1.),vec3(.86,.72,.73),cut.x);
-		c *= mix(vec3(1.),vec3(.72,.65,.60),cut.y);
+		if (!plain_face) {
+			c *= mix(vec3(1.),vec3(.86,.72,.73),cut.x);
+			c *= mix(vec3(1.),vec3(.72,.65,.60),cut.y);
+		}
 		if (mouth_design && rest.z > .03) {
 			vec4 paint = plain_face ? design(mouth_paint,tall_drawing(),vec2(-70.,215.),vec2(140.,65.))
 				: design(mouth_paint,drawing(),vec2(-120.,490.),vec2(240.,135.));
 			c = mix(c,paint.rgb,paint.a);
 		}
-		if (eye_design > 0) c = designed(c);
+		float own_brow = plain_face && !brow_design && (brow_tint || human_eyes) ? brow_ink(c) : 0.;
+		vec3 browed = brow_tint ? mix(c,brow_color*.8,own_brow) : c;
+		float cover = 0.;
+		if (eye_design > 0) c = designed(c,cover);
+		c = mix(c,browed,human_eyes ? smoothstep(.15,.6,own_brow) : smoothstep(0.,.2,own_brow));
 		if (brow_design && rest.z > .022 && !(eyepatch > 0 && (rest.x < 0.) == (eyepatch == 1))) {
 			vec4 paint = design(brow_design_paint,tall_drawing(),vec2(-160.,10.),vec2(320.,60.));
+			if (brow_tint) paint.rgb = brow_color*min(dot(paint.rgb,vec3(.3,.55,.15))/brow_tone,1.15);
 			c = mix(c,paint.rgb,paint.a);
+		}
+		if (plain_face && scar > 0) {
+			cut *= (1.-cover)*skin_tone(c);
+			c *= mix(vec3(1.),vec3(.86,.72,.73),cut.x);
+			c *= mix(vec3(1.),vec3(.72,.65,.60),cut.y);
 		}
 		if (eyepatch > 0) c = plain_face ? patched_tall(c) : patched(c);
 	}

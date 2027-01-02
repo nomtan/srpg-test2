@@ -113,6 +113,17 @@ const HIP_WORN := {"stowed_sword_only": ["L"], "stowed_sword_shield": ["L"], "st
 const ARM_FREE := Vector2(10., 10.)
 const ARM_PAST_WEAPON := Vector2(19., 14.)
 const SWING_PAST_WEAPON := .75
+# A body with long legs is slender, its back and its hips nearer to the middle than the round mini's: how far behind the middle
+# a weapon lies on its back, by how thick it is, and how much further in and back than on the mini one hangs on its hip.
+const TALL_BACK := {"stowed_greatsword": .108, "stowed_greataxe": .096, "stowed_bow": .116, "stowed_rifle": .088}
+const TALL_BACK_SHAFT := .090
+const TALL_HIP := {"stowed_sword_only": Vector3(-.006, -.075, -.065), "stowed_sword_shield": Vector3(-.006, -.075, -.065),
+	"stowed_dual_daggers": Vector3(-.010, 0, -.03), "stowed_fists": Vector3(-.010, 0, -.02)}
+# Their sword hangs lower too, its guard at the belt, and steeper: level as the mini's its hilt would stand out before the chest.
+# The most its tip points down (sine), and how far its point stays off the ground.
+const TALL_SWORD_DROP := .72
+const TALL_SWORD_CLEAR := .06
+const TALL_SHEATH := Vector3(-.022, 0, -.03)
 # Over a cloak the shield on the back hangs this much further out, its foot swung away from the cloth (degrees).
 const CLOAK_SHIELD_OUT := .03
 const CLOAK_SHIELD_TILT := 4.
@@ -1859,6 +1870,7 @@ func _katana_frames() -> void:
 	var rest := Gear.KT_SHEATH_REST * _belt_scale()
 	rest.x = SHEATH_CLEARANCE + hips_out
 	rest.z += SHEATH_FORWARD
+	if long_legged(): rest += TALL_SHEATH
 	worn.origin = _pelvis() + rest
 	sheath_rest = worn
 
@@ -2563,10 +2575,12 @@ func _apply(pose: Dictionary) -> void:
 		elif side == "L" and kind == "bow" and (chosen and state == "idle" or Sword.CASTS.has(action)):
 			var turn := _wrist_turn(fore, pose.grip_L, axis)
 			values["left_wrist"] = Vector4(turn.x, turn.y, turn.z, turn.w)
-		if (kind in TWO_HANDED or side == "R" and kind not in HANDLED) and pose.get("loose", 0.) > 0.:
+		# With the weapon on the shoulder the left hand is empty: nothing for it to close round.
+		var closes: float = pose.get("loose", 0.) * (1. if side == "R" else 1. - pose.get("carried", 0.))
+		if (kind in TWO_HANDED or side == "R" and kind not in HANDLED) and closes > 0.:
 			var name := "sword_wrist" if side == "R" else "left_wrist"
 			var turn: Vector4 = values[name]
-			var bend := Quaternion(turn.x, turn.y, turn.z, turn.w).normalized().slerp(_handle_bend(fore, (pose["grip_" + side] as Basis).y, most), pose.loose)
+			var bend := Quaternion(turn.x, turn.y, turn.z, turn.w).normalized().slerp(_handle_bend(fore, (pose["grip_" + side] as Basis).y, most), closes)
 			values[name] = Vector4(bend.x, bend.y, bend.z, bend.w)
 		var size: float = pose.get("size_" + side, 1.)
 		var hold: Basis = pose["grip_" + side]
@@ -2600,7 +2614,7 @@ func _apply(pose: Dictionary) -> void:
 		_face_staff(held, pose.chest.basis)
 	if on_back():
 		var tip := Gear.GS_BACK_TIP.normalized()
-		var back := Vector3(0, _shoulder_rest("L").y - .16, -.16 - rear_out)
+		var back := Vector3(0, _shoulder_rest("L").y - .16, -(TALL_BACK.get(kind, TALL_BACK_SHAFT) if long_legged() else .16) - rear_out)
 		if cloaked: back.z -= CLOAK_SHIELD_OUT
 		if kind == "stowed_greatsword":
 			back -= tip * .29 * weapon_size()
@@ -2619,11 +2633,11 @@ func _apply(pose: Dictionary) -> void:
 		_face_staff(hands.R.basis, pose.chest.basis)
 	elif kind == "stowed_dual_daggers":
 		for side: String in ["R", "L"]:
-			var at := _pelvis() + Vector3(_s(side) * (HIP_DAGGER_GRIP.x + hips_out), HIP_DAGGER_GRIP.y * _belt_scale(), HIP_DAGGER_GRIP.z)
+			var at := _pelvis() + Vector3(_s(side) * (HIP_DAGGER_GRIP.x + hips_out), HIP_DAGGER_GRIP.y * _belt_scale(), HIP_DAGGER_GRIP.z) + _tall_hip(_s(side))
 			hands[side].transform = pose.hips * _on_hip(at, HIP_DAGGER_DROP, HIP_DAGGER_LENGTH * weapon_size(), HIP_DAGGER_FLARE, _s(side))
 	elif kind == "stowed_fists":
 		for side: String in ["R", "L"]:
-			var at := _pelvis() + Vector3(_s(side) * (HIP_GAUNTLET_CUFF.x + hips_out), HIP_GAUNTLET_CUFF.y * _belt_scale(), HIP_GAUNTLET_CUFF.z)
+			var at := _pelvis() + Vector3(_s(side) * (HIP_GAUNTLET_CUFF.x + hips_out), HIP_GAUNTLET_CUFF.y * _belt_scale(), HIP_GAUNTLET_CUFF.z) + _tall_hip(_s(side))
 			hands[side].transform = pose.hips * _on_hip(at, HIP_GAUNTLET_DROP, HIP_GAUNTLET_LENGTH * weapon_size(), HIP_GAUNTLET_FLARE, _s(side))
 	elif kind == "stowed_katana":
 		_katana_frames()
@@ -2632,7 +2646,10 @@ func _apply(pose: Dictionary) -> void:
 		var at := _pelvis() + HIP_SWORD_GRIP * _belt_scale()
 		at.x = HIP_SWORD_GRIP.x + hips_out
 		at.z = HIP_SWORD_GRIP.z - (TIPS.sword_only - tip()) * HIP_SWORD_BACK
-		hands.R.transform = pose.hips * _on_hip(at, HIP_SWORD_DROP, HIP_SWORD_LENGTH * weapon_length(), HIP_SWORD_FLARE, 1.)
+		at += _tall_hip(1.)
+		var drop := TALL_SWORD_DROP if long_legged() else HIP_SWORD_DROP
+		var length := tip() + TALL_SWORD_CLEAR if long_legged() else HIP_SWORD_LENGTH * weapon_length()
+		hands.R.transform = pose.hips * _on_hip(at, drop, length, HIP_SWORD_FLARE, 1.)
 		var back := _shoulder_rest("L") + Vector3(0, -Gear.BACK_SHIELD_DROP, 0)
 		back = Vector3(0, back.y, SHOULDER.z - .14 - rear_out)
 		var lean := Basis.IDENTITY
@@ -2645,6 +2662,11 @@ func _apply(pose: Dictionary) -> void:
 			material.set_shader_parameter(key, values[key])
 	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, (pose.chest as Transform3D) * Vector3(0, joint_neck + neck_offset + torso_offset + HIP.y * (legs - 1.) + .02, 0)))
 	rig.reset_bone_poses()
+
+
+## TALL_HIP on a side (+1 left, -1 right), nothing for the mini's round hips.
+func _tall_hip(outward: float) -> Vector3:
+	return TALL_HIP.get(kind, Vector3.ZERO) * Vector3(outward, 1, 1) if long_legged() else Vector3.ZERO
 
 
 ## A blade worn flat against a hip (outward: +1 left, -1 right), its grip at a point, its tip back and down by drop (sine), turned out by flare.

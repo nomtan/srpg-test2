@@ -14,9 +14,20 @@ var head_parts := Node3D.new()
 const BROAD_CUTS := {"ショート": Vector2(.012,0), "ショート2": Vector2.ZERO, "オールバック": Vector2.ZERO, "オールバック３": Vector2.ZERO, "モヒカン": Vector2.ZERO, "ウルフカット": Vector2(.030,-.010)}
 ## The cuts that have been fitted to the heads of the tall humans, and what that adds to the fit in MINI_CUTS or BROAD_MODELS.
 const TALL_CUTS := {"ショート": Vector4.ZERO, "ショート2": Vector4.ZERO, "セミロング": Vector4.ZERO, "ロングヘアー": Vector4.ZERO, "ちょんまげ": Vector4(-.06,.052,.002,0), "モヒカン": Vector4(.08,-.035,-.006,0),
-	"長身ストレート": Vector4.ZERO, "長身ハーフアップ": Vector4.ZERO}
+	"長身ストレート": Vector4.ZERO, "長身ハーフアップ": Vector4.ZERO,
+	"長身ハーフアップ団子": Vector4.ZERO, "長身片三つ編み": Vector4.ZERO, "長身編み込み": Vector4.ZERO, "長身ウルフ": Vector4.ZERO, "長身サイドウェーブ": Vector4.ZERO,
+	"長身サイドロング": Vector4.ZERO, "長身ワイルドウルフ": Vector4.ZERO, "長身ショート": Vector4.ZERO}
 ## The cuts made for the tall humans, which no other body can have. Their files are not with those of the mini.
-const TALL_ONLY := {"長身ストレート": "res://assets/characters/tripo/hair/long-0001/hair.glb", "長身ハーフアップ": "res://assets/characters/tripo/hair/long-0002/hair.glb"}
+const TALL_ONLY := {"長身ストレート": "res://assets/characters/tripo/hair/long-0001/hair.glb",
+	"長身ハーフアップ": "res://assets/characters/tripo/hair/long-0002/hair.glb",
+	"長身ハーフアップ団子": "res://assets/characters/tripo/hair/long-0003/hair.glb",
+	"長身片三つ編み": "res://assets/characters/tripo/hair/long-0004/hair.glb",
+	"長身編み込み": "res://assets/characters/tripo/hair/long-0005/hair.glb",
+	"長身ウルフ": "res://assets/characters/tripo/hair/long-0006/hair.glb",
+	"長身サイドウェーブ": "res://assets/characters/tripo/hair/long-0007/hair.glb",
+	"長身サイドロング": "res://assets/characters/tripo/hair/long-0008/hair.glb",
+	"長身ワイルドウルフ": "res://assets/characters/tripo/hair/long-0009/hair.glb",
+	"長身ショート": "res://assets/characters/tripo/hair/long-0010/hair.glb"}
 ## The cuts that are another model on those bodies, with its fit and shade: the mohawk is that of オーク戦士0001.
 const BROAD_MODELS := {"モヒカン": ["mohawk-broad/hair", Vector4(.942,.088,-.018,0), 1.9]}
 var cut_looks := {} # [cut, broad] -> [mesh, texture]
@@ -38,6 +49,9 @@ var tough_ears := 0
 var tall_eyes := 0
 var tall_brows := 0
 var tall_mouth := 0
+var tall_human_eyes := 0 # the eyes of the human in place of tall_eyes
+var tall_iris := 0 # whether the iris and the brows take the colours picked, as the human's
+var tall_brow_tint := 0
 ## What an orc is made different with: the colour of its skin, and what it
 ## has of its subspecies.
 var orc_tint := false
@@ -86,6 +100,14 @@ const MINI_CUTS := {
 	# TALL_ONLY
 	"長身ストレート": ["long-0001", Vector4(1.5,-.476,-.02,0)],
 	"長身ハーフアップ": ["long-0002", Vector4(1.67,-.583,-.085,0)],
+	"長身ハーフアップ団子": ["long-0003", Vector4(1.6,-.513,-.046,0)],
+	"長身片三つ編み": ["long-0004", Vector4(1.441,-.404,.024,0)],
+	"長身編み込み": ["long-0005", Vector4(1.597,-.557,-.053,0)],
+	"長身ウルフ": ["long-0006", Vector4(1.45,-.417,-.007,0)],
+	"長身サイドウェーブ": ["long-0007", Vector4(1.52,-.476,-.001,0)],
+	"長身サイドロング": ["long-0008", Vector4(1.6,-.57,-.025,0)],
+	"長身ワイルドウルフ": ["long-0009", Vector4(1.58,-.532,-.003,0)],
+	"長身ショート": ["long-0010", Vector4(2.51,-1.443,-.022,0)],
 }
 # Cuts whose mesh includes sideburns, which the painted ones would double.
 const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "オールバック３", "セミロング", "ショートボブ",
@@ -93,7 +115,9 @@ const OWN_SIDEBURNS := ["ショート", "2ブロック", "オールバック", "
 # Cuts that leave the scalp in sight behind the ears: painted as bright as the strands, it does not look like a hole.
 const SCALP_TONES := {"セミロング": 1.36}
 # Cuts painted paler or darker than the others: scales their shading to the same range, so that a dye looks the same on all.
-const HAIR_SHADES := {"セミロング": .79, "ドレッド": 1.4, "コーンロウ": 1.2, "ショート2": .7, "オールバック３": .74, "長身ストレート": .89, "長身ハーフアップ": .96}
+const HAIR_SHADES := {"セミロング": .79, "ドレッド": 1.4, "コーンロウ": 1.2, "ショート2": .7, "オールバック３": .74, "長身ストレート": .89, "長身ハーフアップ": .96,
+	"長身ハーフアップ団子": 2.2, "長身片三つ編み": 2., "長身編み込み": .86, "長身ウルフ": .8, "長身サイドウェーブ": 2.1,
+	"長身サイドロング": 1.1, "長身ワイルドウルフ": 2.2, "長身ショート": 3.}
 # Cuts with openings left by larger ears, which the ears of the base have to fill: see ear_reach in the shader.
 const EAR_REACHES := {"セミロング": Vector3(.018,-.014,.022), "ショートボブ": Vector3(.014,.016,.016),
 	"外ハネ": Vector3(.012,-.008,-.008), "姫カット": Vector3(.014,-.006,-.004), "ロングヘアー": Vector3(.005,-.006,-.010), "ドレッド": Vector3(.004,.012,.012),
@@ -232,7 +256,7 @@ static func _hair_reach(item: MeshInstance3D, fit: Vector4) -> Vector2:
 const OPTION_COUNTS := {"female": 2, "body_type": 6, "face_style": 5, "shape": 31,
 	"eye_type": 12, "brow_type": 24, "mouth_shape": 12, "gradient_on": 2,
 	"two_tone": 2, "scar": 4, "closed_eye": 3, "outfit": 19, "cloak": 4, "cloak_crest": 5, "ears": 2,
-	"tough_eyes": 5, "tough_patch": 3, "tough_mouth": 8, "tough_ears": 2, "tall_eyes": 3, "tall_brows": 3, "tall_mouth": 3, "orc_tint": 2, "orc_horns": 4, "orc_spikes": 2, "orc_tail": 2}
+	"tough_eyes": 5, "tough_patch": 3, "tough_mouth": 8, "tough_ears": 2, "tall_eyes": 5, "tall_brows": 3, "tall_mouth": 3, "tall_human_eyes": 2, "tall_iris": 2, "tall_brow_tint": 2, "orc_tint": 2, "orc_horns": 4, "orc_spikes": 2, "orc_tail": 2}
 
 ## The crests on the back of the cloaks, in the order of the menu.
 const CLOAK_CRESTS: Array[Texture2D] = [null,
@@ -734,7 +758,7 @@ func _dress_orc() -> void:
 	if has_own_features():
 		OrcBody.paint_eyes(orc_head(), tough_eyes)
 		OrcBody.paint_mouth(orc_head(), tough_mouth)
-	if OrcBody.tall(id): OrcBody.paint_tall(orc_head(), tall_eyes, tall_brows, tall_mouth)
+	if OrcBody.tall(id): OrcBody.paint_tall(orc_head(), tall_eyes, tall_brows, tall_mouth, tall_human_eyes > 0, tall_iris > 0, tall_brow_tint > 0)
 	if has_patch():
 		orc_head().material_override.set_shader_parameter("eyepatch", tough_patch)
 		orc_head().material_override.set_shader_parameter("ears_off", tough_ears > 0)
@@ -758,11 +782,11 @@ func _change(key: String, value: Variant) -> void:
 			_fit_size()
 			combat.cloaked = base_model == 0 and (cloaked or caped)
 			return
-		"orc_outfit", "tough_outfit", "long_male_outfit", "long_female_outfit", "tough_lower", "long_male_lower", "long_female_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail":
+		"orc_outfit", "tough_outfit", "long_male_outfit", "long_female_outfit", "tough_lower", "long_male_lower", "long_female_lower", "tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth", "tall_human_eyes", "tall_iris", "tall_brow_tint", "orc_tint", "orc_skin", "orc_horns", "orc_spikes", "orc_tail":
 			match key:
 				"orc_outfit", "tough_outfit", "long_male_outfit", "long_female_outfit": orc_outfits[key.trim_suffix("_outfit")] = asset_choices()[key][int(value)]
 				"tough_lower", "long_male_lower", "long_female_lower": lowers[key.trim_suffix("_lower")] = asset_choices()[key][int(value)]
-				"tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth": set(key, int(value))
+				"tough_eyes", "tough_patch", "tough_mouth", "tough_ears", "tall_eyes", "tall_brows", "tall_mouth", "tall_human_eyes", "tall_iris", "tall_brow_tint": set(key, int(value))
 				"orc_skin": orc_skin = value
 				"orc_horns": orc_horns = int(value)
 				_: set(key, value == 1)

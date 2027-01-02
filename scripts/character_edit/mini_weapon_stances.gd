@@ -317,7 +317,8 @@ const STANCES := {
 			"step": Vector3(0, 0, -.16), "back": Vector3(0, 0, .16)},
 		"turn": {"R": 50., "L": -10.},
 		"hands": {
-			"R": {"at": Vector3(-.26, -.30, .50), "elbow": Vector3(-1, -.75, -.3), "roll": 25., "bend": Vector3(.9, -.12, .5)},
+			"R": {"at": Vector3(-.26, -.30, .50), "elbow": Vector3(-1, -.75, -.3), "roll": 25., "bend": Vector3(.9, -.12, .5),
+				"tall": {"at": Vector3(-.16, -.68, .42), "elbow": Vector3(-1, -.6, -.8), "fingers": Vector3(.35, -.45, .8), "faces": Vector3(.8, -.5, 0)}},
 			"L": {"at": Vector3(.34, -.74, .54), "elbow": Vector3(1, 0, -.5), "blade": Vector3(.86, .44, -.16)},
 		},
 	},
@@ -488,7 +489,7 @@ const STANDARD := {
 		"turn": {"R": 46., "L": 10.},
 		"hands": {
 			"R": STANCES.greatsword_shoulder.hands.R,
-			"L": {"at": Vector3(.44, -.66, .46), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.3, -.35, 1)},
+			"L": {"at": Vector3(.44, -.66, .46), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.3, -.35, 1), "tall": {"roll": 20., "bend": Vector3(.3, -.8, 1)}},
 		},
 	},	"greataxe": {
 		"weapon": "greataxe",
@@ -498,7 +499,7 @@ const STANDARD := {
 		"turn": {"R": 46., "L": 10.},
 		"hands": {
 			"R": STANCES.greataxe_shoulder.hands.R,
-			"L": {"at": Vector3(.44, -.66, .46), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.3, -.35, 1)},
+			"L": {"at": Vector3(.44, -.66, .46), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.3, -.35, 1), "tall": {"roll": 20., "bend": Vector3(.3, -.8, 1)}},
 		},
 	},
 	# The greatsword's half crouch: the left dagger out at the foe, the right one drawn back by the cheek for the stab.
@@ -607,7 +608,7 @@ const LEFT := {
 		"turn": {"R": 10., "L": 46.},
 		"hands": {
 			"R": STANCES.greatsword_shoulder.hands.R,
-			"L": {"at": Vector3(.34, -.66, .54), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.1, -.35, 1)},
+			"L": {"at": Vector3(.34, -.66, .54), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.1, -.35, 1), "tall": {"roll": 20., "bend": Vector3(.1, -.8, 1)}},
 		},
 	},	"greataxe": {
 		"weapon": "greataxe",
@@ -617,7 +618,7 @@ const LEFT := {
 		"turn": {"R": 10., "L": 46.},
 		"hands": {
 			"R": STANCES.greataxe_shoulder.hands.R,
-			"L": {"at": Vector3(.34, -.66, .54), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.1, -.35, 1)},
+			"L": {"at": Vector3(.34, -.66, .54), "elbow": Vector3(1, -.4, -.4), "roll": 40., "bend": Vector3(.1, -.35, 1), "tall": {"roll": 20., "bend": Vector3(.1, -.8, 1)}},
 		},
 	},
 	"greatsword_waki": {
